@@ -17,6 +17,8 @@ from .common import (
     BENCHMARK_OUTPUT_OPTION,
     BENCHMARK_PATH_ARGUMENT,
     BENCHMARK_POLICY_PACK_OPTION,
+    ExitCode,
+    emit_text,
 )
 from .common import fail as _fail
 
@@ -36,11 +38,8 @@ def benchmark(
     except (BenchmarkValidationError, ValueError, OSError) as exc:
         _fail(exc)
     payload = json.dumps(result.as_dict(), indent=2, sort_keys=True) + "\n"
-    if output is not None:
-        output.write_text(payload, encoding="utf-8")
-    else:
-        typer.echo(payload, nl=False)
+    emit_text(payload, output)
     if technical_report is not None:
         technical_report.write_text(render_benchmark_report(result), encoding="utf-8")
     if not result.passed:
-        raise typer.Exit(code=1)
+        raise typer.Exit(code=ExitCode.COMMAND_FAILURE)
