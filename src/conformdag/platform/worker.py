@@ -15,17 +15,16 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from conformdag.platform.db import (
-    ScanRow,
+from conformdag.platform.domain import ScanStatus
+from conformdag.platform.logging import install_json_logging
+from conformdag.platform.persistence.models import ScanRow
+from conformdag.platform.persistence.retention import prune_scan_artifact, retention_target_scan_ids
+from conformdag.platform.persistence.scans import (
     claim_queued_scan,
     heartbeat_running_scan,
-    prune_scan_artifact,
-    retention_target_scan_ids,
     stale_running_cutoff,
     transition_running_scan,
 )
-from conformdag.platform.domain import ScanStatus
-from conformdag.platform.logging import install_json_logging
 from conformdag.security.redaction import redact_credentials
 
 DEFAULT_POLL_SECONDS = 2.0

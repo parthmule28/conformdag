@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from conformdag.fixing.codemods import AUTOFIX_KINDS
+from conformdag.checks.registry import AUTOFIX_KINDS
 from conformdag.models import ScanReport
 
 

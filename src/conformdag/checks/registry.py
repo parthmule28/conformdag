@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
+
+from conformdag.compat.checks import derive_legacy_policy_checks, legacy_executable_check_kind
 
 if TYPE_CHECKING:
     from conformdag.checks.common import DeterministicEvaluator
@@ -288,9 +290,7 @@ CHECK_EVALUATORS: Final[dict[str, DeterministicEvaluator]] = {
 CHECK_CONFIGURATION_KINDS: Final[dict[str, str]] = {
     kind: spec.configuration_kind for kind, spec in CHECK_SPECS.items() if spec.evaluator is not None
 }
-LEGACY_POLICY_CHECKS: Final[dict[str, str]] = {
-    policy_id: spec.kind for spec in CHECK_SPECS.values() for policy_id in spec.legacy_policy_ids
-}
+LEGACY_POLICY_CHECKS: Final[dict[str, str]] = derive_legacy_policy_checks(CHECK_SPECS)
 LEGACY_POLICY_EVALUATORS: Final[dict[str, DeterministicEvaluator]] = {
     policy_id: CHECK_EVALUATORS[kind] for policy_id, kind in LEGACY_POLICY_CHECKS.items()
 }
@@ -306,6 +306,14 @@ def _fixability_kinds(fixability: Fixability) -> frozenset[str]:
 AUTOFIX_KINDS: Final[frozenset[str]] = _fixability_kinds(Fixability.AUTOFIX)
 PROPOSED_ONLY_KINDS: Final[frozenset[str]] = _fixability_kinds(Fixability.PROPOSED_ONLY)
 MANUAL_KINDS: Final[frozenset[str]] = _fixability_kinds(Fixability.MANUAL)
+
+
+def executable_check_kind(deterministic_checks: Sequence[str], policy_id: str) -> str | None:
+    """Resolve the first executable explicit check, then the legacy policy fallback."""
+    for kind in deterministic_checks:
+        if kind in CHECK_EVALUATORS:
+            return kind
+    return legacy_executable_check_kind(policy_id, LEGACY_POLICY_CHECKS, CHECK_EVALUATORS.keys())
 
 
 def check_spec(kind: str) -> CheckSpec:

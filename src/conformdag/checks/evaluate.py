@@ -37,9 +37,10 @@ def policy_configuration_issues(policy: Policy) -> list[str]:
         for expected in [registry.CHECK_CONFIGURATION_KINDS.get(check)]
         if expected is not None and actual_kind != expected
     ]
-    if not checks and policy.id in registry.LEGACY_POLICY_CONFIGURATION_KINDS:
-        expected = registry.LEGACY_POLICY_CONFIGURATION_KINDS[policy.id]
-        if actual_kind != expected:
+    if not checks:
+        legacy_kind = registry.executable_check_kind((), policy.id)
+        expected = registry.CHECK_CONFIGURATION_KINDS.get(legacy_kind) if legacy_kind is not None else None
+        if expected is not None and actual_kind != expected:
             issues.append(
                 f"{policy.id}: legacy evaluator requires configuration kind {expected!r}, got {actual_kind!r}"
             )
@@ -48,11 +49,8 @@ def policy_configuration_issues(policy: Policy) -> list[str]:
 
 def _evaluator_for_policy(policy: Policy) -> DeterministicEvaluator | None:
     registry = _check_registry()
-    for check in policy.enforcement.deterministic_checks:
-        evaluator = registry.CHECK_EVALUATORS.get(check)
-        if evaluator is not None:
-            return evaluator
-    return registry.LEGACY_POLICY_EVALUATORS.get(policy.id)
+    kind = registry.executable_check_kind(policy.enforcement.deterministic_checks, policy.id)
+    return registry.CHECK_EVALUATORS.get(kind) if kind is not None else None
 
 
 def evaluate_deterministic(

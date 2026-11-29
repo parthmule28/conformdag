@@ -291,13 +291,15 @@ def _ruff_path(repository_root: Path, filename: object) -> str | None:
 
 def ruff_policies_for_scan(policies: Iterable[Policy], airflow_profile: AirflowProfile | None) -> list[Policy]:
     """Return active policies that contribute Ruff rules to this scan."""
+    from conformdag.checks.registry import executable_check_kind
+
     return [
         policy
         for policy in policies
         if policy.status.value == "ACTIVE"
         and policy.enforcement.type in (EnforcementType.DETERMINISTIC, EnforcementType.HYBRID)
         and policy_applies(policy, airflow_profile)
-        and ("ruff-air" in policy.enforcement.deterministic_checks or policy.id == "AIR-DET-012")
+        and executable_check_kind(policy.enforcement.deterministic_checks, policy.id) == "ruff-air"
     ]
 
 

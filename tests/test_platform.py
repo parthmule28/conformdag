@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from shutil import copyfile
 from types import ModuleType, SimpleNamespace
-from typing import Any, NoReturn, cast
+from typing import Any, Literal, NoReturn, cast
 
 import httpx
 import pytest
@@ -2565,7 +2565,12 @@ def test_finding_payload_keeps_legacy_rows_readable_without_end_line(client: Tes
     assert finding["end_line"] is None
 
 
-def test_export_json_is_byte_compatible_with_stored_report(client: TestClient, tmp_path: Path) -> None:
+@pytest.mark.parametrize("report_version", ["1", "2"], ids=("report-v1", "report-v2"))
+def test_export_json_is_byte_compatible_with_stored_report(
+    client: TestClient,
+    tmp_path: Path,
+    report_version: Literal["1", "2"],
+) -> None:
     repository_id = _register(client, tmp_path)
     scan_id = _post(
         client,
@@ -2574,6 +2579,7 @@ def test_export_json_is_byte_compatible_with_stored_report(client: TestClient, t
     ).json()["scan_id"]
     factory, _ = _platform_state(client)
     stored = ScanReport(
+        report_version=report_version,
         complete=True,
         result_fingerprint="c" * 64,
         run=RunMetadata(
@@ -6071,6 +6077,22 @@ def test_pack_policy_save_endpoint_persists_dashboard_check_fields(client: TestC
     assert listed["check_kind"] == "required-owner"
 
 
+def test_platform_app_reexports_request_contracts_by_identity() -> None:
+    import conformdag.platform.app as app_module
+    from conformdag.platform import contracts
+
+    for name in (
+        "BaselineSetRequest",
+        "PolicyUpsertRequest",
+        "PolicyVocabularyRequest",
+        "RepositoryCreate",
+        "SuppressionCreate",
+        "SuppressionUpdate",
+        "WorkspaceLoadRequest",
+    ):
+        assert getattr(app_module, name) is getattr(contracts, name)
+
+
 def test_policy_upsert_endpoint_rejects_unknown_evaluator_with_422(client: TestClient, tmp_path: Path) -> None:
     pack_path = _register_org_pack(client, tmp_path)
     before = pack_path.read_bytes()
@@ -6268,6 +6290,37 @@ def test_policy_upsert_omitted_vocabulary_preserves_existing_canonical_fields(
     assert saved.enforcement.model_dump(mode="json") == enforcement
 
 
+@pytest.mark.parametrize(
+    "null_fields",
+    [
+        pytest.param({"configuration": None}, id="canonical-null"),
+        pytest.param({"check_kind": None, "check_config": None}, id="legacy-pair-null"),
+        pytest.param(
+            {"configuration": None, "check_kind": None, "check_config": None},
+            id="all-vocabulary-null",
+        ),
+    ],
+)
+def test_policy_upsert_explicit_null_vocabulary_preserves_existing_fields(
+    client: TestClient,
+    tmp_path: Path,
+    null_fields: dict[str, object],
+) -> None:
+    pack_path = _register_org_pack(client, tmp_path)
+    editable, configuration, enforcement = _policy_update_base(pack_path, tmp_path)
+
+    response = _as_httpx(client).put(
+        "/api/v1/packs/org/policies/AIR-DET-001",
+        json={**editable, **null_fields},
+        headers={"Authorization": "Bearer secret-token"},
+    )
+
+    assert response.status_code == 200, response.json()
+    saved = next(policy for policy in load_policy_pack(pack_path, tmp_path).policies if policy.id == "AIR-DET-001")
+    assert saved.configuration.model_dump(mode="json") == configuration
+    assert saved.enforcement.model_dump(mode="json") == enforcement
+
+
 def test_policy_upsert_accepts_equal_new_and_legacy_vocabularies(client: TestClient, tmp_path: Path) -> None:
     pack_path = _register_org_pack(client, tmp_path)
     editable, configuration, enforcement = _policy_update_base(pack_path, tmp_path)
@@ -6341,6 +6394,85 @@ def test_policy_upsert_rejects_conflicting_vocabulary(
 
     assert response.status_code == 422
     assert message in response.json()["detail"]
+    assert pack_path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    ("updates", "expected_detail"),
+    [
+        pytest.param(
+            {"check_kind": "required-owner"},
+            "check_kind and check_config must be supplied together",
+            id="missing-check-config",
+        ),
+        pytest.param(
+            {"check_config": {"kind": "required-owner", "allowed_values": ["platform"]}},
+            "check_kind and check_config must be supplied together",
+            id="missing-check-kind",
+        ),
+        pytest.param(
+            {"check_kind": None, "check_config": {"kind": "required-owner", "allowed_values": ["platform"]}},
+            "check_kind and check_config must be supplied together",
+            id="null-check-kind",
+        ),
+        pytest.param(
+            {"check_kind": "required-owner", "check_config": None},
+            "check_kind and check_config must be supplied together",
+            id="null-check-config",
+        ),
+        pytest.param(
+            {
+                "check_kind": "required-owner",
+                "check_config": {"kind": "required-tags", "required_keys": ["domain"]},
+            },
+            "configuration vocabulary conflicts: check_kind does not match check_config.kind",
+            id="embedded-kind-conflict",
+        ),
+        pytest.param(
+            {"configuration": {"kind": "required-owner", "allowed_values": "platform"}},
+            (
+                "invalid policy configuration: 1 validation error for "
+                "tagged-union[RequiredOwnerConfig,RequiredTagsConfig,ExecutionTimeoutConfig,RetryBoundsConfig,"
+                "TopLevelIOConfig,ForbiddenOperatorsConfig,IdempotenceConfig,OrchestrationBoundaryConfig,"
+                "SensitiveLoggingConfig,ApprovedAbstractionsConfig,StartDateFreshnessConfig,CatchupPolicyConfig,"
+                "ModuleScopeVariablesConfig,DynamicDagFactoryConfig,RuffAirConfig]\n"
+                "required-owner.allowed_values\n"
+                "  Input should be a valid list [type=list_type, input_value='platform', input_type=str]\n"
+                "    For further information visit https://errors.pydantic.dev/2.13/v/list_type"
+            ),
+            id="invalid-configuration",
+        ),
+        pytest.param(
+            {"status": "BROKEN"},
+            (
+                "1 validation error for Policy\n"
+                "status\n"
+                "  Input should be 'DRAFT', 'APPROVED', 'ACTIVE', 'CONFLICTED', 'DEPRECATED' or 'REJECTED' "
+                "[type=enum, input_value='BROKEN', input_type=str]\n"
+                "    For further information visit https://errors.pydantic.dev/2.13/v/enum"
+            ),
+            id="invalid-status",
+        ),
+    ],
+)
+def test_policy_upsert_rejects_invalid_compatibility_wire_without_writing(
+    client: TestClient,
+    tmp_path: Path,
+    updates: dict[str, Any],
+    expected_detail: str,
+) -> None:
+    pack_path = _register_org_pack(client, tmp_path)
+    editable, _configuration, _enforcement = _policy_update_base(pack_path, tmp_path)
+    before = pack_path.read_bytes()
+
+    response = _as_httpx(client).put(
+        "/api/v1/packs/org/policies/AIR-DET-001",
+        json={**editable, **updates},
+        headers={"Authorization": "Bearer secret-token"},
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": expected_detail}
     assert pack_path.read_bytes() == before
 
 

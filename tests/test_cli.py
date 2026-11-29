@@ -286,7 +286,10 @@ def test_baseline_set_reports_platform_initialization_sqlalchemy_error(
     def fail_initialize_session_factory(_dsn: str) -> NoReturn:
         raise SQLAlchemyError("migration failed")
 
-    monkeypatch.setattr("conformdag.platform.db.initialize_session_factory", fail_initialize_session_factory)
+    monkeypatch.setattr(
+        "conformdag.platform.persistence.migrations.initialize_session_factory",
+        fail_initialize_session_factory,
+    )
 
     result = CliRunner().invoke(app, ["baseline", "set", "scan1"])
 
@@ -731,6 +734,23 @@ def test_policy_explain_is_machine_readable_json() -> None:
     assert alias.stderr == ""
 
 
+def test_legacy_explain_matches_policy_explain_bytes(tmp_path: Path) -> None:
+    cases = (
+        ("AIR-DET-001", Path("policies/pack.yaml"), 0),
+        ("AIR-TST-MISSING", Path("policies/pack.yaml"), 2),
+        ("AIR-DET-001", tmp_path / "missing-pack.yaml", 2),
+    )
+
+    for policy_id, pack_path, expected_exit_code in cases:
+        path_argument = pack_path.as_posix()
+        legacy = CliRunner().invoke(app, ["explain", policy_id, "--path", path_argument])
+        canonical = CliRunner().invoke(app, ["policy", "explain", policy_id, "--path", path_argument])
+
+        assert legacy.exit_code == canonical.exit_code == expected_exit_code
+        assert legacy.stdout_bytes == canonical.stdout_bytes
+        assert legacy.stderr_bytes == canonical.stderr_bytes
+
+
 def test_policy_reference_describes_outcomes_and_supports_json() -> None:
     result = CliRunner().invoke(app, ["policy", "reference", "outcomes"])
 
@@ -1032,10 +1052,12 @@ def test_scan_maps_report_outcome_without_changing_json(
 
 
 @pytest.mark.parametrize("runtime_enabled", [False, True])
+@pytest.mark.parametrize("report_version", ["1", "2"], ids=("baseline-v1", "baseline-v2"))
 def test_scan_delegates_to_application_service_with_adapter_inputs(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     runtime_enabled: bool,
+    report_version: str,
 ) -> None:
     root = _write_gate_repo(tmp_path, with_gate=False, owner="platform")
     if runtime_enabled:
@@ -1044,7 +1066,7 @@ def test_scan_delegates_to_application_service_with_adapter_inputs(
             {"config_version": "1", "runtime": {"enabled": True, "airflow_version": "3.3.0"}},
         )
     baseline_path = root / "baseline.json"
-    expected_baseline = _application_report()
+    expected_baseline = _application_report().model_copy(update={"report_version": report_version})
     baseline_path.write_text(expected_baseline.model_dump_json(), encoding="utf-8")
     calls: list[
         tuple[
@@ -2901,7 +2923,10 @@ def test_platform_command_preserves_startup_and_error_channels(
         serve.assert_not_called()
 
     startup_error = OSError("fixture startup failure")
-    with patch("conformdag.platform.db.initialize_session_factory", side_effect=startup_error):
+    with patch(
+        "conformdag.platform.persistence.migrations.initialize_session_factory",
+        side_effect=startup_error,
+    ):
         failure = CliRunner().invoke(app, [command])
     assert failure.exception is startup_error
     assert failure.stdout == failure.stderr == ""

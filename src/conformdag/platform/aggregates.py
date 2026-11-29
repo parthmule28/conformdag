@@ -16,8 +16,9 @@ from typing import cast
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
-from conformdag.platform.db import FindingRow, RepositoryRow, ScanRow, eligible_baseline
 from conformdag.platform.domain import ACTIVE_SCAN_STATUSES, ScanStatus
+from conformdag.platform.persistence.baselines import eligible_baseline
+from conformdag.platform.persistence.models import FindingRow, RepositoryRow, ScanRow
 
 RECENT_SCAN_LIMIT = 10
 

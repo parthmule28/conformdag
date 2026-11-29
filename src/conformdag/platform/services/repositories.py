@@ -19,7 +19,7 @@ from conformdag.platform.aggregates import (
     build_overview,
     build_repository_trends,
 )
-from conformdag.platform.db import RepositoryRow, new_id
+from conformdag.platform.persistence.models import RepositoryRow, new_id
 from conformdag.platform.services import ConflictError, InvalidOperationError, NotFoundError
 from conformdag.platform.workspace import WorkspaceRepository
 

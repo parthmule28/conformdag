@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from conformdag.platform.db import SuppressionRow, new_id
+from conformdag.platform.persistence.models import SuppressionRow, new_id
 from conformdag.platform.services import ConflictError, NotFoundError
 
 

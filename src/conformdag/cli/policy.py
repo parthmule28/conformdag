@@ -10,6 +10,7 @@ from rich.table import Table
 from ruamel.yaml import YAML
 
 from conformdag.checks.registry import CHECK_EVALUATORS, check_spec
+from conformdag.compat.cli import explain as explain
 from conformdag.models import Policy, PolicyPack
 from conformdag.policy import (
     PolicyValidationError,
@@ -149,11 +150,6 @@ def policy_explain(policy_id: str, path: Path | None = None) -> None:
     """Emit the complete machine-readable JSON policy contract."""
     _, policy = _load_policy(policy_id, path)
     typer.echo(policy.model_dump_json(indent=2))
-
-
-def explain(policy_id: str, path: Path | None = None) -> None:
-    """Backward-compatible alias for the machine-readable policy contract."""
-    policy_explain(policy_id, path)
 
 
 def _reference_entries(topic: str) -> dict[str, tuple[ReferenceEntry, ...]]:

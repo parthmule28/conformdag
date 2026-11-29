@@ -10,16 +10,16 @@ from sqlalchemy import ColumnElement, false, func, nullslast, select
 from sqlalchemy.orm import Session
 
 from conformdag.models import FindingStatus, RemediationPayload, ScanReport, Severity
-from conformdag.platform.db import (
+from conformdag.platform.domain import ScanStatus, ScanTrigger
+from conformdag.platform.persistence.baselines import eligible_baseline
+from conformdag.platform.persistence.models import (
     FindingRow,
     RepositoryRow,
     ScanRow,
-    count_scans,
-    eligible_baseline,
     new_id,
-    transition_scan_to_cancelled,
 )
-from conformdag.platform.domain import ScanStatus, ScanTrigger
+from conformdag.platform.persistence.retention import count_scans
+from conformdag.platform.persistence.scans import transition_scan_to_cancelled
 from conformdag.platform.services import ConflictError, InvalidOperationError, NotFoundError
 from conformdag.platform.services.repositories import require_repository
 

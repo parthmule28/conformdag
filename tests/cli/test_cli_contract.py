@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import inspect
 import json
 import os
 import re
@@ -226,6 +227,43 @@ if expected_root:
 unexpected = sorted(name for name in sys.modules if is_blocked(name))
 if unexpected:
     raise AssertionError("optional platform modules loaded: " + ", ".join(unexpected))
+"""
+
+COMPAT_IMPORT_ORDER_SCRIPT = """
+import importlib
+import importlib.abc
+import sys
+
+blocked_roots = (
+    "conformdag.platform", "sqlalchemy", "fastapi", "starlette",
+    "uvicorn", "alembic", "psycopg",
+)
+
+def is_blocked(name):
+    return any(name == root or name.startswith(root + ".") for root in blocked_roots)
+
+class OptionalImportGuard(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if is_blocked(fullname):
+            raise AssertionError("optional platform import attempted: " + fullname)
+        return None
+
+sys.meta_path.insert(0, OptionalImportGuard())
+
+order = sys.argv[1]
+if order == "compat-first":
+    compat_cli = importlib.import_module("conformdag.compat.cli")
+    assert "conformdag.cli" not in sys.modules
+    policy = importlib.import_module("conformdag.cli.policy")
+else:
+    policy = importlib.import_module("conformdag.cli.policy")
+    compat_cli = importlib.import_module("conformdag.compat.cli")
+
+assert policy.explain is compat_cli.explain
+app_module = importlib.import_module("conformdag.cli.app")
+assert sum(info.callback is compat_cli.explain for info in app_module.app.registered_commands) == 1
+unexpected = sorted(name for name in sys.modules if is_blocked(name))
+assert not unexpected, "optional platform modules loaded: " + ", ".join(unexpected)
 """
 
 
@@ -452,6 +490,48 @@ def test_cli_is_one_package_with_the_canonical_app_module() -> None:
     app_module = importlib.import_module("conformdag.cli.app")
     assert package.app is app_module.app
     assert package.app is app
+
+
+def test_legacy_explain_callback_identity_and_metadata_are_frozen() -> None:
+    compat_cli = importlib.import_module("conformdag.compat.cli")
+    policy = importlib.import_module("conformdag.cli.policy")
+    callback = compat_cli.explain
+
+    assert policy.explain is callback
+    assert callback.__name__ == "explain"
+    assert callback.__doc__ == "Backward-compatible alias for the machine-readable policy contract."
+    signature = inspect.signature(callback)
+    assert tuple(signature.parameters) == ("policy_id", "path")
+    assert signature.parameters["policy_id"].annotation is str
+    assert signature.parameters["path"].annotation == Path | None
+    assert signature.parameters["path"].default is None
+    assert signature.return_annotation is None
+    assert sum(info.callback is callback for info in app.registered_commands) == 1
+
+
+def test_compat_cli_import_order_is_lazy_without_platform_extras() -> None:
+    for order in ("compat-first", "cli-first"):
+        environment = {
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith("COV_CORE_") and key != "COVERAGE_PROCESS_START"
+        }
+        environment["PYTHONDONTWRITEBYTECODE"] = "1"
+        environment["PYTHONPATH"] = os.pathsep.join(
+            filter(None, (str(REPO_ROOT / "src"), environment.get("PYTHONPATH", "")))
+        )
+        completed = subprocess.run(
+            [sys.executable, "-B", "-c", COMPAT_IMPORT_ORDER_SCRIPT, order],
+            cwd=REPO_ROOT,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        assert completed.returncode == 0, f"{order}: {completed.stdout}{completed.stderr}"
+        assert completed.stdout == ""
+        assert completed.stderr == ""
 
 
 def test_scan_and_policy_package_attributes_are_modules_not_callbacks() -> None:

@@ -33,6 +33,7 @@ CLI_MODULE_FILES = (
     "benchmark.py",
     "utility.py",
 )
+COMPAT_MODULE_FILES = ("__init__.py", "checks.py", "cli.py")
 PLATFORM_PACKAGES = ("alembic", "fastapi", "psycopg", "sqlalchemy", "uvicorn")
 
 
@@ -131,6 +132,29 @@ def test_distributions_contain_only_the_cli_package_layout(
     if old_module_present:
         problems.append("the competing conformdag/cli.py module is still packaged")
     assert not problems, "; ".join(problems)
+
+
+@pytest.mark.parametrize("kind", ("wheel", "sdist"), ids=("wheel", "sdist"))
+def test_distributions_include_the_compatibility_package(
+    distribution_artifacts: DistributionArtifacts,
+    kind: str,
+) -> None:
+    expected_files = {f"conformdag/compat/{name}" for name in COMPAT_MODULE_FILES}
+    artifact = _artifact_path(distribution_artifacts, kind)
+    if kind == "wheel":
+        with zipfile.ZipFile(artifact) as archive:
+            members = set(archive.namelist())
+        missing = sorted(expected_files - members)
+    else:
+        with tarfile.open(artifact, "r:gz") as archive:
+            members = {member.name for member in archive.getmembers()}
+        missing = sorted(
+            expected
+            for expected in expected_files
+            if not any(member.endswith("/src/" + expected) for member in members)
+        )
+
+    assert not missing, "missing compatibility package members: " + ", ".join(missing)
 
 
 @pytest.mark.parametrize("kind", ("wheel", "sdist"), ids=("wheel", "sdist"))
@@ -247,6 +271,81 @@ def test_isolated_install_exposes_the_cli_contract_and_console_script(
     assert reference.stderr == ""
     reference_payload = json.loads(reference.stdout)
     assert isinstance(reference_payload, dict) and "outcomes" in reference_payload
+
+    legacy_explain = _run_console(
+        console_script,
+        ("explain", "COM-DET-001", "--path", "builtin:community"),
+        cwd=tmp_path,
+        environment=console_environment,
+    )
+    canonical_explain = _run_console(
+        console_script,
+        ("policy", "explain", "COM-DET-001", "--path", "builtin:community"),
+        cwd=tmp_path,
+        environment=console_environment,
+    )
+    assert legacy_explain.returncode == 0, legacy_explain.stdout + legacy_explain.stderr
+    assert canonical_explain.returncode == 0, canonical_explain.stdout + canonical_explain.stderr
+    assert legacy_explain.stderr == canonical_explain.stderr == ""
+    assert legacy_explain.stdout == canonical_explain.stdout
+    assert json.loads(legacy_explain.stdout)["id"] == "COM-DET-001"
+
+    repository = tmp_path / "core-only-scan"
+    dags = repository / "dags"
+    dags.mkdir(parents=True)
+    (dags / "example.py").write_text(
+        "from airflow import DAG\ndag = DAG(dag_id='installed-smoke', owner='platform')\n",
+        encoding="utf-8",
+    )
+    scan = _run_console(
+        console_script,
+        (
+            "scan",
+            "--path",
+            str(repository),
+            "--policy-pack",
+            "builtin:community",
+            "--format",
+            "json",
+        ),
+        cwd=tmp_path,
+        environment=console_environment,
+    )
+    assert scan.returncode == 0, scan.stdout + scan.stderr
+    assert json.loads(scan.stdout)["report_version"] == "2"
+
+    compat_script = """
+import importlib
+import sys
+
+from conformdag import evaluator
+from conformdag.checks import registry
+from conformdag.compat import checks
+from conformdag.compat.cli import explain
+from conformdag.cli.policy import explain as policy_explain
+from conformdag.semantic import evaluator as semantic_evaluator
+from conformdag import semantic_evaluator as legacy_semantic_evaluator
+
+assert evaluator.CHECK_EVALUATORS is registry.CHECK_EVALUATORS
+assert checks.legacy_executable_check_kind(
+    "AIR-DET-001", registry.LEGACY_POLICY_CHECKS, registry.CHECK_EVALUATORS.keys()
+) == "effective-owner"
+assert policy_explain is explain
+assert legacy_semantic_evaluator.evaluate_semantic_policies is semantic_evaluator.evaluate_semantic_policies
+assert not any(name == "conformdag.platform" or name.startswith("conformdag.platform.") for name in sys.modules)
+print("installed compatibility imports passed")
+"""
+    compatibility = subprocess.run(
+        [str(python), "-I", "-B", "-c", compat_script],
+        cwd=tmp_path,
+        env=console_environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert compatibility.returncode == 0, compatibility.stdout + compatibility.stderr
+    assert compatibility.stdout.strip() == "installed compatibility imports passed"
+    assert compatibility.stderr == ""
 
     guard_script = cast(str, contract_helpers["SIDE_EFFECT_GUARD_SCRIPT"])
     guarded_environment = console_environment.copy()

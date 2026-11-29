@@ -24,18 +24,18 @@ from conformdag.application import (
 from conformdag.application import execute_scan as execute_application_scan
 from conformdag.baselines import Baseline, baseline_from_fingerprints, baseline_from_report
 from conformdag.models import ScanReport, Suppression
-from conformdag.platform.db import (
+from conformdag.platform.domain import ScanStatus
+from conformdag.platform.logging import install_json_logging
+from conformdag.platform.persistence.baselines import eligible_baseline
+from conformdag.platform.persistence.migrations import create_session_factory
+from conformdag.platform.persistence.models import (
     FindingRow,
     RepositoryRow,
     ScanRow,
     SuppressionRow,
-    create_session_factory,
-    eligible_baseline,
-    transition_running_scan,
     utcnow,
 )
-from conformdag.platform.domain import ScanStatus
-from conformdag.platform.logging import install_json_logging
+from conformdag.platform.persistence.scans import transition_running_scan
 from conformdag.security.redaction import redact_credentials
 
 PERSISTENT_FAILURES = (ValueError, OSError, RuntimeError)

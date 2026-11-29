@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 from textwrap import dedent
 from typing import Final, cast
@@ -11,7 +12,9 @@ from typing import Final, cast
 import pytest
 from pydantic import TypeAdapter
 
+from conformdag import checks, evaluator
 from conformdag.checks import registry
+from conformdag.compat.checks import derive_legacy_policy_checks, legacy_executable_check_kind
 from conformdag.fixing.codemods import (
     AUTOFIX_KINDS,
     FIXERS,
@@ -182,6 +185,7 @@ def test_fixability_views_are_derived_from_fix_kind() -> None:
 
 def test_legacy_views_match_catalogue_policy_ids() -> None:
     assert registry.LEGACY_POLICY_CHECKS == EXPECTED_LEGACY_POLICY_CHECKS
+    assert derive_legacy_policy_checks(registry.CHECK_SPECS) == registry.LEGACY_POLICY_CHECKS
     legacy_policy_ids = [policy_id for spec in registry.CHECK_SPECS.values() for policy_id in spec.legacy_policy_ids]
     assert len(legacy_policy_ids) == len(set(legacy_policy_ids))
     assert set(legacy_policy_ids) == set(EXPECTED_LEGACY_POLICY_CHECKS)
@@ -189,6 +193,93 @@ def test_legacy_views_match_catalogue_policy_ids() -> None:
         spec = registry.CHECK_SPECS[kind]
         assert registry.LEGACY_POLICY_EVALUATORS[policy_id] is spec.evaluator
         assert registry.LEGACY_POLICY_CONFIGURATION_KINDS[policy_id] == spec.configuration_kind
+
+
+def test_legacy_policy_mapping_derives_new_specs_from_the_supplied_catalogue() -> None:
+    synthetic = replace(
+        registry.CHECK_SPECS["tags"],
+        kind="synthetic-tags",
+        legacy_policy_ids=("SYN-DET-001", "SYN-DET-002"),
+    )
+    specs = {**registry.CHECK_SPECS, "synthetic-tags": synthetic}
+
+    derived = derive_legacy_policy_checks(specs)
+
+    assert list(derived.items()) == [
+        *registry.LEGACY_POLICY_CHECKS.items(),
+        ("SYN-DET-001", "synthetic-tags"),
+        ("SYN-DET-002", "synthetic-tags"),
+    ]
+
+
+def test_legacy_executable_helper_checks_the_supplied_mapping_and_kind_catalogue() -> None:
+    assert (
+        legacy_executable_check_kind("AIR-DET-001", registry.LEGACY_POLICY_CHECKS, registry.CHECK_EVALUATORS.keys())
+        == "effective-owner"
+    )
+    assert (
+        legacy_executable_check_kind("UNKNOWN", registry.LEGACY_POLICY_CHECKS, registry.CHECK_EVALUATORS.keys()) is None
+    )
+    assert (
+        legacy_executable_check_kind("SYN-DET-001", {"SYN-DET-001": "idempotence"}, registry.CHECK_EVALUATORS.keys())
+        is None
+    )
+
+
+def test_registry_and_facades_keep_the_generated_view_objects() -> None:
+    assert checks.CHECK_SPECS is registry.CHECK_SPECS
+    assert checks.CHECK_EVALUATORS is registry.CHECK_EVALUATORS
+    assert checks.CHECK_CONFIGURATION_KINDS is registry.CHECK_CONFIGURATION_KINDS
+    assert checks.LEGACY_POLICY_CHECKS is registry.LEGACY_POLICY_CHECKS
+    assert checks.LEGACY_POLICY_EVALUATORS is registry.LEGACY_POLICY_EVALUATORS
+    assert checks.LEGACY_POLICY_CONFIGURATION_KINDS is registry.LEGACY_POLICY_CONFIGURATION_KINDS
+    assert evaluator.CHECK_EVALUATORS is registry.CHECK_EVALUATORS
+    assert evaluator.CHECK_CONFIGURATION_KINDS is registry.CHECK_CONFIGURATION_KINDS
+    assert evaluator.LEGACY_POLICY_EVALUATORS is registry.LEGACY_POLICY_EVALUATORS
+    assert evaluator.LEGACY_POLICY_CONFIGURATION_KINDS is registry.LEGACY_POLICY_CONFIGURATION_KINDS
+
+
+@pytest.mark.parametrize(
+    ("checks_in_policy", "policy_id", "expected_kind"),
+    [
+        ([], "AIR-DET-012", "ruff-air"),
+        (["tags"], "AIR-DET-012", "tags"),
+        (["ruff-air"], "AIR-TST-012", "ruff-air"),
+        (["ruff-air", "tags"], "AIR-DET-012", "ruff-air"),
+        (["tags", "ruff-air"], "AIR-DET-012", "tags"),
+        (["unknown", "tags", "ruff-air"], "AIR-TST-012", "tags"),
+        (["unknown", "ruff-air"], "AIR-TST-012", "ruff-air"),
+        (["idempotence"], "AIR-DET-001", "effective-owner"),
+        (["unknown"], "AIR-DET-012", "ruff-air"),
+        ([], "AIR-TST-012", None),
+        (["idempotence"], "AIR-TST-012", None),
+        (["AIR-DET-012"], "AIR-TST-012", None),
+    ],
+)
+def test_executable_check_kind_resolves_explicit_precedence_and_legacy_fallback(
+    checks_in_policy: list[str], policy_id: str, expected_kind: str | None
+) -> None:
+    assert registry.executable_check_kind(checks_in_policy, policy_id) == expected_kind
+
+
+def test_compat_package_import_does_not_eagerly_import_the_registry() -> None:
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys; import conformdag.compat; "
+                "import conformdag.compat.checks; "
+                "assert 'conformdag.checks.registry' not in sys.modules; "
+                "assert 'conformdag.checks' not in sys.modules"
+            ),
+        ],
+        cwd=Path(__file__).resolve().parents[2],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode == 0, completed.stderr
 
 
 def test_scaffolds_are_fresh_and_schema_valid() -> None:
@@ -233,6 +324,10 @@ def _run_import_order(order: str) -> None:
             Severity,
         )
 
+        if {order!r} == "compat-first":
+            import conformdag.compat
+            from conformdag.compat.checks import derive_legacy_policy_checks
+
         if {order!r} == "registry-first":
             import conformdag.checks.registry as registry
             from conformdag.evaluator import (
@@ -242,7 +337,7 @@ def _run_import_order(order: str) -> None:
                 LEGACY_POLICY_EVALUATORS,
                 evaluate_deterministic,
             )
-        else:
+        elif {order!r} == "evaluator-first":
             import conformdag.evaluator
             import conformdag.checks.registry as registry
             from conformdag.evaluator import (
@@ -252,6 +347,16 @@ def _run_import_order(order: str) -> None:
                 LEGACY_POLICY_EVALUATORS,
                 evaluate_deterministic,
             )
+        else:
+            import conformdag.checks.registry as registry
+            from conformdag.evaluator import (
+                CHECK_CONFIGURATION_KINDS,
+                CHECK_EVALUATORS,
+                LEGACY_POLICY_CONFIGURATION_KINDS,
+                LEGACY_POLICY_EVALUATORS,
+                evaluate_deterministic,
+            )
+            assert derive_legacy_policy_checks(registry.CHECK_SPECS) == registry.LEGACY_POLICY_CHECKS
 
         spec = registry.check_spec("effective-owner")
         assert spec.evaluator is registry.CHECK_EVALUATORS["effective-owner"]
@@ -293,6 +398,6 @@ def _run_import_order(order: str) -> None:
     assert completed.returncode == 0, completed.stderr
 
 
-@pytest.mark.parametrize("order", ["registry-first", "evaluator-first"])
+@pytest.mark.parametrize("order", ["registry-first", "evaluator-first", "compat-first"])
 def test_registry_and_evaluator_import_orders_execute_catalogue_lookup(order: str) -> None:
     _run_import_order(order)
