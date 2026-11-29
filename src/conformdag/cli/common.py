@@ -1,12 +1,26 @@
 """Shared declarations for the ConformDAG CLI adapters."""
 
+from enum import IntEnum
 from pathlib import Path
 from typing import NoReturn
 
 import typer
 from rich.console import Console
 
+from conformdag.security.redaction import redact_credentials
+
 console = Console()
+
+
+class ExitCode(IntEnum):
+    """CLI-owned exit statuses shared by command adapters."""
+
+    SUCCESS = 0
+    COMMAND_FAILURE = 1
+    INVALID_INPUT = 2
+    INCOMPLETE = 3
+
+
 RUNTIME_OPTION = typer.Option(
     None,
     "--runtime",
@@ -66,8 +80,18 @@ PACK_CACHE_ROOT_OPTION = typer.Option(None, "--cache-root", help="Cache root; de
 
 
 def _fail(error: Exception) -> NoReturn:
-    typer.echo(f"error: {error}", err=True)
-    raise typer.Exit(code=2)
+    if isinstance(error, typer.Exit):
+        raise error
+    typer.echo(f"error: {redact_credentials(str(error))}", err=True)
+    raise typer.Exit(code=ExitCode.INVALID_INPUT)
 
 
 fail = _fail
+
+
+def emit_text(text: str, destination: Path | None = None) -> None:
+    """Write fully rendered text to a UTF-8 file or stdout without adding a newline."""
+    if destination is not None:
+        destination.write_text(text, encoding="utf-8")
+    else:
+        typer.echo(text, nl=False)

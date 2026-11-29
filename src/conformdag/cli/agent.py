@@ -6,7 +6,7 @@ import typer
 
 from conformdag.policy import PolicyValidationError, resolve_policy_pack_path
 
-from .common import AGENT_FORMAT_OPTION, AGENT_PACK_ID_OPTION, AGENT_REPORTS_ARGUMENT
+from .common import AGENT_FORMAT_OPTION, AGENT_PACK_ID_OPTION, AGENT_REPORTS_ARGUMENT, ExitCode, emit_text
 from .common import fail as _fail
 
 
@@ -41,6 +41,8 @@ def agent_run(
                 base=settings.base_branch,
             )
         outcome = run_agent_pipeline(root, selected_pack, verifier=verifier, pull_requests=pull_requests)
+    except typer.Exit:
+        raise
     except (PolicyValidationError, ValueError, OSError, RuntimeError) as exc:
         _fail(exc)
     for line in outcome.fixed_findings:
@@ -56,7 +58,7 @@ def agent_run(
         typer.echo(f"pull request: {outcome.pull_request_url}", err=True)
     elif outcome.blocked:
         typer.echo("pull request blocked by verifier verdict", err=True)
-        raise typer.Exit(code=1)
+        raise typer.Exit(code=ExitCode.COMMAND_FAILURE)
     if not outcome.changed:
         typer.echo("agent run: nothing to fix", err=True)
 
@@ -78,7 +80,4 @@ def agent_policy_review(
         _fail(exc)
     aggregate = aggregate_reports(loaded)
     rendered = proposal_json(aggregate) if format == "json" else draft_proposal(aggregate, pack_id)
-    if output is not None:
-        output.write_text(rendered, encoding="utf-8")
-    else:
-        typer.echo(rendered, nl=False)
+    emit_text(rendered, output)

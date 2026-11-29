@@ -4,24 +4,19 @@ import json
 from pathlib import Path
 from urllib.parse import urlsplit
 
-import typer
-
 from conformdag.application import (
     BaselineInput,
-    ExecutionOutcome,
     RuntimeExecutionError,
     RuntimeExecutor,
     ScanInputError,
     ScanOptions,
     ScanOverrides,
-    classify_report,
     execute_scan,
     resolve_effective_configuration,
 )
 from conformdag.config import semantic_api_key
 from conformdag.models import AirflowProfile, ProjectRuntimeConfig, RuntimeObservation, ScanReport
 from conformdag.policy import PolicyValidationError
-from conformdag.reporting import render_html, render_sarif
 from conformdag.runtime import RuntimePhaseError, build_runtime_manifest, execute_runtime
 from conformdag.scan import preview_model_context as build_model_context_preview
 from conformdag.semantic import CachedSemanticProvider, OpenAICompatibleProvider, SemanticCache
@@ -36,8 +31,15 @@ from .common import (
     SEMANTIC_MODEL_OPTION,
     SEMANTIC_OPTION,
     SEMANTIC_STRUCTURED_OUTPUT_OPTION,
+    emit_text,
 )
 from .common import fail as _fail
+from .presentation import (
+    parse_report_format,
+    present_scan_report,
+    render_context_preview,
+    validate_scan_destination,
+)
 
 
 class _CliRuntimeExecutor:
@@ -94,12 +96,11 @@ def scan(
     baseline: Path | None = BASELINE_OPTION,
 ) -> None:
     """Analyze sources and render JSON, SARIF, HTML, or terminal output."""
-    if format not in {"json", "sarif", "html", "terminal"}:
-        _fail(ValueError("format must be one of: json, sarif, html, terminal"))
-    if format == "html" and output is None:
-        _fail(ValueError("HTML output requires --output"))
-    if format == "terminal" and output is not None:
-        _fail(ValueError("terminal output cannot be written with --output"))
+    try:
+        report_format = parse_report_format(format)
+        validate_scan_destination(report_format, output)
+    except ValueError as exc:
+        _fail(exc)
     if preview_model_context and (
         runtime is not None or runtime_image is not None or semantic is True or output is not None
     ):
@@ -121,17 +122,7 @@ def scan(
         )
         if preview_model_context:
             preview = build_model_context_preview(root, effective.resolved_policy_pack)
-            typer.echo(
-                json.dumps(
-                    {
-                        "context_hash": preview.context_hash,
-                        "included_files": preview.included_files,
-                        "omitted_files": preview.omitted_files,
-                        "redacted_context": preview.text,
-                    },
-                    indent=2,
-                )
-            )
+            emit_text(render_context_preview(preview))
             return
         config = effective.project
         semantic_config = effective.semantic
@@ -167,7 +158,8 @@ def scan(
                     "native_structured_output": semantic_config.native_structured_output,
                 },
             )
-            provider_name = urlsplit(selected_base_url).netloc or selected_base_url
+            # Keep connection credentials out of the report's provider identity.
+            provider_name = urlsplit(selected_base_url).netloc.rsplit("@", 1)[-1]
 
         baseline_input = None
         if baseline is not None:
@@ -189,42 +181,12 @@ def scan(
             baseline=baseline_input,
         )
         report = execution.report
-    except (PolicyValidationError, RuntimePhaseError, ValueError) as exc:
+    except (PolicyValidationError, RuntimePhaseError, ScanInputError, ValueError) as exc:
         _fail(exc)
 
-    output_report = report
-    if no_evidence:
-        output_report = report.model_copy(
-            update={
-                "findings": [
-                    finding.model_copy(update={"evidence": None, "audit_evidence": []}) for finding in report.findings
-                ]
-            }
-        )
-    if format == "json":
-        rendered = output_report.model_dump_json(indent=2) + "\n"
-    elif format == "sarif":
-        rendered = json.dumps(render_sarif(output_report), indent=2, sort_keys=True) + "\n"
-    elif format == "html":
-        rendered = render_html(output_report, include_evidence=not no_evidence)
-    else:
-        rendered = (
-            f"ConformDAG scan {'complete' if report.complete else 'incomplete'}\n"
-            f"Files: {len(report.files_scanned)}\n"
-            f"Findings: {len(report.findings)}\n"
-            f"Result fingerprint: {report.result_fingerprint}\n"
-        )
-    if output:
-        output.write_text(rendered, encoding="utf-8")
-    else:
-        typer.echo(rendered, nl=False)
-    typer.echo(
-        f"scan {'complete' if report.complete else 'incomplete'}: "
-        f"{len(report.files_scanned)} files, {len(report.findings)} findings",
-        err=True,
+    present_scan_report(
+        report,
+        report_format,
+        destination=output,
+        no_evidence=no_evidence,
     )
-    outcome = classify_report(report)
-    if outcome is ExecutionOutcome.INCOMPLETE:
-        raise typer.Exit(code=3)
-    if outcome is ExecutionOutcome.POLICY_FAILURE:
-        raise typer.Exit(code=1)

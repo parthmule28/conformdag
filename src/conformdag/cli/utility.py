@@ -16,7 +16,7 @@ from conformdag.policy import (
     validate_policy_provenance,
 )
 
-from .common import console
+from .common import ExitCode, console
 
 
 def init(path: Path = Path("."), force: bool = False) -> None:
@@ -141,7 +141,7 @@ def doctor() -> None:
         style = {"PASS": "green", "WARN": "yellow", "FAIL": "red"}[status]
         console.print(f"[{style}]{status}[/] {label}: {detail}")
     if any(status == "FAIL" for _, status, _ in rows):
-        raise typer.Exit(code=1)
+        raise typer.Exit(code=ExitCode.COMMAND_FAILURE)
 
 
 def version() -> None:

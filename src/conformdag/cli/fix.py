@@ -7,6 +7,7 @@ import typer
 from conformdag.fixing import run_fix
 from conformdag.policy import PolicyValidationError, resolve_policy_pack_path
 
+from .common import ExitCode
 from .common import fail as _fail
 
 
@@ -57,4 +58,4 @@ def fix(
         err=True,
     )
     if apply and outcome.residuals:
-        raise typer.Exit(code=1)
+        raise typer.Exit(code=ExitCode.COMMAND_FAILURE)

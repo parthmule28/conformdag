@@ -23,6 +23,8 @@ def baseline_set(scan_id: str) -> None:
         _fail(ValueError(f"platform extra is not installed: {exc}"))
     try:
         settings, session_factory = _platform_session_factory()
+    except typer.Exit:
+        raise
     except (OSError, RuntimeError, SQLAlchemyError, ValueError) as exc:
         _fail(exc)
     if not settings.admin_token:
