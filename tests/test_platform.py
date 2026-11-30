@@ -5991,6 +5991,14 @@ def test_gate_routes_require_admin_and_return_validation_errors(client: TestClie
         headers=admin,
     )
     assert bad_discriminator.status_code == 422
+    missing_discriminator = _as_httpx(client).put(
+        "/api/v1/packs/org/gates/missing-type",
+        json={"rules": [{"severity": "high"}]},
+        headers=admin,
+    )
+    assert missing_discriminator.status_code == 422
+    missing_discriminator_detail = missing_discriminator.json()["detail"]
+    assert missing_discriminator_detail[0]["type"] == "union_tag_not_found"
     missing_field = _as_httpx(client).put(
         "/api/v1/packs/org/gates/broken",
         json={"rules": [{"type": "max-findings"}]},

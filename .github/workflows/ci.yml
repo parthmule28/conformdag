@@ -33,6 +33,7 @@ jobs:
           cache: true
       - run: mise run setup
       - run: cd frontend && npm ci
+      - run: cd frontend && npm run test
       - run: cd frontend && npx playwright install --with-deps chromium
       - run: cd frontend && npm run typecheck:e2e
       - run: cd frontend && npm run build
@@ -63,6 +64,10 @@ jobs:
         with:
           cache: true
       - run: mise run setup
+      - name: Install locked frontend tooling
+        run: cd frontend && npm ci
+      - name: Verify generated API types before building
+        run: mise run api-types --check
       - run: mise run test:coverage
       - run: mise run schema
       - run: mise run inventory

@@ -8,8 +8,13 @@ Apache Airflow policy governance: deterministic scanner + fix engine + agentic P
 mise run setup          # uv sync --all-groups --all-extras (REQUIRED — core deps + [platform] extra + dev deps)
 mise run check          # the full local gate: format-check → lint → typecheck → test → validate:packs → inventory
 mise run test:coverage  # pytest + 90% coverage gate (CI runs this)
-mise run schema:update  # regenerate JSON schemas after model changes; mise run schema --check verifies
+mise run schema         # verify checked-in JSON Schemas
+mise run schema:update  # regenerate JSON Schemas after model changes
 mise run ui-build       # frontend SPA build (npm ci + vite build → outputs to src/conformdag/platform/static/)
+cd frontend && npm ci  # install the locked frontend development dependencies
+cd ..
+mise run api-types      # regenerate OpenAPI JSON and TypeScript artifacts after npm ci
+mise run api-types --check  # verify generated artifacts without modifying them
 mise run test:runtime   # Dockerized Airflow tests (requires Docker; separate from the default suite)
 ```
 
@@ -26,7 +31,7 @@ Single test: `mise exec -- uv run pytest tests/test_platform.py::test_name -x --
 - **Schema regeneration**: after changing any pydantic model in `models.py`, run `mise run schema:update` and commit the JSON files in `schemas/`. CI checks they are in sync.
 - **ruamel.yaml** needs `# pyright: ignore[reportUnknownMemberType]` on `.load()` and `.dump()` calls (the entire codebase follows this convention).
 - **Alembic migrations** — the platform schema is created exclusively through `src/conformdag/platform/migrations/`. `create_session_factory()` is **bind-only**, with no schema changes; `initialize_session_factory()` invokes `run_migrations()` and then creates the bound factory. Do NOT use `Base.metadata.create_all()`. The migration `env.py` reads the DSN from the Alembic config's `sqlalchemy.url` option (set programmatically), falling back to `CONFORMDAG_PLATFORM_DSN`.
-- **Frontend**: the dashboard SPA lives in `frontend/` (React + Vite + TypeScript + Tailwind + TanStack Query). `npm run build` outputs to `../src/conformdag/platform/static/`. TS strict mode, no SSR. Node version is pinned in mise.toml.
+- **Frontend**: the dashboard SPA lives in `frontend/` (React + Vite + TypeScript + Tailwind + TanStack Query). `npm run build` outputs to `../src/conformdag/platform/static/`. TS strict mode, no SSR. Node version is pinned in mise.toml. `mise run api-types` explicitly regenerates the OpenAPI snapshot and TypeScript types; `mise run ui-build` does not regenerate API artifacts.
 - **The SPA is gitignored** but must be present in the wheel for the platform image to serve it. Run `mise run ui-build` before `mise run build` when the dashboard changes.
 
 ## Architecture (the stuff that isn't obvious from filenames)

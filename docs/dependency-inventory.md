@@ -53,6 +53,7 @@ runtime and development packages; transitive packages remain in the npm lockfile
 | `@types/react-dom` | development | `^19.2.0` | MIT | React DOM type definitions |
 | `@vitejs/plugin-react` | development | `^5.1.0` | MIT | React Vite integration |
 | `jsdom` | development | `^30.1.0` | MIT | DOM test environment |
+| `openapi-typescript` | development | `7.13.0` | MIT | Generate OpenAPI-derived TypeScript API types; build-time only |
 | `tailwindcss` | development | `^4.1.0` | MIT | Utility-first styling |
 | `typescript` | development | `^5.9.0` | Apache-2.0 | TypeScript compiler |
 | `vite` | development | `^7.1.0` | MIT | Frontend build tool |
@@ -91,7 +92,7 @@ SBOM; release image scans and provenance attestations are recorded in `docs/rele
 
 - `uv.lock` currently records **63** resolved Python package records for the declared
   project, platform, and development environments.
-- `frontend/package-lock.json` currently records **241** resolved npm package records
+- `frontend/package-lock.json` currently records **266** resolved npm package records
   beneath its root package (the root workspace entry is not counted).
 - The inventory check fails when a declared direct package is absent from its lockfile,
   when a lockfile count changes without an inventory update, or when the runtime
