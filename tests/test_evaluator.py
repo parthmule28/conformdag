@@ -1,10 +1,11 @@
 """Tests for typed deterministic evaluators and stable evidence."""
 
+import hashlib
 import json
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -16,6 +17,8 @@ from conformdag.evaluator import (
     OwnerEvaluator,
     evaluate_deterministic,
     redact_evidence,
+    ruff_policies_for_scan,
+    ruff_rules_for_policies,
     structural_fingerprint,
 )
 from conformdag.models import (
@@ -30,9 +33,10 @@ from conformdag.models import (
     Policy,
     PolicySource,
     RequiredOwnerConfig,
+    RequiredTagsConfig,
     Severity,
 )
-from conformdag.policy import load_policy_pack, resolve_policy_pack_path
+from conformdag.policy import PolicyValidationError, load_policy_pack, resolve_policy_pack_path
 from conformdag.ruff_adapter import ruff_rule_matches, run_ruff, validate_ruff_selector
 
 
@@ -225,6 +229,138 @@ def test_evaluate_deterministic_runs_one_ruff_union_and_filters_by_policy(
     assert [(finding.policy_id, finding.explanation) for finding in findings] == [
         ("AIR-TST-002", "AIR002: schedule is missing"),
         ("AIR-TST-003", "AIR003: owner is missing"),
+    ]
+
+
+def test_evaluate_deterministic_reuses_supplied_ruff_violations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = _model("from airflow import DAG\ndag = DAG(dag_id='x')\n", "dags/dag.py")
+    policy = _ruff_policy("AIR-TST-204", ["AIR002"])
+    violations: list[dict[str, Any]] = [
+        {
+            "filename": str(tmp_path / "dags/dag.py"),
+            "location": {"row": 2},
+            "code": "AIR002",
+            "message": "schedule is missing",
+        }
+    ]
+
+    def unexpected_ruff(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("supplied Ruff violations must be reused without invoking Ruff")
+
+    monkeypatch.setattr("conformdag.checks.airflow.safety.ruff_rules_for_policies", unexpected_ruff)
+    monkeypatch.setattr("conformdag.checks.airflow.safety.run_ruff", unexpected_ruff)
+
+    findings, evaluated, skipped = evaluate_deterministic(
+        [policy],
+        [model],
+        repository_root=tmp_path,
+        ruff_violations=violations,
+    )
+
+    assert evaluated == ["AIR-TST-204"]
+    assert skipped == []
+    assert len(findings) == 1
+    assert findings[0].policy_id == "AIR-TST-204"
+    assert findings[0].fingerprint == structural_fingerprint(
+        policy,
+        "dags/dag.py",
+        "ruff:AIR002:2",
+        FindingStatus.FAIL,
+    )
+
+
+def test_ruff_preflight_uses_resolved_kind_and_preserves_policy_and_selector_order() -> None:
+    legacy_tags = _ruff_policy("AIR-DET-012").model_copy(
+        update={
+            "enforcement": EnforcementConfig(
+                type=EnforcementType.DETERMINISTIC,
+                deterministic_checks=["tags"],
+                blocking=True,
+            ),
+            "configuration": RequiredTagsConfig(required_keys=["domain"]),
+        }
+    )
+    explicit_ruff = _ruff_policy("AIR-TST-200", ["AIR002", "AIR001", "AIR002"]).model_copy(
+        update={"airflow_profiles": [AirflowProfile.AIRFLOW_3_3_0]}
+    )
+    legacy_ruff = _ruff_policy("AIR-DET-012", ["AIR003", "AIR001"]).model_copy(
+        update={"enforcement": EnforcementConfig(type=EnforcementType.DETERMINISTIC, deterministic_checks=[])}
+    )
+    non_ruff_wins = _ruff_policy("AIR-TST-201").model_copy(
+        update={
+            "enforcement": EnforcementConfig(
+                type=EnforcementType.DETERMINISTIC,
+                deterministic_checks=["tags", "ruff-air"],
+                blocking=True,
+            )
+        }
+    )
+    profile_mismatch = _ruff_policy("AIR-TST-204").model_copy(
+        update={"airflow_profiles": [cast(AirflowProfile, "synthetic-nonmatching-profile")]}
+    )
+    inactive = _ruff_policy("AIR-TST-202").model_copy(update={"status": LifecycleStatus.DEPRECATED})
+    semantic_only = _ruff_policy("AIR-TST-203").model_copy(
+        update={"enforcement": EnforcementConfig(type=EnforcementType.SEMANTIC, deterministic_checks=["ruff-air"])}
+    )
+    policies = [legacy_tags, explicit_ruff, non_ruff_wins, profile_mismatch, inactive, legacy_ruff, semantic_only]
+
+    selected = ruff_policies_for_scan(policies, AirflowProfile.AIRFLOW_3_3_0)
+
+    assert selected == [explicit_ruff, legacy_ruff]
+    assert profile_mismatch not in selected
+    assert ruff_rules_for_policies(policies, AirflowProfile.AIRFLOW_3_3_0) == [
+        "AIR001",
+        "AIR002",
+        "AIR003",
+    ]
+
+
+def test_pack_rejects_mixed_tags_and_ruff_checks_with_configuration_diagnostic(tmp_path: Path) -> None:
+    standards = tmp_path / "standards.md"
+    standards.write_text("# Standards\nRuff\n", encoding="utf-8")
+    content_hash = hashlib.sha256(standards.read_bytes()).hexdigest()
+    pack_path = tmp_path / "pack.json"
+    pack_path.write_text(
+        json.dumps(
+            {
+                "schema_version": "1",
+                "id": "mixed-checks",
+                "version": "1",
+                "policies": [
+                    {
+                        "id": "AIR-TST-MIXED",
+                        "title": "Mixed check policy",
+                        "version": "1.0.0",
+                        "status": "ACTIVE",
+                        "severity": "medium",
+                        "ownership": {"owner": "platform"},
+                        "source": {
+                            "document": "standards.md",
+                            "section": "Ruff",
+                            "content_hash": content_hash,
+                        },
+                        "invariant": "Ruff findings are reported.",
+                        "safe_path": "Resolve the check mismatch.",
+                        "enforcement": {
+                            "type": "deterministic",
+                            "deterministic_checks": ["tags", "ruff-air"],
+                            "blocking": True,
+                        },
+                        "configuration": {"kind": "ruff-air", "rules": ["AIR002"]},
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(PolicyValidationError) as exc_info:
+        load_policy_pack(pack_path, tmp_path)
+
+    assert exc_info.value.issues == [
+        "AIR-TST-MIXED: deterministic check 'tags' requires configuration kind 'required-tags', got 'ruff-air'"
     ]
 
 

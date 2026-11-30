@@ -11,10 +11,9 @@ from pathlib import Path
 from ruamel.yaml import YAML
 
 from conformdag.analysis import discover_python_files
+from conformdag.checks.registry import AUTOFIX_KINDS, PROPOSED_ONLY_KINDS
 from conformdag.config import load_project_config
 from conformdag.fixing.codemods import (
-    AUTOFIX_KINDS,
-    PROPOSED_ONLY_KINDS,
     generate_spans,
     timedelta_import_span,
 )

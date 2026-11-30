@@ -17,8 +17,10 @@ from conformdag.analysis import (
     analyze_source,
     discover_python_files,
 )
+from conformdag.checks.airflow.safety import ruff_rules_for_policies
+from conformdag.checks.common import EvaluationPhaseError
+from conformdag.checks.evaluate import evaluate_deterministic
 from conformdag.config import load_project_config
-from conformdag.evaluator import EvaluationPhaseError, evaluate_deterministic, ruff_rules_for_policies
 from conformdag.models import (
     AirflowProfile,
     Finding,
@@ -36,7 +38,7 @@ from conformdag.policy import load_suppressions, resolve_configured_policy_pack,
 from conformdag.reporting import apply_suppressions, normalize_report
 from conformdag.ruff_adapter import ruff_binary, run_ruff
 from conformdag.semantic import SemanticContext, SemanticProviderError, build_context
-from conformdag.semantic_evaluator import run_semantic_evaluation, select_semantic_policies
+from conformdag.semantic.evaluator import run_semantic_evaluation, select_semantic_policies
 
 
 class SemanticProvider(Protocol):

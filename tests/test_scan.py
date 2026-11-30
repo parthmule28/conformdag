@@ -4,12 +4,27 @@ import hashlib
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from shutil import copyfile, which
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from ruamel.yaml import YAML
 
-from conformdag.models import AirflowProfile, Confidence, FindingStatus, Policy, SemanticRequest, SemanticResponse
+from conformdag.analysis import SourceFile, analyze_source
+from conformdag.evaluator import evaluate_deterministic
+from conformdag.fixing import run_fix
+from conformdag.gates import evaluate_gate
+from conformdag.models import (
+    AirflowProfile,
+    Confidence,
+    FindingStatus,
+    Policy,
+    QualityGate,
+    ScanReport,
+    SemanticRequest,
+    SemanticResponse,
+)
+from conformdag.policy import load_policy_pack, policy_contract_hash
+from conformdag.roundtrip import RoundtripResult, run_fix_roundtrip
 from conformdag.scan import scan_repository
 
 
@@ -70,6 +85,204 @@ def _ruff_source(root: Path) -> None:
         "from airflow import DAG\ndag = DAG(dag_id='x')\n",
         encoding="utf-8",
     )
+
+
+def _tags_repository(root: Path, policy_id: str, checks: list[str] | None = None) -> Path:
+    (root / "dags").mkdir(parents=True)
+    (root / "standards").mkdir()
+    document = root / "standards/dag-authoring.md"
+    document.write_text("# DAG Authoring Standards\n\n## Ownership and metadata\n", encoding="utf-8")
+    content_hash = hashlib.sha256(document.read_bytes()).hexdigest()
+    _write_yaml(
+        root / "pack.yaml",
+        {
+            "schema_version": "1",
+            "id": "tag-routing",
+            "version": "1",
+            "policies": [
+                {
+                    "id": policy_id,
+                    "title": "Required DAG tags",
+                    "version": "1.0.0",
+                    "status": "ACTIVE",
+                    "severity": "medium",
+                    "ownership": {"owner": "platform"},
+                    "source": {
+                        "document": "standards/dag-authoring.md",
+                        "section": "Ownership and metadata",
+                        "version": "1",
+                        "content_hash": content_hash,
+                    },
+                    "invariant": "DAGs have required tags.",
+                    "safe_path": "Add the required tags.",
+                    "enforcement": {
+                        "type": "deterministic",
+                        "deterministic_checks": checks if checks is not None else ["tags"],
+                        "blocking": True,
+                    },
+                    "configuration": {
+                        "kind": "required-tags",
+                        "required_keys": ["domain"],
+                    },
+                }
+            ],
+        },
+    )
+    (root / "dags/dag.py").write_text(
+        "from airflow import DAG\ndag = DAG(dag_id='x', tags=['owner:platform'])\n",
+        encoding="utf-8",
+    )
+    (root / "conformdag.yaml").write_text('config_version: "1"\n', encoding="utf-8")
+    return root / "pack.yaml"
+
+
+def _tag_roundtrip(root: Path, pack_path: Path) -> RoundtripResult:
+    fixture = root / "fixtures/dag.py"
+    fixture.parent.mkdir()
+    fixture.write_text(
+        "from airflow import DAG\ndag = DAG(dag_id='x', tags=['owner:platform'])\n",
+        encoding="utf-8",
+    )
+    _write_yaml(
+        root / "manifest.yaml",
+        {
+            "schema_version": "1",
+            "dataset_id": "tag-routing",
+            "dataset_version": "1",
+            "license": {"name": "Apache-2.0"},
+            "cases": [
+                {
+                    "id": "missing-domain-tag",
+                    "fixture": "fixtures/dag.py",
+                    "fixture_sha256": hashlib.sha256(fixture.read_bytes()).hexdigest(),
+                    "policy_id": "AIR-DET-002",
+                    "source_id": "synthetic",
+                    "label": "violation",
+                    "expected_applicable": True,
+                    "expected_status": "FAIL",
+                }
+            ],
+        },
+    )
+    return run_fix_roundtrip(root / "manifest.yaml", pack_path, root)
+
+
+def _stable_report_wire(report: ScanReport) -> dict[str, object]:
+    wire = cast(dict[str, object], report.model_dump(mode="json"))
+    run = wire["run"]
+    assert isinstance(run, dict)
+    cast(dict[str, object], run).pop("timestamp", None)
+    return wire
+
+
+@pytest.mark.parametrize("policy_id", ["AIR-DET-012", "AIR-TST-012"])
+def test_tags_policy_routing_does_not_select_ruff_preflight(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, policy_id: str
+) -> None:
+    pack_path = _tags_repository(tmp_path, policy_id)
+    pack = load_policy_pack(pack_path, tmp_path)
+
+    def unexpected_ruff(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("a tags policy must not invoke Ruff")
+
+    monkeypatch.setattr("conformdag.scan.ruff_binary", unexpected_ruff)
+    monkeypatch.setattr("conformdag.scan.run_ruff", unexpected_ruff)
+
+    report = scan_repository(tmp_path, pack_path)
+
+    assert report.complete is True
+    assert report.policies_evaluated == [policy_id]
+    assert report.policies_skipped == []
+    assert report.issues == []
+    assert [(item.policy_id, item.status) for item in report.findings] == [(policy_id, FindingStatus.FAIL)]
+    assert report.findings[0].explanation == "missing tags=['domain']; invalid tags=[]"
+
+    source_path = tmp_path / "dags/dag.py"
+    source_file = SourceFile(
+        Path("dags/dag.py"),
+        "dags/dag.py",
+        source_path.read_text(encoding="utf-8"),
+        "input-hash",
+    )
+    model, issue = analyze_source(source_file)
+    assert issue is None
+    assert model is not None
+
+    monkeypatch.setattr("conformdag.checks.airflow.safety.run_ruff", unexpected_ruff)
+    findings, evaluated, skipped = evaluate_deterministic(pack.policies, [model], repository_root=tmp_path)
+
+    assert evaluated == [policy_id]
+    assert skipped == []
+    assert [(item.policy_id, item.status) for item in findings] == [(policy_id, FindingStatus.FAIL)]
+    assert findings[0].explanation == "missing tags=['domain']; invalid tags=[]"
+
+
+def test_legacy_and_explicit_tag_routes_keep_scan_gate_suppression_and_fix_parity(tmp_path: Path) -> None:
+    legacy_root = tmp_path / "legacy"
+    modern_root = tmp_path / "modern"
+    legacy_pack_path = _tags_repository(legacy_root, "AIR-DET-002", [])
+    modern_pack_path = _tags_repository(modern_root, "AIR-DET-002", ["tags"])
+    legacy_pack = load_policy_pack(legacy_pack_path, legacy_root)
+    modern_pack = load_policy_pack(modern_pack_path, modern_root)
+    legacy_report = scan_repository(legacy_root, legacy_pack_path)
+    modern_report = scan_repository(modern_root, modern_pack_path)
+
+    assert policy_contract_hash(legacy_pack.policies[0]) == policy_contract_hash(modern_pack.policies[0])
+    assert legacy_report.complete is modern_report.complete is True
+    assert legacy_report.policies_evaluated == modern_report.policies_evaluated == ["AIR-DET-002"]
+    assert legacy_report.policies_skipped == modern_report.policies_skipped == []
+    assert legacy_report.findings == modern_report.findings
+    assert legacy_report.result_fingerprint == modern_report.result_fingerprint
+    assert _stable_report_wire(legacy_report) == _stable_report_wire(modern_report)
+
+    gate = QualityGate.model_validate({"id": "tags-parity", "rules": [{"type": "max-findings", "count": 1}]})
+    assert evaluate_gate(gate, legacy_report) == evaluate_gate(gate, modern_report)
+
+    legacy_fix = run_fix(legacy_root, legacy_pack_path)
+    modern_fix = run_fix(modern_root, modern_pack_path)
+    assert legacy_fix.patches == modern_fix.patches
+    assert legacy_fix.residuals == modern_fix.residuals == []
+    assert legacy_fix.verification_report is not None
+    assert modern_fix.verification_report is not None
+    assert legacy_fix.verification_report.findings == modern_fix.verification_report.findings
+    assert not any(finding.status is FindingStatus.FAIL for finding in legacy_fix.verification_report.findings)
+    legacy_roundtrip = _tag_roundtrip(legacy_root, legacy_pack_path)
+    modern_roundtrip = _tag_roundtrip(modern_root, modern_pack_path)
+    assert legacy_roundtrip.total_cases == modern_roundtrip.total_cases == 1
+    assert legacy_roundtrip.cases == modern_roundtrip.cases
+    assert legacy_roundtrip.passed is modern_roundtrip.passed is True
+
+    finding = legacy_report.findings[0]
+    suppression = {
+        "suppressions": [
+            {
+                "fingerprint": finding.fingerprint,
+                "policy_id": finding.policy_id,
+                "reason": "tracked compatibility parity",
+                "owner": "platform",
+                "created_at": "2026-01-01T00:00:00Z",
+                "expires_at": "2099-01-01T00:00:00Z",
+            }
+        ]
+    }
+    for root in (legacy_root, modern_root):
+        (root / ".conformdag").mkdir()
+        _write_yaml(root / ".conformdag/suppressions.yaml", suppression)
+
+    legacy_suppressed = scan_repository(legacy_root, legacy_pack_path)
+    modern_suppressed = scan_repository(modern_root, modern_pack_path)
+
+    assert legacy_suppressed.findings == modern_suppressed.findings
+    assert legacy_suppressed.findings[0].suppressed is True
+    assert legacy_suppressed.findings[0].fingerprint == finding.fingerprint
+    assert legacy_suppressed.findings[0].suppression is not None
+    assert legacy_suppressed.findings[0].suppression.reason == "tracked compatibility parity"
+    assert not any(issue.code == "SUPPRESSION_UNMATCHED" for issue in legacy_suppressed.issues)
+    assert legacy_suppressed.result_fingerprint == modern_suppressed.result_fingerprint
+    assert _stable_report_wire(legacy_suppressed) == _stable_report_wire(modern_suppressed)
+    assert evaluate_gate(gate, legacy_suppressed) == evaluate_gate(gate, modern_suppressed)
+    assert legacy_pack.policies[0].enforcement.deterministic_checks == []
+    assert modern_pack.policies[0].enforcement.deterministic_checks == ["tags"]
 
 
 def test_scan_supports_airflow_two_three_style_sources_without_execution(tmp_path: Path) -> None:

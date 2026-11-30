@@ -13,7 +13,7 @@ from pydantic import Field
 from ruamel.yaml import YAML
 
 from conformdag.analysis import SourceFile, analyze_source
-from conformdag.evaluator import evaluate_deterministic
+from conformdag.checks.evaluate import evaluate_deterministic
 from conformdag.models import ConformModel, FindingStatus, PolicyPack
 from conformdag.policy import load_policy_pack
 

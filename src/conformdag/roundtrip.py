@@ -10,8 +10,8 @@ from pathlib import Path
 from ruamel.yaml import YAML
 
 from conformdag.benchmark import BenchmarkManifest, BenchmarkValidationError
+from conformdag.checks.registry import AUTOFIX_KINDS
 from conformdag.fixing import run_fix
-from conformdag.fixing.codemods import AUTOFIX_KINDS
 from conformdag.models import FindingStatus, PolicyPack
 from conformdag.policy import load_policy_pack
 from conformdag.scan import scan_repository

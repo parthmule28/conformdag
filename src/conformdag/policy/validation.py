@@ -7,8 +7,8 @@ from conformdag.models import LifecycleStatus, Policy, PolicyPack, RuffAirConfig
 
 def validate_policy_pack(pack: PolicyPack) -> list[str]:
     """Return registry and quality-gate issues that make a pack unrunnable."""
+    from conformdag.checks.evaluate import policy_configuration_issues
     from conformdag.checks.registry import CHECK_EVALUATORS
-    from conformdag.evaluator import policy_configuration_issues
     from conformdag.gates import validate_quality_gates
     from conformdag.ruff_adapter import validate_ruff_selectors
 

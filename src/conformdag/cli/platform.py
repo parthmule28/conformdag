@@ -7,7 +7,7 @@ from .common import fail as _fail
 
 def _platform_session_factory():
     from conformdag.platform.app import load_settings
-    from conformdag.platform.db import initialize_session_factory
+    from conformdag.platform.persistence.migrations import initialize_session_factory
 
     settings = load_settings()
     return settings, initialize_session_factory(settings.dsn)
@@ -18,7 +18,8 @@ def baseline_set(scan_id: str) -> None:
     try:
         from sqlalchemy.exc import SQLAlchemyError
 
-        from conformdag.platform.db import RepositoryRow, ScanRow, eligible_baseline
+        from conformdag.platform.persistence.baselines import eligible_baseline
+        from conformdag.platform.persistence.models import RepositoryRow, ScanRow
     except ImportError as exc:  # pragma: no cover - guarded by the platform extra
         _fail(ValueError(f"platform extra is not installed: {exc}"))
     try:

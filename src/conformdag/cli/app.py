@@ -2,6 +2,8 @@
 
 import typer
 
+from conformdag.compat.cli import explain
+
 from . import agent, benchmark, fix, pack, platform, policy, scan, utility
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
@@ -29,7 +31,7 @@ app.command("init")(utility.init)
 app.command("doctor")(utility.doctor)
 app.command("validate-policies")(policy.validate_policies)
 app.command("list-policies")(policy.list_policies)
-app.command("explain", hidden=True)(policy.explain)
+app.command("explain", hidden=True)(explain)
 app.command("scan")(scan.scan)
 app.command("fix")(fix.fix)
 app.command("version")(utility.version)

@@ -4,7 +4,8 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from conformdag.platform.db import ScanRow, eligible_baseline
+from conformdag.platform.persistence.baselines import eligible_baseline
+from conformdag.platform.persistence.models import ScanRow
 from conformdag.platform.services import ConflictError, NotFoundError
 from conformdag.platform.services.repositories import require_repository
 

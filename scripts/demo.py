@@ -120,8 +120,8 @@ def main(argv: list[str] | None = None) -> int:
             return 2
 
         from conformdag.platform.app import PlatformSettings, create_app
-        from conformdag.platform.db import initialize_session_factory
         from conformdag.platform.demo import build_demo_workspace, seed_demo_scenario, start_demo_worker
+        from conformdag.platform.persistence.migrations import initialize_session_factory
         from conformdag.platform.worker import request_shutdown
 
         url = demo_url(args.host, args.port)

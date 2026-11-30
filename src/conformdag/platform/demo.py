@@ -26,17 +26,19 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from conformdag.models import FindingStatus, ScanReport
-from conformdag.platform.db import (
+from conformdag.platform.domain import TERMINAL_SCAN_STATUSES, ScanStatus, ScanTrigger
+from conformdag.platform.persistence.migrations import (
+    create_session_factory,
+    initialize_session_factory,
+)
+from conformdag.platform.persistence.models import (
     RepositoryRow,
     ScanRow,
     SuppressionRow,
-    create_session_factory,
-    initialize_session_factory,
     new_id,
     new_suppression_id,
     utcnow,
 )
-from conformdag.platform.domain import TERMINAL_SCAN_STATUSES, ScanStatus, ScanTrigger
 from conformdag.platform.worker import WorkerSettings, run_worker, run_worker_once
 
 if TYPE_CHECKING:

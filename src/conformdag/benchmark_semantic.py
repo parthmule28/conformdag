@@ -14,7 +14,7 @@ from conformdag.semantic import (
     SemanticContext,
     semantic_cache_key,
 )
-from conformdag.semantic_evaluator import SemanticProvider
+from conformdag.semantic.evaluator import SemanticProvider
 
 
 class BenchmarkBaselineError(RuntimeError):

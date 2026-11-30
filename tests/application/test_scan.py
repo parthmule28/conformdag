@@ -954,10 +954,12 @@ def test_execute_scan_without_operational_suppressions_preserves_core_report_sta
     assert result.report.issues == [parse_issue]
 
 
+@pytest.mark.parametrize("report_version", ["1", "2"], ids=("baseline-v1", "baseline-v2"))
 def test_execute_scan_normalizes_runtime_and_suppressions_before_baseline_report_gate(
     build_repository: Callable[[Path], Path],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    report_version: str,
 ) -> None:
     root = build_repository(tmp_path / "repo")
     finding = _finding_from_repository(build_repository, tmp_path / "finding-repo")
@@ -969,7 +971,11 @@ def test_execute_scan_normalizes_runtime_and_suppressions_before_baseline_report
     _install_core_stub(monkeypatch, events, core_report)
     observation = RuntimeObservation(policy_id="AIR-RUN-001", status=FindingStatus.PASS)
     executor = _FakeRuntimeExecutor(events, observations=[observation])
-    baseline_report = _complete_report().model_copy(update={"findings": [finding]})
+    baseline_report = ScanReport.model_validate_json(
+        _complete_report()
+        .model_copy(update={"report_version": report_version, "findings": [finding]})
+        .model_dump_json()
+    )
     baseline = BaselineInput(report=baseline_report)
     normalized_reports: list[ScanReport] = []
     normalization_inputs: list[ScanReport] = []
@@ -1013,6 +1019,7 @@ def test_execute_scan_normalizes_runtime_and_suppressions_before_baseline_report
     assert len(gate_inputs) == 1
     assert gate_inputs[0][1] is normalized_reports[0]
     assert gate_inputs[0][2] == Baseline(fingerprints=frozenset({finding.fingerprint}))
+    assert baseline_report.report_version == report_version
     assert result.report.result_fingerprint == normalized_reports[0].result_fingerprint
     assert result.gate_result is gate_result
     assert result.report.gate_result is gate_result

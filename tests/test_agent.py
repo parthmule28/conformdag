@@ -562,8 +562,10 @@ def test_policy_review_aggregates_reports(tmp_path: Path) -> None:
     first = tmp_path / "one.json"
     second = tmp_path / "two.json"
     for index, path in enumerate((first, second)):
+        report_version = "1" if index == 0 else "2"
         path.write_text(
             ScanReport(
+                report_version=report_version,
                 complete=True,
                 result_fingerprint=f"{index:064x}",
                 run=_run_metadata(),
@@ -571,9 +573,11 @@ def test_policy_review_aggregates_reports(tmp_path: Path) -> None:
             encoding="utf-8",
         )
 
-    aggregate = aggregate_reports(load_reports([first, second]))
+    reports = load_reports([first, second])
+    aggregate = aggregate_reports(reports)
     proposal = draft_proposal(aggregate, "org-pack")
 
+    assert [report.report_version for report in reports] == ["1", "2"]
     assert aggregate.report_count == 2
     assert aggregate.stale_suppression_codes == 0
     assert "Policy pack review proposal (org-pack)" in proposal

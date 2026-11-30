@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     from conformdag.platform.app import PlatformSettings, create_app
-    from conformdag.platform.db import create_session_factory
+    from conformdag.platform.persistence.migrations import create_session_factory
     from conformdag.platform.worker import request_shutdown
 
     server_holder: list[Server | None] = [None]

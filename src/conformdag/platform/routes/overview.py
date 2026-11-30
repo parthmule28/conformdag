@@ -15,7 +15,7 @@ from conformdag.platform.contracts import (
     RepositoryTrendsResponse,
     TrendPoint,
 )
-from conformdag.platform.db import utcnow
+from conformdag.platform.persistence.models import utcnow
 from conformdag.platform.services import NotFoundError
 from conformdag.platform.services import repositories as repository_service
 
