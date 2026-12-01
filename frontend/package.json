@@ -15,7 +15,7 @@
     "@tanstack/react-query": "^5.90.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "react-router-dom": "^7.18.4"
+    "react-router-dom": "^7.18.5"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",
@@ -30,7 +30,7 @@
     "openapi-typescript": "7.13.0",
     "tailwindcss": "^4.1.0",
     "typescript": "^5.9.0",
-    "vite": "^7.1.0",
-    "vitest": "^5.0.1"
+    "vite": "^7.3.8",
+    "vitest": "^5.0.3"
   }
 }
