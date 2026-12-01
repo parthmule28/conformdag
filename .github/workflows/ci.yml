@@ -66,6 +66,117 @@ jobs:
       - run: mise run setup
       - name: Install locked frontend tooling
         run: cd frontend && npm ci
+      - name: Audit frontend dependencies (full and production)
+        working-directory: frontend
+        run: |
+          node - <<'NODE'
+          const { spawnSync } = require("node:child_process");
+
+          const severities = ["info", "low", "moderate", "high", "critical"];
+          const checks = [
+            { label: "full", args: ["audit", "--include=dev", "--json"] },
+            { label: "production", args: ["audit", "--omit=dev", "--json"] },
+          ];
+          const failures = [];
+
+          function isRecord(value) {
+            return value !== null && typeof value === "object" && !Array.isArray(value);
+          }
+
+          function validateReport(text) {
+            if (text.trim().length === 0) {
+              return { error: "empty response" };
+            }
+
+            let report;
+            try {
+              report = JSON.parse(text);
+            } catch {
+              return { error: "response is not valid JSON" };
+            }
+
+            if (!isRecord(report) || Object.hasOwn(report, "error")) {
+              return { error: "response has an error or is not an object" };
+            }
+            if (
+              report.auditReportVersion !== 2 ||
+              !isRecord(report.vulnerabilities) ||
+              !isRecord(report.metadata) ||
+              !isRecord(report.metadata.vulnerabilities) ||
+              !isRecord(report.metadata.dependencies)
+            ) {
+              return { error: "response does not match npm audit JSON schema version 2" };
+            }
+
+            const vulnerabilityCounts = report.metadata.vulnerabilities;
+            const dependencyCounts = report.metadata.dependencies;
+            if (
+              !severities.every(
+                (severity) =>
+                  Number.isSafeInteger(vulnerabilityCounts[severity]) &&
+                  vulnerabilityCounts[severity] >= 0,
+              ) ||
+              !Number.isSafeInteger(vulnerabilityCounts.total) ||
+              vulnerabilityCounts.total < 0 ||
+              vulnerabilityCounts.total !==
+                severities.reduce((total, severity) => total + vulnerabilityCounts[severity], 0) ||
+              !["prod", "dev", "optional", "peer", "peerOptional", "total"].every(
+                (scope) => Number.isSafeInteger(dependencyCounts[scope]) && dependencyCounts[scope] >= 0,
+              ) ||
+              dependencyCounts.total === 0
+            ) {
+              return { error: "response contains missing or invalid audit counts, or no dependencies" };
+            }
+
+            return {
+              records: Object.keys(report.vulnerabilities).length,
+              total: vulnerabilityCounts.total,
+            };
+          }
+
+          for (const check of checks) {
+            const result = spawnSync("npm", check.args, {
+              encoding: "utf8",
+              maxBuffer: 16 * 1024 * 1024,
+              stdio: ["ignore", "pipe", "pipe"],
+            });
+
+            if (result.error) {
+              failures.push(`${check.label}: npm could not run (${result.error.code ?? "spawn error"})`);
+              continue;
+            }
+
+            const report = validateReport(result.stdout ?? "");
+            if (report.error) {
+              failures.push(`${check.label}: ${report.error}`);
+              continue;
+            }
+
+            if (result.status !== 0) {
+              failures.push(
+                `${check.label}: npm exited ${result.status ?? "without a status"} ` +
+                  `(${report.records} vulnerable package record(s); npm summary total ${report.total})`,
+              );
+              continue;
+            }
+            if (report.records !== 0 || report.total !== 0) {
+              failures.push(
+                `${check.label}: npm exited 0 but reported ${report.records} vulnerable package record(s) ` +
+                  `(npm summary total ${report.total})`,
+              );
+              continue;
+            }
+
+            console.log(`${check.label}: valid npm audit v2 response; zero vulnerability records`);
+          }
+
+          if (failures.length > 0) {
+            for (const failure of failures) {
+              console.error(`Frontend dependency audit failed closed: ${failure}`);
+            }
+            process.exitCode = 1;
+          }
+          NODE
       - name: Verify generated API types before building
         run: mise run api-types --check
       - run: mise run test:coverage

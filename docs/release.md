@@ -61,6 +61,27 @@ and then publishes PyPI, the GHCR runtime image, and the new GHCR platform image
   push; a policy added before the tag exists is recorded as branch type and
   can be fixed via the API with an explicit `type=tag` on create.
 
+### Frontend dependency audit gate
+
+The existing pull-request `Release validation` and tag-release `Validate release
+candidate` jobs run full and production-only npm audits after `npm ci`, before subsequent
+build or publication jobs. The gate requires successful npm exit statuses and valid,
+nonempty npm audit JSON with zero vulnerability records; registry errors, malformed or
+unexpected responses, and findings all fail closed. No raw audit output is uploaded.
+
+Run locally with network access to the configured npm registry/advisory feed:
+
+```bash
+cd frontend
+npm audit --include=dev
+npm audit --omit=dev
+```
+
+Advisory data is time-sensitive; an unavailable or invalid feed is a blocking validation
+failure, not an accepted clean result. These checks cover only the locked npm dependency
+graph; they do not assess Node.js bundled libraries or the Python and container dependency
+surfaces.
+
 ### Platform migration 0004 deployment note
 
 Deployments upgrading a pre-0004 platform database must allow migration 0004

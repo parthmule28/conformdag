@@ -43,7 +43,7 @@ runtime and development packages; transitive packages remain in the npm lockfile
 | `@tanstack/react-query` | runtime | `^5.90.0` | MIT | Server-state queries and cache |
 | `react` | runtime | `^19.2.0` | MIT | UI runtime |
 | `react-dom` | runtime | `^19.2.0` | MIT | Browser rendering |
-| `react-router-dom` | runtime | `^7.18.4` | MIT | SPA routing |
+| `react-router-dom` | runtime | `^7.18.5` | MIT | SPA routing |
 | `@playwright/test` | development | `^1.63.0` | Apache-2.0 | Browser acceptance tests |
 | `@tailwindcss/vite` | development | `^4.1.0` | MIT | Tailwind Vite integration |
 | `@testing-library/jest-dom` | development | `^7.0.1` | MIT | DOM assertions |
@@ -56,8 +56,26 @@ runtime and development packages; transitive packages remain in the npm lockfile
 | `openapi-typescript` | development | `7.13.0` | MIT | Generate OpenAPI-derived TypeScript API types; build-time only |
 | `tailwindcss` | development | `^4.1.0` | MIT | Utility-first styling |
 | `typescript` | development | `^5.9.0` | Apache-2.0 | TypeScript compiler |
-| `vite` | development | `^7.1.0` | MIT | Frontend build tool |
-| `vitest` | development | `^5.0.1` | MIT | Frontend test runner |
+| `vite` | development | `^7.3.8` | MIT | Frontend build tool |
+| `vitest` | development | `^5.0.3` | MIT | Frontend test runner |
+
+The existing `Release validation` job and the release workflow's `Validate release
+candidate` job run both full and production-only npm audits after `npm ci`. The gate
+rejects npm errors, nonzero command status, empty or malformed output, unexpected audit
+JSON schema, and any vulnerability record. Local checks against the configured npm
+registry are:
+
+```bash
+cd frontend
+npm audit --include=dev
+npm audit --omit=dev
+```
+
+These commands require network access to the configured registry's advisory feed; results
+can change as that feed is updated. The npm checks cover the locked JavaScript dependency
+graph only, not Node.js bundled libraries or the Python/runtime-image dependency surfaces.
+This bounded change updates the three approved direct ranges and required lock resolutions;
+it does not change the Node.js pin or make a system-wide security claim.
 
 ## Runtime profile constraints
 
@@ -92,7 +110,7 @@ SBOM; release image scans and provenance attestations are recorded in `docs/rele
 
 - `uv.lock` currently records **63** resolved Python package records for the declared
   project, platform, and development environments.
-- `frontend/package-lock.json` currently records **266** resolved npm package records
+- `frontend/package-lock.json` currently records **264** resolved npm package records
   beneath its root package (the root workspace entry is not counted).
 - The inventory check fails when a declared direct package is absent from its lockfile,
   when a lockfile count changes without an inventory update, or when the runtime
