@@ -1,362 +1,236 @@
 /**
  * Typed client for the stable /api/v1 platform contract.
  *
- * Hand-written for the dashboard; components never construct endpoint URLs and
- * never parse transport details — every call goes through `request()` or
- * `requestPage()`, which own headers, error parsing, and page metadata.
+ * The transport is hand-written for the dashboard; wire aliases derive from
+ * the generated OpenAPI schema. Components never construct endpoint URLs or
+ * parse transport details — `request()` and `requestPage()` own that boundary.
  */
+import type { components, operations } from "./generated/api-schema";
 
 const BASE = "/api/v1";
 const TOKEN_KEY = "conformdag-admin-token";
 
-export type ScanLifecycleStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
+type JsonResponse<
+  Operation extends {
+    responses: { 200: { content: { "application/json": unknown } } };
+  },
+> = Operation["responses"][200]["content"]["application/json"];
 
-export type FindingStatus = "PASS" | "FAIL" | "NEEDS_REVIEW" | "NOT_APPLICABLE" | "SKIPPED" | "ERROR";
+type JsonRequest<
+  Operation extends {
+    requestBody: { content: { "application/json": unknown } };
+  },
+> = Operation["requestBody"]["content"]["application/json"];
 
-export type Severity = "info" | "low" | "medium" | "high" | "critical";
+type QueryParameters<
+  Operation extends {
+    parameters: { query?: unknown };
+  },
+> = NonNullable<Operation["parameters"]["query"]>;
 
-export type RemediationAction = "add-kwarg" | "set-kwarg" | "add-owner" | "add-tags" | "move-statement" | "manual";
+type PathParameters<
+  Operation extends {
+    parameters: { path?: unknown };
+  },
+> = NonNullable<Operation["parameters"]["path"]>;
 
-export type RemediationNode = "dag-call" | "task-call" | "statement";
+type ArrayItem<Value> = Value extends readonly (infer Item)[] ? Item : never;
+type Replace<T, Replacements extends object> = Omit<T, keyof Replacements> & Replacements;
 
-export interface RemediationTarget {
-  line: number;
-  column: number;
-  enclosing: string | null;
-  node: RemediationNode;
-}
+/**
+ * Pydantic model_dump() includes model defaults in stored/response JSON. OpenAPI
+ * correctly keeps these optional for input validation, so only response aliases
+ * with verified serialized defaults use this narrow projection. The key lists
+ * below match model defaults in models/policy.py, models/report.py,
+ * models/findings.py, and models/gates.py; policy responses use
+ * _policy_response(), and reports are revalidated by load_report() before
+ * FastAPI serializes them.
+ */
+type SerializedDefaults<T, Keys extends keyof T> = Omit<T, Keys> & Required<Pick<T, Keys>>;
 
-export interface RemediationPayload {
-  fix_kind: string;
-  action: RemediationAction;
-  kwarg: string | null;
-  target: RemediationTarget | null;
-  value: string | null;
-  hint: string | null;
-}
+type OverviewOperation = operations["overview_api_v1_overview_get"];
+type RepositoryTrendsOperation = operations["repository_trends_api_v1_repos__repository_id__trends_get"];
+type ListRepositoriesOperation = operations["list_repositories_api_v1_repos_get"];
+type TriggerScanOperation = operations["trigger_scan_api_v1_repos__repository_id__scans_post"];
+type CancelScanOperation = operations["cancel_scan_api_v1_scans__scan_id__cancel_post"];
+type ScanStatusOperation = operations["scan_status_api_v1_scans__scan_id__get"];
+type ScanHistoryOperation = operations["scan_history_api_v1_repos__repository_id__scans_get"];
+type BaselineOperation = operations["set_baseline_api_v1_repos__repository_id__baseline_put"];
+type ExportScanOperation = operations["export_scan_api_v1_scans__scan_id__export__scan_format__get"];
+type ScanFindingsOperation = operations["scan_findings_api_v1_scans__scan_id__findings_get"];
+type ListSuppressionsOperation = operations["list_suppressions_api_v1_suppressions_get"];
+type CreateSuppressionOperation = operations["create_suppression_api_v1_suppressions_post"];
+type UpdateSuppressionOperation = operations["update_suppression_api_v1_suppressions__suppression_id__patch"];
+type PolicyListOperation = operations["_pack_policies_api_v1_packs__pack_name__policies_get"];
+type PolicyUpsertOperation = operations["_pack_upsert_policy_api_v1_packs__pack_name__policies__policy_id__put"];
+type PolicyDeleteOperation = operations["_pack_delete_policy_api_v1_packs__pack_name__policies__policy_id__delete"];
+type GateListOperation = operations["_pack_gates_api_v1_packs__pack_name__gates_get"];
+type GateUpsertOperation = operations["_pack_upsert_gate_api_v1_packs__pack_name__gates__gate_id__put"];
+type GateDeleteOperation = operations["_pack_delete_gate_api_v1_packs__pack_name__gates__gate_id__delete"];
+type PackValidationOperation = operations["_pack_validate_api_v1_packs__pack_name__validate_post"];
+type ScanReportOperation = operations["scan_report_api_v1_scans__scan_id__report_get"];
+type WirePolicyInfo = ArrayItem<JsonResponse<PolicyListOperation>>;
+type WireScanReport = JsonResponse<ScanReportOperation>;
+type WireReportFinding = ArrayItem<NonNullable<WireScanReport["findings"]>>;
+type WireGateResult = NonNullable<WireScanReport["gate_result"]>;
+type WireGateRuleResult = ArrayItem<WireGateResult["rules"]>;
+type WireFinding = ArrayItem<JsonResponse<ScanFindingsOperation>>;
+type OverviewQuery = QueryParameters<OverviewOperation>;
 
-export interface Repository {
-  id: string;
-  name: string;
-  path: string;
-  policy_pack: string | null;
-  airflow_profile: string | null;
-  baseline_scan_id: string | null;
-}
+export type ScanLifecycleStatus = components["schemas"]["ScanStatus"];
+export type FindingStatus = components["schemas"]["FindingStatus"];
+export type Severity = components["schemas"]["Severity"];
+export type RemediationAction = components["schemas"]["RemediationAction"];
+export type RemediationNode = NonNullable<components["schemas"]["RemediationTarget"]["node"]>;
+export type RemediationTarget = SerializedDefaults<
+  components["schemas"]["RemediationTarget"],
+  "column" | "enclosing" | "node"
+>;
+export type RemediationPayload = Replace<
+  SerializedDefaults<components["schemas"]["RemediationPayload"], "hint" | "kwarg" | "value">,
+  { target: RemediationTarget | null }
+>;
 
-export interface ScanSummary {
-  scan_id: string;
-  status: ScanLifecycleStatus;
-  created_at: string;
-  finished_at: string | null;
-  result_fingerprint: string | null;
-  complete: boolean | null;
-  gate_passed: boolean | null;
-  artifact_available: boolean;
-}
+export type Repository = ArrayItem<JsonResponse<ListRepositoriesOperation>>;
+export type ScanSummary = ArrayItem<JsonResponse<ScanHistoryOperation>>;
+export type Finding = Replace<WireFinding, { fix: RemediationPayload | null }>;
+export type Suppression = ArrayItem<JsonResponse<ListSuppressionsOperation>>;
+export type SuppressionInput = JsonRequest<CreateSuppressionOperation>;
+export type SuppressionUpdateInput = JsonRequest<UpdateSuppressionOperation>;
 
-export interface Finding {
-  policy_id: string;
-  policy_version: string;
-  status: FindingStatus;
-  severity: Severity;
-  file_path: string | null;
-  start_line: number | null;
-  end_line: number | null;
-  fingerprint: string;
-  explanation: string | null;
-  remediation: string | null;
-  fix: RemediationPayload | null;
-  suppressed: boolean;
-  baseline_status: "existing" | "new" | null;
-}
+export type OverviewResponse = JsonResponse<OverviewOperation>;
+export type TrendPoint = OverviewResponse["trends"][number];
+export type OverviewScan = OverviewResponse["recent_scans"][number];
+export type RepositoryTrendsResponse = JsonResponse<RepositoryTrendsOperation>;
+export type ScanStatus = JsonResponse<ScanStatusOperation>;
+export type GateRuleResult = SerializedDefaults<WireGateRuleResult, "matching_findings">;
+export type GateResult = Replace<WireGateResult, { rules: GateRuleResult[] }>;
 
-export interface Suppression {
-  id: string;
-  policy_id: string;
-  fingerprint: string;
-  reason: string;
-  owner: string;
-  created_at: string;
-  expires_at: string;
-  source: string;
-}
+type WireReportLocation = NonNullable<WireReportFinding["location"]>;
+type WireReportEvidence = NonNullable<WireReportFinding["evidence"]>;
 
-export interface SuppressionInput {
-  policy_id: string;
-  fingerprint: string;
-  reason: string;
-  owner: string;
-  expires_at: string;
-}
+export type ReportFindingLocation = SerializedDefaults<
+  WireReportLocation,
+  "file" | "start_line" | "end_line"
+>;
+export type ReportFindingEvidence = SerializedDefaults<
+  WireReportEvidence,
+  "code_hash" | "end_line" | "start_line"
+>;
+export type ReportFinding = Replace<
+  SerializedDefaults<
+    WireReportFinding,
+    | "audit_evidence"
+    | "blocking"
+    | "confidence"
+    | "evidence"
+    | "explanation"
+    | "fix"
+    | "location"
+    | "remediation"
+    | "suppressed"
+    | "suppression"
+  >,
+  {
+    evidence: ReportFindingEvidence | null;
+    fix: RemediationPayload | null;
+    location: ReportFindingLocation;
+  }
+>;
+export type ReportIssue = SerializedDefaults<
+  ArrayItem<NonNullable<WireScanReport["issues"]>>,
+  "fatal" | "path"
+>;
+export type ScanReport = Replace<
+  SerializedDefaults<
+    WireScanReport,
+    | "files_scanned"
+    | "findings"
+    | "gate_result"
+    | "issues"
+    | "policies_evaluated"
+    | "policies_skipped"
+    | "report_version"
+    | "runtime_observations"
+  >,
+  {
+    findings: ReportFinding[];
+    gate_result: GateResult | null;
+    issues: ReportIssue[];
+  }
+>;
 
-export interface SuppressionUpdateInput {
-  reason?: string;
-  owner?: string;
-  expires_at?: string;
-}
-
-export interface TrendPoint {
-  date: string;
-  completed_scan_count: number;
-  fail_finding_count: number;
-  error_finding_count: number;
-  suppressed_finding_count: number;
-  new_finding_count: number;
-}
-
-export interface OverviewScan {
-  scan_id: string;
-  repository_id: string;
-  repository_name: string;
-  status: ScanLifecycleStatus;
-  created_at: string;
-  finished_at: string | null;
-  complete: boolean | null;
-  gate_passed: boolean | null;
-}
-
-export interface OverviewResponse {
-  repository_count: number;
-  completed_scan_count: number;
-  active_scan_count: number;
-  current_failure_count: number;
-  current_error_count: number;
-  current_new_finding_count: number;
-  trends: TrendPoint[];
-  recent_scans: OverviewScan[];
-}
-
-export interface RepositoryTrendsResponse {
-  repository_id: string;
-  points: TrendPoint[];
-}
-
-export interface ScanStatus {
-  scan_id: string;
-  repository_id: string;
-  status: ScanLifecycleStatus;
-  created_at: string;
-  finished_at: string | null;
-  complete: boolean | null;
-  result_fingerprint: string | null;
-  error: string | null;
-  gate_passed: boolean | null;
-}
-
-export interface GateRuleResult {
-  rule_type: string;
-  passed: boolean;
-  detail: string;
-  matching_findings: number;
-}
-
-export interface GateResult {
-  gate_id: string;
-  passed: boolean;
-  rules: GateRuleResult[];
-}
-
-export interface ReportFindingLocation {
-  file: string | null;
-  start_line: number | null;
-  end_line: number | null;
-}
-
-export interface ReportFindingEvidence {
-  text: string;
-  start_line: number | null;
-  end_line: number | null;
-  code_hash: string | null;
-}
-
-export interface ReportFinding {
-  policy_id: string;
-  policy_version: string;
-  status: FindingStatus;
-  severity: Severity;
-  enforcement: string;
-  location: ReportFindingLocation;
-  evidence: ReportFindingEvidence | null;
-  explanation: string | null;
-  remediation: string | null;
-  confidence: string | null;
-  fix: RemediationPayload | null;
-  audit_evidence: Record<string, unknown>[];
-  fingerprint: string;
-  blocking: boolean;
-  suppressed: boolean;
-  suppression: Record<string, unknown> | null;
-}
-
-export interface ReportIssue {
-  code: string;
-  message: string;
-  path: string | null;
-  phase: string;
-  fatal: boolean;
-}
-
-export interface ScanReport {
-  report_version: string;
-  complete: boolean;
-  result_fingerprint: string;
-  files_scanned: string[];
-  policies_evaluated: string[];
-  policies_skipped: string[];
-  findings: ReportFinding[];
-  runtime_observations: Record<string, unknown>[];
-  issues: ReportIssue[];
-  gate_result: GateResult | null;
-  run: Record<string, unknown>;
-}
-
-export type GateRule =
-  | { type: "no-new-findings" }
-  | { type: "max-severity"; severity: Severity }
-  | { type: "max-findings"; count: number }
-  | { type: "always-block"; policy_ids: string[] }
-  | { type: "failure-rate"; max_percent: number };
-
-export interface Gate {
-  id: string;
-  rules: GateRule[];
-}
-
-export interface GateUpsertRequest {
-  rules: GateRule[];
-}
+export type Gate = ArrayItem<JsonResponse<GateListOperation>>;
+export type GateRule = Gate["rules"][number];
+export type GateUpsertRequest = JsonRequest<
+  GateUpsertOperation
+>;
 
 export interface Page<T> {
+  /** Client transport result: the server JSON body itself remains an array. */
   items: T[];
   total: number;
 }
 
-export interface PageParams {
-  limit?: number;
-  offset?: number;
-}
+export type PageParams = Pick<
+  QueryParameters<ScanHistoryOperation>,
+  "limit" | "offset"
+>;
+type FindingQuery = QueryParameters<ScanFindingsOperation>;
+type QueryWithoutNull<Value> = {
+  [Key in keyof Value]: Exclude<Value[Key], null>;
+};
+// OpenAPI describes the query filter as a patterned string. The response
+// enumerates the same two values the client exposes for this filter.
+export type FindingParams = QueryWithoutNull<FindingQuery> & {
+  baseline_status?: NonNullable<Finding["baseline_status"]>;
+};
 
-export interface FindingParams extends PageParams {
-  status?: string;
-  severity?: string;
-  policy_id?: string;
-  file_path?: string;
-  suppressed?: boolean;
-  baseline_status?: "existing" | "new";
-}
+export type ScanTransitionResponse = JsonResponse<
+  TriggerScanOperation
+>;
+export type BaselineResponse = JsonResponse<BaselineOperation>;
+export type BaselineSetRequest = JsonRequest<BaselineOperation>;
+export type PackSummary = ArrayItem<JsonResponse<operations["_pack_list_api_v1_packs_get"]>>;
 
-export interface ScanTransitionResponse {
-  scan_id: string;
-  status: ScanLifecycleStatus;
-}
-
-export interface BaselineResponse {
-  repository_id: string;
-  baseline_scan_id: string;
-}
-
-export interface PackSummary {
-  name: string;
-  path: string;
-  id: string | null;
-  version: string | null;
-  policy_count: number;
-  error: string | null;
-}
-
-export interface PolicyOwnership {
-  owner: string;
-  approvers: string[];
-  approved_at: string | null;
-  review_before: string | null;
-  expires_at: string | null;
-}
-
-export interface PolicyScope {
-  files: string[];
-  operators: string[];
-}
-
-export interface PolicyExceptions {
-  require_reason: boolean;
-  require_expiry: boolean;
-}
-
-export interface PolicyEnforcement {
-  type: string;
-  deterministic_checks: string[];
-  model_check: boolean;
-  allow_abstention: boolean;
-  blocking: boolean;
-}
-
-export interface PolicyConfiguration {
-  kind: string;
-  [key: string]: unknown;
-}
-
-export interface PolicyInfo {
-  id: string;
-  title: string;
-  version: string;
-  status: string;
-  severity: Severity;
-  tags: string[];
-  deterministic_checks: string[];
-  configuration: PolicyConfiguration;
-  /** @deprecated Compatibility projection; use configuration.kind. */
-  check_kind: string;
-  /** @deprecated Compatibility projection; use configuration. */
-  check_config: PolicyConfiguration;
-  source_document: string;
-  source_section: string;
-  source_version: string | null;
-  invariant: string;
-  safe_path: string | null;
-  ownership: PolicyOwnership;
-  scope: PolicyScope;
-  exceptions: PolicyExceptions;
-  enforcement: PolicyEnforcement;
-}
-
-export interface PolicyUpsertRequest {
-  title: string;
-  version: string;
-  status: string;
-  severity: string;
-  deterministic_checks?: string[];
-  configuration?: PolicyConfiguration;
-  /** @deprecated Compatibility alias for configuration.kind. */
-  check_kind?: string;
-  /** @deprecated Compatibility alias for configuration. */
-  check_config?: PolicyConfiguration;
-  source_document: string;
-  source_section: string;
-  invariant: string;
-  safe_path?: string | null;
-  source_version?: string | null;
-  ownership?: PolicyOwnership;
-  scope?: PolicyScope;
-  exceptions?: PolicyExceptions;
-  enforcement?: PolicyEnforcement;
-  tags?: string[];
-}
-
-export interface PolicyMutationResponse {
-  status: "saved" | "deleted";
-  policy_id: string;
-}
-
-export interface GateMutationResponse {
-  status: "saved" | "deleted";
-  gate_id: string;
-}
-
-export interface PackValidation {
-  valid: boolean;
-  errors: string[];
-}
+export type PolicyOwnership = SerializedDefaults<
+  WirePolicyInfo["ownership"],
+  "approved_at" | "approvers" | "expires_at" | "review_before"
+>;
+export type PolicyScope = SerializedDefaults<WirePolicyInfo["scope"], "files" | "operators">;
+export type PolicyExceptions = SerializedDefaults<
+  WirePolicyInfo["exceptions"],
+  "require_expiry" | "require_reason"
+>;
+export type PolicyEnforcement = SerializedDefaults<
+  WirePolicyInfo["enforcement"],
+  "allow_abstention" | "blocking" | "deterministic_checks" | "model_check"
+>;
+export type PolicyConfiguration = WirePolicyInfo["configuration"];
+export type PolicyInfo = Replace<
+  WirePolicyInfo,
+  {
+    /** @deprecated Compatibility projection; use configuration.kind. */
+    check_kind: WirePolicyInfo["check_kind"];
+    /** @deprecated Compatibility projection; use configuration. */
+    check_config: WirePolicyInfo["check_config"];
+    enforcement: PolicyEnforcement;
+    exceptions: PolicyExceptions;
+    ownership: PolicyOwnership;
+    scope: PolicyScope;
+  }
+>;
+/** The generated request keeps deprecated nullable legacy aliases for compatibility. */
+export type PolicyUpsertRequest = JsonRequest<
+  PolicyUpsertOperation
+>;
+export type PolicyMutationResponse = JsonResponse<
+  PolicyUpsertOperation
+>;
+export type GateMutationResponse = JsonResponse<
+  GateUpsertOperation
+>;
+export type PackValidation = JsonResponse<PackValidationOperation>;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -456,34 +330,46 @@ async function requestPage<T>(path: string, init?: RequestInit): Promise<Page<T>
 
 /* ─── Overview and trends ───────────────────────────────────────── */
 
-export function getOverview(days?: number): Promise<OverviewResponse> {
-  return request(`/overview${queryString({ days })}`);
+export function getOverview(days?: OverviewQuery["days"]): Promise<OverviewResponse> {
+  return request<OverviewResponse>(`/overview${queryString({ days })}`);
 }
 
-export function getRepositoryTrends(repositoryId: string, days?: number): Promise<RepositoryTrendsResponse> {
-  return request(`/repos/${encodeURIComponent(repositoryId)}/trends${queryString({ days })}`);
+export function getRepositoryTrends(
+  repositoryId: PathParameters<RepositoryTrendsOperation>["repository_id"],
+  days?: QueryParameters<RepositoryTrendsOperation>["days"],
+): Promise<RepositoryTrendsResponse> {
+  return request<RepositoryTrendsResponse>(`/repos/${encodeURIComponent(repositoryId)}/trends${queryString({ days })}`);
 }
 
 /* ─── Repositories and scans ────────────────────────────────────── */
 
 export function listRepositories(): Promise<Repository[]> {
-  return request("/repos");
+  return request<Repository[]>("/repos");
 }
 
-export function triggerScan(repositoryId: string): Promise<ScanTransitionResponse> {
-  return request(`/repos/${encodeURIComponent(repositoryId)}/scans`, { method: "POST" });
+export function triggerScan(
+  repositoryId: PathParameters<TriggerScanOperation>["repository_id"],
+): Promise<ScanTransitionResponse> {
+  return request<ScanTransitionResponse>(`/repos/${encodeURIComponent(repositoryId)}/scans`, { method: "POST" });
 }
 
-export function cancelScan(scanId: string): Promise<ScanTransitionResponse> {
+export function cancelScan(
+  scanId: PathParameters<CancelScanOperation>["scan_id"],
+): Promise<JsonResponse<CancelScanOperation>> {
   return request(`/scans/${encodeURIComponent(scanId)}/cancel`, { method: "POST" });
 }
 
-export function getScanStatus(scanId: string): Promise<ScanStatus> {
-  return request(`/scans/${encodeURIComponent(scanId)}`);
+export function getScanStatus(
+  scanId: PathParameters<ScanStatusOperation>["scan_id"],
+): Promise<ScanStatus> {
+  return request<ScanStatus>(`/scans/${encodeURIComponent(scanId)}`);
 }
 
-export function scanHistory(repositoryId: string, params?: PageParams): Promise<Page<ScanSummary>> {
-  return requestPage(
+export function scanHistory(
+  repositoryId: PathParameters<ScanHistoryOperation>["repository_id"],
+  params?: PageParams,
+): Promise<Page<ScanSummary>> {
+  return requestPage<ScanSummary>(
     `/repos/${encodeURIComponent(repositoryId)}/scans${queryString({
       limit: params?.limit,
       offset: params?.offset,
@@ -491,19 +377,27 @@ export function scanHistory(repositoryId: string, params?: PageParams): Promise<
   );
 }
 
-export function setBaseline(repositoryId: string, scanId: string): Promise<BaselineResponse> {
-  return request(`/repos/${encodeURIComponent(repositoryId)}/baseline`, {
+export function setBaseline(
+  repositoryId: PathParameters<BaselineOperation>["repository_id"],
+  scanId: BaselineSetRequest["scan_id"],
+): Promise<BaselineResponse> {
+  return request<BaselineResponse>(`/repos/${encodeURIComponent(repositoryId)}/baseline`, {
     method: "PUT",
-    body: JSON.stringify({ scan_id: scanId }),
+    body: JSON.stringify({ scan_id: scanId } satisfies BaselineSetRequest),
   });
 }
 
-export function getScanReport(scanId: string): Promise<ScanReport> {
-  return request(`/scans/${encodeURIComponent(scanId)}/report`);
+export function getScanReport(
+  scanId: PathParameters<ScanReportOperation>["scan_id"],
+): Promise<ScanReport> {
+  return request<ScanReport>(`/scans/${encodeURIComponent(scanId)}/report`);
 }
 
-export function findings(scanId: string, params?: FindingParams): Promise<Page<Finding>> {
-  return requestPage(
+export function findings(
+  scanId: PathParameters<ScanFindingsOperation>["scan_id"],
+  params?: FindingParams,
+): Promise<Page<Finding>> {
+  return requestPage<Finding>(
     `/scans/${encodeURIComponent(scanId)}/findings${queryString({
       status: params?.status,
       severity: params?.severity,
@@ -517,21 +411,27 @@ export function findings(scanId: string, params?: FindingParams): Promise<Page<F
   );
 }
 
-export function exportUrl(scanId: string, format: "sarif" | "html" | "json"): string {
+export function exportUrl(
+  scanId: PathParameters<ExportScanOperation>["scan_id"],
+  format: "sarif" | "html" | "json",
+): string {
   return `${BASE}/scans/${encodeURIComponent(scanId)}/export/${format}`;
 }
 
 /* ─── Suppressions ──────────────────────────────────────────────── */
 
 export function listSuppressions(): Promise<Suppression[]> {
-  return request("/suppressions");
+  return request<Suppression[]>("/suppressions");
 }
 
-export function createSuppression(payload: SuppressionInput): Promise<Suppression> {
+export function createSuppression(payload: SuppressionInput): Promise<JsonResponse<CreateSuppressionOperation>> {
   return request("/suppressions", { method: "POST", body: JSON.stringify(payload) });
 }
 
-export function updateSuppression(id: string, payload: SuppressionUpdateInput): Promise<Suppression> {
+export function updateSuppression(
+  id: PathParameters<UpdateSuppressionOperation>["suppression_id"],
+  payload: SuppressionUpdateInput,
+): Promise<JsonResponse<UpdateSuppressionOperation>> {
   return request(`/suppressions/${encodeURIComponent(id)}`, {
     method: "PATCH",
     body: JSON.stringify(payload),
@@ -541,60 +441,70 @@ export function updateSuppression(id: string, payload: SuppressionUpdateInput): 
 /* ─── Policy packs ──────────────────────────────────────────────── */
 
 export function listPacks(): Promise<PackSummary[]> {
-  return request("/packs");
+  return request<PackSummary[]>("/packs");
 }
 
-export function listPackPolicies(packName: string): Promise<PolicyInfo[]> {
-  return request(`/packs/${encodeURIComponent(packName)}/policies`);
+export function listPackPolicies(
+  packName: PathParameters<PolicyListOperation>["pack_name"],
+): Promise<PolicyInfo[]> {
+  return request<PolicyInfo[]>(`/packs/${encodeURIComponent(packName)}/policies`);
 }
 
 export function upsertPolicy(
-  packName: string,
-  policyId: string,
+  packName: PathParameters<PolicyUpsertOperation>["pack_name"],
+  policyId: PathParameters<PolicyUpsertOperation>["policy_id"],
   payload: PolicyUpsertRequest,
 ): Promise<PolicyMutationResponse> {
-  return request(`/packs/${encodeURIComponent(packName)}/policies/${encodeURIComponent(policyId)}`, {
+  return request<PolicyMutationResponse>(`/packs/${encodeURIComponent(packName)}/policies/${encodeURIComponent(policyId)}`, {
     method: "PUT",
     body: JSON.stringify(payload),
   });
 }
 
 export function updatePolicy(
-  packName: string,
-  policyId: string,
+  packName: PathParameters<PolicyUpsertOperation>["pack_name"],
+  policyId: PathParameters<PolicyUpsertOperation>["policy_id"],
   payload: PolicyUpsertRequest,
 ): Promise<PolicyMutationResponse> {
   return upsertPolicy(packName, policyId, payload);
 }
 
-export function deletePolicy(packName: string, policyId: string): Promise<PolicyMutationResponse> {
+export function deletePolicy(
+  packName: PathParameters<PolicyDeleteOperation>["pack_name"],
+  policyId: PathParameters<PolicyDeleteOperation>["policy_id"],
+): Promise<JsonResponse<PolicyDeleteOperation>> {
   return request(`/packs/${encodeURIComponent(packName)}/policies/${encodeURIComponent(policyId)}`, {
     method: "DELETE",
   });
 }
 
-export function validatePack(packName: string): Promise<PackValidation> {
-  return request(`/packs/${encodeURIComponent(packName)}/validate`, { method: "POST" });
+export function validatePack(
+  packName: PathParameters<PackValidationOperation>["pack_name"],
+): Promise<PackValidation> {
+  return request<PackValidation>(`/packs/${encodeURIComponent(packName)}/validate`, { method: "POST" });
 }
 
 /* ─── Quality gates ─────────────────────────────────────────────── */
 
-export function listPackGates(packName: string): Promise<Gate[]> {
-  return request(`/packs/${encodeURIComponent(packName)}/gates`);
+export function listPackGates(packName: PathParameters<GateListOperation>["pack_name"]): Promise<Gate[]> {
+  return request<Gate[]>(`/packs/${encodeURIComponent(packName)}/gates`);
 }
 
 export function upsertGate(
-  packName: string,
-  gateId: string,
+  packName: PathParameters<GateUpsertOperation>["pack_name"],
+  gateId: PathParameters<GateUpsertOperation>["gate_id"],
   payload: GateUpsertRequest,
 ): Promise<GateMutationResponse> {
-  return request(`/packs/${encodeURIComponent(packName)}/gates/${encodeURIComponent(gateId)}`, {
+  return request<GateMutationResponse>(`/packs/${encodeURIComponent(packName)}/gates/${encodeURIComponent(gateId)}`, {
     method: "PUT",
     body: JSON.stringify(payload),
   });
 }
 
-export function deleteGate(packName: string, gateId: string): Promise<GateMutationResponse> {
+export function deleteGate(
+  packName: PathParameters<GateDeleteOperation>["pack_name"],
+  gateId: PathParameters<GateDeleteOperation>["gate_id"],
+): Promise<JsonResponse<GateDeleteOperation>> {
   return request(`/packs/${encodeURIComponent(packName)}/gates/${encodeURIComponent(gateId)}`, {
     method: "DELETE",
   });

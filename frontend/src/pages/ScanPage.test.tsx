@@ -124,7 +124,7 @@ const REPORT_FINDING_FAIL: ReportFinding = {
   },
   explanation: "DAG lacks an effective owner",
   remediation: "Declare owner on every DAG call",
-  confidence: "deterministic",
+  confidence: "high",
   fix: { fix_kind: "codemod", action: "add-owner", kwarg: null, target: null, value: null, hint: null },
   audit_evidence: [],
   fingerprint: "fp-own-1",
@@ -143,13 +143,20 @@ const REPORT_FINDING_SUPPRESSED_ERROR: ReportFinding = {
   evidence: null,
   explanation: "DAG could not be parsed",
   remediation: "Fix the syntax error",
-  confidence: "deterministic",
+  confidence: "high",
   fix: null,
   audit_evidence: [],
   fingerprint: "fp-err-1",
   blocking: false,
   suppressed: true,
-  suppression: { reason: "known parser limitation", owner: "data-platform" },
+  suppression: {
+    fingerprint: "fp-err-1",
+    policy_id: "PARSE-002",
+    reason: "known parser limitation",
+    owner: "data-platform",
+    created_at: "2026-09-01T00:00:00Z",
+    expires_at: "2027-01-01T00:00:00Z",
+  },
 };
 
 const REPORT_COMPLETED: ScanReport = {
@@ -160,7 +167,14 @@ const REPORT_COMPLETED: ScanReport = {
   policies_evaluated: ["OWN-001", "PARSE-002"],
   policies_skipped: [],
   findings: [REPORT_FINDING_FAIL, REPORT_FINDING_SUPPRESSED_ERROR],
-  runtime_observations: [{ dag_id: "orders", workers: 2 }],
+  runtime_observations: [
+    {
+      policy_id: "AIR-001",
+      status: "PASS",
+      schema_version: "1",
+      payload: { dag_id: "orders", workers: 2 },
+    },
+  ],
   issues: [
     {
       code: "parse-error",
@@ -171,7 +185,12 @@ const REPORT_COMPLETED: ScanReport = {
     },
   ],
   gate_result: GATE_RESULT,
-  run: { timestamp: "2026-09-17T08:00:00Z" },
+  run: {
+    tool_version: "0.1.0",
+    policy_pack_id: "core",
+    policy_pack_version: "1",
+    timestamp: "2026-09-17T08:00:00Z",
+  },
 };
 
 const REPORT_INCOMPLETE: ScanReport = {
@@ -193,7 +212,12 @@ const REPORT_INCOMPLETE: ScanReport = {
     },
   ],
   gate_result: null,
-  run: {},
+  run: {
+    tool_version: "0.1.0",
+    policy_pack_id: "core",
+    policy_pack_version: "1",
+    timestamp: "2026-09-17T08:00:00Z",
+  },
 };
 
 const FINDING_FAIL: Finding = {

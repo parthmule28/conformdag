@@ -4,11 +4,12 @@
  * empty state.
  */
 import { EmptyState } from "../ui";
+import type { ScanReport } from "../../api";
 
 export function RuntimeObservations({
   observations,
 }: {
-  observations: Record<string, unknown>[];
+  observations: ScanReport["runtime_observations"];
 }) {
   if (observations.length === 0) {
     return (

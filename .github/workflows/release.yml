@@ -18,6 +18,10 @@ jobs:
         with:
           cache: true
       - run: mise run setup
+      - name: Install locked frontend tooling
+        run: cd frontend && npm ci
+      - name: Verify generated API types before release builds
+        run: mise run api-types --check
       - run: mise run check
       - run: mise run test:runtime
       - run: mise run test:coverage

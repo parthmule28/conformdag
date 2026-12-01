@@ -18,6 +18,7 @@ const RULE_TYPES = [
 ] as const;
 
 type RuleType = (typeof RULE_TYPES)[number];
+type GateRequestRule = GateUpsertRequest["rules"][number];
 
 const SEVERITIES = ["info", "low", "medium", "high", "critical"] as const;
 
@@ -84,7 +85,7 @@ function describeRule(rule: GateRule): string {
   }
 }
 
-function serializeRule(draft: RuleDraft): { rule: GateRule | null; error: string | null } {
+function serializeRule(draft: RuleDraft): { rule: GateRequestRule | null; error: string | null } {
   switch (draft.type) {
     case "no-new-findings":
       return { rule: { type: "no-new-findings" }, error: null };
@@ -161,7 +162,7 @@ function GateForm({ packName, gate, onClose }: GateFormProps) {
       return;
     }
     setFormError(null);
-    const payloadRules: GateRule[] = [];
+    const payloadRules: GateRequestRule[] = [];
     for (const entry of serialized) {
       if (entry.rule !== null) {
         payloadRules.push(entry.rule);

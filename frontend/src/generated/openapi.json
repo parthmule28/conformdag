@@ -1,0 +1,5059 @@
+{
+  "components": {
+    "schemas": {
+      "AirflowProfile": {
+        "enum": [
+          "3.3.0"
+        ],
+        "title": "AirflowProfile",
+        "type": "string"
+      },
+      "AlwaysBlockRule": {
+        "additionalProperties": false,
+        "description": "Rule: the listed policy ids always block, even when otherwise gated out.",
+        "properties": {
+          "policy_ids": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Policy Ids",
+            "type": "array"
+          },
+          "type": {
+            "const": "always-block",
+            "default": "always-block",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "policy_ids"
+        ],
+        "title": "AlwaysBlockRule",
+        "type": "object"
+      },
+      "ApprovedAbstractionsConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "abstractions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Abstractions",
+            "type": "object"
+          },
+          "kind": {
+            "const": "approved-abstractions",
+            "default": "approved-abstractions",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "title": "ApprovedAbstractionsConfig",
+        "type": "object"
+      },
+      "BaselineResponse": {
+        "additionalProperties": false,
+        "description": "Repository baseline assignment response.",
+        "properties": {
+          "baseline_scan_id": {
+            "title": "Baseline Scan Id",
+            "type": "string"
+          },
+          "repository_id": {
+            "title": "Repository Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository_id",
+          "baseline_scan_id"
+        ],
+        "title": "BaselineResponse",
+        "type": "object"
+      },
+      "BaselineSetRequest": {
+        "description": "Selection payload marking one scan as a repository's baseline.",
+        "properties": {
+          "scan_id": {
+            "title": "Scan Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scan_id"
+        ],
+        "title": "BaselineSetRequest",
+        "type": "object"
+      },
+      "CatchupPolicyConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "allow_catchup": {
+            "default": false,
+            "title": "Allow Catchup",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "catchup-policy",
+            "default": "catchup-policy",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "title": "CatchupPolicyConfig",
+        "type": "object"
+      },
+      "Confidence": {
+        "enum": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "title": "Confidence",
+        "type": "string"
+      },
+      "DynamicDagFactoryConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "allow": {
+            "default": false,
+            "title": "Allow",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "dynamic-dag-factory",
+            "default": "dynamic-dag-factory",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "title": "DynamicDagFactoryConfig",
+        "type": "object"
+      },
+      "EnforcementConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "allow_abstention": {
+            "default": true,
+            "title": "Allow Abstention",
+            "type": "boolean"
+          },
+          "blocking": {
+            "default": false,
+            "title": "Blocking",
+            "type": "boolean"
+          },
+          "deterministic_checks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Deterministic Checks",
+            "type": "array"
+          },
+          "model_check": {
+            "default": false,
+            "title": "Model Check",
+            "type": "boolean"
+          },
+          "type": {
+            "$ref": "#/components/schemas/EnforcementType"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "EnforcementConfig",
+        "type": "object"
+      },
+      "EnforcementType": {
+        "enum": [
+          "deterministic",
+          "semantic",
+          "hybrid"
+        ],
+        "title": "EnforcementType",
+        "type": "string"
+      },
+      "ExceptionPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "require_expiry": {
+            "default": true,
+            "title": "Require Expiry",
+            "type": "boolean"
+          },
+          "require_reason": {
+            "default": true,
+            "title": "Require Reason",
+            "type": "boolean"
+          }
+        },
+        "title": "ExceptionPolicy",
+        "type": "object"
+      },
+      "ExecutionTimeoutConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "approved_default_seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Default Seconds"
+          },
+          "kind": {
+            "const": "execution-timeout",
+            "default": "execution-timeout",
+            "title": "Kind",
+            "type": "string"
+          },
+          "max_seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Seconds"
+          },
+          "min_seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Seconds"
+          }
+        },
+        "title": "ExecutionTimeoutConfig",
+        "type": "object"
+      },
+      "FailureRateRule": {
+        "additionalProperties": false,
+        "description": "Rule: failing findings below ``max_percent`` percent of all findings.",
+        "properties": {
+          "max_percent": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Max Percent",
+            "type": "number"
+          },
+          "type": {
+            "const": "failure-rate",
+            "default": "failure-rate",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "max_percent"
+        ],
+        "title": "FailureRateRule",
+        "type": "object"
+      },
+      "Finding": {
+        "additionalProperties": false,
+        "properties": {
+          "audit_evidence": {
+            "items": {
+              "$ref": "#/components/schemas/SemanticAuditEvidence"
+            },
+            "title": "Audit Evidence",
+            "type": "array"
+          },
+          "blocking": {
+            "default": false,
+            "title": "Blocking",
+            "type": "boolean"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Confidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enforcement": {
+            "$ref": "#/components/schemas/EnforcementType"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FindingEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explanation"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "fix": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RemediationPayload"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "location": {
+            "$ref": "#/components/schemas/FindingLocation"
+          },
+          "policy_id": {
+            "title": "Policy Id",
+            "type": "string"
+          },
+          "policy_version": {
+            "title": "Policy Version",
+            "type": "string"
+          },
+          "remediation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remediation"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FindingStatus"
+          },
+          "suppressed": {
+            "default": false,
+            "title": "Suppressed",
+            "type": "boolean"
+          },
+          "suppression": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Suppression"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "policy_id",
+          "policy_version",
+          "status",
+          "severity",
+          "enforcement",
+          "fingerprint"
+        ],
+        "title": "Finding",
+        "type": "object"
+      },
+      "FindingEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "code_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code Hash"
+          },
+          "end_line": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Line"
+          },
+          "start_line": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Line"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "FindingEvidence",
+        "type": "object"
+      },
+      "FindingLocation": {
+        "additionalProperties": false,
+        "properties": {
+          "end_line": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Line"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "format": "path",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
+          "start_line": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Line"
+          }
+        },
+        "title": "FindingLocation",
+        "type": "object"
+      },
+      "FindingResponse": {
+        "additionalProperties": false,
+        "description": "One normalized finding as exposed by the findings API.",
+        "properties": {
+          "baseline_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "existing",
+                  "new"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Status"
+          },
+          "end_line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Line"
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explanation"
+          },
+          "file_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Path"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "fix": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RemediationPayload"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "policy_id": {
+            "title": "Policy Id",
+            "type": "string"
+          },
+          "policy_version": {
+            "title": "Policy Version",
+            "type": "string"
+          },
+          "remediation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remediation"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          },
+          "start_line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Line"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FindingStatus"
+          },
+          "suppressed": {
+            "title": "Suppressed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "policy_id",
+          "policy_version",
+          "status",
+          "severity",
+          "file_path",
+          "start_line",
+          "end_line",
+          "fingerprint",
+          "explanation",
+          "remediation",
+          "fix",
+          "suppressed",
+          "baseline_status"
+        ],
+        "title": "FindingResponse",
+        "type": "object"
+      },
+      "FindingStatus": {
+        "enum": [
+          "PASS",
+          "FAIL",
+          "NEEDS_REVIEW",
+          "NOT_APPLICABLE",
+          "SKIPPED",
+          "ERROR"
+        ],
+        "title": "FindingStatus",
+        "type": "string"
+      },
+      "ForbiddenOperatorsConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "forbidden-operators",
+            "default": "forbidden-operators",
+            "title": "Kind",
+            "type": "string"
+          },
+          "operators": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/components/schemas/OperatorRule"
+                }
+              ]
+            },
+            "title": "Operators",
+            "type": "object"
+          }
+        },
+        "title": "ForbiddenOperatorsConfig",
+        "type": "object"
+      },
+      "GateMutationResponse": {
+        "additionalProperties": false,
+        "description": "Successful quality-gate save or delete result.",
+        "properties": {
+          "gate_id": {
+            "title": "Gate Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "saved",
+              "deleted"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "gate_id"
+        ],
+        "title": "GateMutationResponse",
+        "type": "object"
+      },
+      "GateResponse": {
+        "additionalProperties": false,
+        "description": "One quality gate as exposed by the gates API.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "always-block": "#/components/schemas/AlwaysBlockRule",
+                  "failure-rate": "#/components/schemas/FailureRateRule",
+                  "max-findings": "#/components/schemas/MaxFindingsRule",
+                  "max-severity": "#/components/schemas/MaxSeverityRule",
+                  "no-new-findings": "#/components/schemas/NoNewFindingsRule"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/NoNewFindingsRule"
+                },
+                {
+                  "$ref": "#/components/schemas/MaxSeverityRule"
+                },
+                {
+                  "$ref": "#/components/schemas/MaxFindingsRule"
+                },
+                {
+                  "$ref": "#/components/schemas/AlwaysBlockRule"
+                },
+                {
+                  "$ref": "#/components/schemas/FailureRateRule"
+                }
+              ]
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "rules"
+        ],
+        "title": "GateResponse",
+        "type": "object"
+      },
+      "GateResult": {
+        "additionalProperties": false,
+        "description": "The outcome of one gate: every rule must pass for the gate to pass.",
+        "properties": {
+          "gate_id": {
+            "title": "Gate Id",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/GateRuleResult"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "gate_id",
+          "passed",
+          "rules"
+        ],
+        "title": "GateResult",
+        "type": "object"
+      },
+      "GateRuleResult": {
+        "additionalProperties": false,
+        "description": "The outcome of one rule during gate evaluation.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "matching_findings": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Matching Findings",
+            "type": "integer"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "rule_type": {
+            "title": "Rule Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule_type",
+          "passed",
+          "detail"
+        ],
+        "title": "GateRuleResult",
+        "type": "object"
+      },
+      "GateUpsertRequest": {
+        "description": "Payload for creating or replacing one quality gate in a pack.",
+        "properties": {
+          "rules": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "always-block": "#/components/schemas/AlwaysBlockRule",
+                  "failure-rate": "#/components/schemas/FailureRateRule",
+                  "max-findings": "#/components/schemas/MaxFindingsRule",
+                  "max-severity": "#/components/schemas/MaxSeverityRule",
+                  "no-new-findings": "#/components/schemas/NoNewFindingsRule"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/NoNewFindingsRule"
+                },
+                {
+                  "$ref": "#/components/schemas/MaxSeverityRule"
+                },
+                {
+                  "$ref": "#/components/schemas/MaxFindingsRule"
+                },
+                {
+                  "$ref": "#/components/schemas/AlwaysBlockRule"
+                },
+                {
+                  "$ref": "#/components/schemas/FailureRateRule"
+                }
+              ]
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "title": "GateUpsertRequest",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HealthResponse": {
+        "additionalProperties": false,
+        "description": "Unauthenticated health-check response.",
+        "properties": {
+          "status": {
+            "const": "ok",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "HealthResponse",
+        "type": "object"
+      },
+      "IdempotenceConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "external_write_markers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "External Write Markers",
+            "type": "array"
+          },
+          "kind": {
+            "const": "idempotence",
+            "default": "idempotence",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "title": "IdempotenceConfig",
+        "type": "object"
+      },
+      "LifecycleStatus": {
+        "enum": [
+          "DRAFT",
+          "APPROVED",
+          "ACTIVE",
+          "CONFLICTED",
+          "DEPRECATED",
+          "REJECTED"
+        ],
+        "title": "LifecycleStatus",
+        "type": "string"
+      },
+      "MaxFindingsRule": {
+        "additionalProperties": false,
+        "description": "Rule: fewer than ``count`` failing findings (a report with none always passes).",
+        "properties": {
+          "count": {
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "type": {
+            "const": "max-findings",
+            "default": "max-findings",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "title": "MaxFindingsRule",
+        "type": "object"
+      },
+      "MaxSeverityRule": {
+        "additionalProperties": false,
+        "description": "Rule: no failing findings at or above the given severity.",
+        "properties": {
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          },
+          "type": {
+            "const": "max-severity",
+            "default": "max-severity",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "severity"
+        ],
+        "title": "MaxSeverityRule",
+        "type": "object"
+      },
+      "ModuleScopeVariablesConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "module-scope-variables",
+            "default": "module-scope-variables",
+            "title": "Kind",
+            "type": "string"
+          },
+          "patterns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Patterns",
+            "type": "array"
+          }
+        },
+        "title": "ModuleScopeVariablesConfig",
+        "type": "object"
+      },
+      "NoNewFindingsRule": {
+        "additionalProperties": false,
+        "description": "Rule: no failing findings that are absent from the baseline scan.",
+        "properties": {
+          "type": {
+            "const": "no-new-findings",
+            "default": "no-new-findings",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "title": "NoNewFindingsRule",
+        "type": "object"
+      },
+      "OperatorRule": {
+        "additionalProperties": false,
+        "properties": {
+          "airflow_profiles": {
+            "items": {
+              "$ref": "#/components/schemas/AirflowProfile"
+            },
+            "title": "Airflow Profiles",
+            "type": "array"
+          },
+          "max_airflow_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Airflow Version"
+          },
+          "min_airflow_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Airflow Version"
+          },
+          "replacement": {
+            "title": "Replacement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "replacement"
+        ],
+        "title": "OperatorRule",
+        "type": "object"
+      },
+      "OrchestrationBoundaryConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "orchestration-boundary",
+            "default": "orchestration-boundary",
+            "title": "Kind",
+            "type": "string"
+          },
+          "max_complexity": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Complexity"
+          },
+          "max_statements": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Statements"
+          },
+          "signal_patterns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Signal Patterns",
+            "type": "array"
+          }
+        },
+        "title": "OrchestrationBoundaryConfig",
+        "type": "object"
+      },
+      "OverviewResponse": {
+        "additionalProperties": false,
+        "description": "Read-only overview aggregates across registered repositories.",
+        "properties": {
+          "active_scan_count": {
+            "title": "Active Scan Count",
+            "type": "integer"
+          },
+          "completed_scan_count": {
+            "title": "Completed Scan Count",
+            "type": "integer"
+          },
+          "current_error_count": {
+            "title": "Current Error Count",
+            "type": "integer"
+          },
+          "current_failure_count": {
+            "title": "Current Failure Count",
+            "type": "integer"
+          },
+          "current_new_finding_count": {
+            "title": "Current New Finding Count",
+            "type": "integer"
+          },
+          "recent_scans": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewScan"
+            },
+            "title": "Recent Scans",
+            "type": "array"
+          },
+          "repository_count": {
+            "title": "Repository Count",
+            "type": "integer"
+          },
+          "trends": {
+            "items": {
+              "$ref": "#/components/schemas/TrendPoint"
+            },
+            "title": "Trends",
+            "type": "array"
+          }
+        },
+        "required": [
+          "repository_count",
+          "completed_scan_count",
+          "active_scan_count",
+          "current_failure_count",
+          "current_error_count",
+          "current_new_finding_count",
+          "trends",
+          "recent_scans"
+        ],
+        "title": "OverviewResponse",
+        "type": "object"
+      },
+      "OverviewScan": {
+        "additionalProperties": false,
+        "description": "One recent scan summary on the overview surface.",
+        "properties": {
+          "complete": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complete"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "gate_passed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gate Passed"
+          },
+          "repository_id": {
+            "title": "Repository Id",
+            "type": "string"
+          },
+          "repository_name": {
+            "title": "Repository Name",
+            "type": "string"
+          },
+          "scan_id": {
+            "title": "Scan Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ScanStatus"
+          }
+        },
+        "required": [
+          "scan_id",
+          "repository_id",
+          "repository_name",
+          "status",
+          "created_at",
+          "finished_at",
+          "complete",
+          "gate_passed"
+        ],
+        "title": "OverviewScan",
+        "type": "object"
+      },
+      "Ownership": {
+        "additionalProperties": false,
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approvers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Approvers",
+            "type": "array"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "review_before": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Before"
+          }
+        },
+        "required": [
+          "owner"
+        ],
+        "title": "Ownership",
+        "type": "object"
+      },
+      "PackSummaryResponse": {
+        "additionalProperties": false,
+        "description": "Summary metadata for one available policy pack.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "policy_count": {
+            "title": "Policy Count",
+            "type": "integer"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "id",
+          "version",
+          "policy_count",
+          "error"
+        ],
+        "title": "PackSummaryResponse",
+        "type": "object"
+      },
+      "PackValidationResponse": {
+        "additionalProperties": false,
+        "description": "Policy-pack validation result.",
+        "properties": {
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "valid",
+          "errors"
+        ],
+        "title": "PackValidationResponse",
+        "type": "object"
+      },
+      "PolicyMutationResponse": {
+        "additionalProperties": false,
+        "description": "Successful policy save or delete result.",
+        "properties": {
+          "policy_id": {
+            "title": "Policy Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "saved",
+              "deleted"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "policy_id"
+        ],
+        "title": "PolicyMutationResponse",
+        "type": "object"
+      },
+      "PolicyResponse": {
+        "additionalProperties": false,
+        "description": "Flattened, stable policy representation returned by the policy API.",
+        "properties": {
+          "check_config": {
+            "discriminator": {
+              "mapping": {
+                "approved-abstractions": "#/components/schemas/ApprovedAbstractionsConfig",
+                "catchup-policy": "#/components/schemas/CatchupPolicyConfig",
+                "dynamic-dag-factory": "#/components/schemas/DynamicDagFactoryConfig",
+                "execution-timeout": "#/components/schemas/ExecutionTimeoutConfig",
+                "forbidden-operators": "#/components/schemas/ForbiddenOperatorsConfig",
+                "idempotence": "#/components/schemas/IdempotenceConfig",
+                "module-scope-variables": "#/components/schemas/ModuleScopeVariablesConfig",
+                "orchestration-boundary": "#/components/schemas/OrchestrationBoundaryConfig",
+                "required-owner": "#/components/schemas/RequiredOwnerConfig",
+                "required-tags": "#/components/schemas/RequiredTagsConfig",
+                "retry-bounds": "#/components/schemas/RetryBoundsConfig",
+                "ruff-air": "#/components/schemas/RuffAirConfig",
+                "sensitive-logging": "#/components/schemas/SensitiveLoggingConfig",
+                "start-date-freshness": "#/components/schemas/StartDateFreshnessConfig",
+                "top-level-io": "#/components/schemas/TopLevelIOConfig"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RequiredOwnerConfig"
+              },
+              {
+                "$ref": "#/components/schemas/RequiredTagsConfig"
+              },
+              {
+                "$ref": "#/components/schemas/ExecutionTimeoutConfig"
+              },
+              {
+                "$ref": "#/components/schemas/RetryBoundsConfig"
+              },
+              {
+                "$ref": "#/components/schemas/TopLevelIOConfig"
+              },
+              {
+                "$ref": "#/components/schemas/ForbiddenOperatorsConfig"
+              },
+              {
+                "$ref": "#/components/schemas/IdempotenceConfig"
+              },
+              {
+                "$ref": "#/components/schemas/OrchestrationBoundaryConfig"
+              },
+              {
+                "$ref": "#/components/schemas/SensitiveLoggingConfig"
+              },
+              {
+                "$ref": "#/components/schemas/ApprovedAbstractionsConfig"
+              },
+              {
+                "$ref": "#/components/schemas/StartDateFreshnessConfig"
+              },
+              {
+                "$ref": "#/components/schemas/CatchupPolicyConfig"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleScopeVariablesConfig"
+              },
+              {
+                "$ref": "#/components/schemas/DynamicDagFactoryConfig"
+              },
+              {
+                "$ref": "#/components/schemas/RuffAirConfig"
+              }
+            ],
+            "title": "Check Config"
+          },
+          "check_kind": {
+            "title": "Check Kind",
+            "type": "string"
+          },
+          "configuration": {
+            "discriminator": {
+              "mapping": {
+                "approved-abstractions": "#/components/schemas/ApprovedAbstractionsConfig",
+                "catchup-policy": "#/components/schemas/CatchupPolicyConfig",
+                "dynamic-dag-factory": "#/components/schemas/DynamicDagFactoryConfig",
+                "execution-timeout": "#/components/schemas/ExecutionTimeoutConfig",
+                "forbidden-operators": "#/components/schemas/ForbiddenOperatorsConfig",
+                "idempotence": "#/components/schemas/IdempotenceConfig",
+                "module-scope-variables": "#/components/schemas/ModuleScopeVariablesConfig",
+                "orchestration-boundary": "#/components/schemas/OrchestrationBoundaryConfig",
+                "required-owner": "#/components/schemas/RequiredOwnerConfig",
+                "required-tags": "#/components/schemas/RequiredTagsConfig",
+                "retry-bounds": "#/components/schemas/RetryBoundsConfig",
+                "ruff-air": "#/components/schemas/RuffAirConfig",
+                "sensitive-logging": "#/components/schemas/SensitiveLoggingConfig",
+                "start-date-freshness": "#/components/schemas/StartDateFreshnessConfig",
+                "top-level-io": "#/components/schemas/TopLevelIOConfig"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RequiredOwnerConfig"
+              },
+              {
+                "$ref": "#/components/schemas/RequiredTagsConfig"
+              },
+              {
+                "$ref": "#/components/schemas/ExecutionTimeoutConfig"
+              },
+              {
+                "$ref": "#/components/schemas/RetryBoundsConfig"
+              },
+              {
+                "$ref": "#/components/schemas/TopLevelIOConfig"
+              },
+              {
+                "$ref": "#/components/schemas/ForbiddenOperatorsConfig"
+              },
+              {
+                "$ref": "#/components/schemas/IdempotenceConfig"
+              },
+              {
+                "$ref": "#/components/schemas/OrchestrationBoundaryConfig"
+              },
+              {
+                "$ref": "#/components/schemas/SensitiveLoggingConfig"
+              },
+              {
+                "$ref": "#/components/schemas/ApprovedAbstractionsConfig"
+              },
+              {
+                "$ref": "#/components/schemas/StartDateFreshnessConfig"
+              },
+              {
+                "$ref": "#/components/schemas/CatchupPolicyConfig"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleScopeVariablesConfig"
+              },
+              {
+                "$ref": "#/components/schemas/DynamicDagFactoryConfig"
+              },
+              {
+                "$ref": "#/components/schemas/RuffAirConfig"
+              }
+            ],
+            "title": "Configuration"
+          },
+          "deterministic_checks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Deterministic Checks",
+            "type": "array"
+          },
+          "enforcement": {
+            "$ref": "#/components/schemas/EnforcementConfig"
+          },
+          "exceptions": {
+            "$ref": "#/components/schemas/ExceptionPolicy"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "invariant": {
+            "title": "Invariant",
+            "type": "string"
+          },
+          "ownership": {
+            "$ref": "#/components/schemas/Ownership"
+          },
+          "safe_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safe Path"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/PolicyScope"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          },
+          "source_document": {
+            "title": "Source Document",
+            "type": "string"
+          },
+          "source_section": {
+            "title": "Source Section",
+            "type": "string"
+          },
+          "source_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Version"
+          },
+          "status": {
+            "$ref": "#/components/schemas/LifecycleStatus"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deterministic_checks",
+          "configuration",
+          "check_kind",
+          "check_config",
+          "id",
+          "title",
+          "version",
+          "status",
+          "severity",
+          "tags",
+          "source_document",
+          "source_section",
+          "source_version",
+          "invariant",
+          "safe_path",
+          "ownership",
+          "scope",
+          "exceptions",
+          "enforcement"
+        ],
+        "title": "PolicyResponse",
+        "type": "object"
+      },
+      "PolicyScope": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "operators": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Operators",
+            "type": "array"
+          }
+        },
+        "title": "PolicyScope",
+        "type": "object"
+      },
+      "PolicyUpsertRequest": {
+        "description": "Payload for creating or updating a policy in a pack.\n\n``deterministic_checks`` and ``configuration`` are the canonical transport\nvocabulary. ``check_kind`` and ``check_config`` are retained as a beta\ncompatibility view: ``check_kind`` means ``configuration.kind`` and never\nmeans a deterministic evaluator check.\n\nEditable fields are required. Contract metadata fields (``source_version``,\n``ownership``, ``scope``, ``exceptions``, ``enforcement``, ``safe_path``)\nare optional: an existing policy keeps its persisted value when the request\nomits them, while a new policy must carry them completely. ``tags`` follows\nthe preserve-on-omit rule; an explicit empty list clears the tags.",
+        "properties": {
+          "check_config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "deprecated": true,
+            "description": "Compatibility alias for the canonical configuration object.",
+            "title": "Check Config"
+          },
+          "check_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "deprecated": true,
+            "description": "Compatibility alias for configuration.kind; never a deterministic check kind.",
+            "title": "Check Kind"
+          },
+          "configuration": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Configuration"
+          },
+          "deterministic_checks": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deterministic Checks"
+          },
+          "enforcement": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enforcement"
+          },
+          "exceptions": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exceptions"
+          },
+          "invariant": {
+            "title": "Invariant",
+            "type": "string"
+          },
+          "ownership": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ownership"
+          },
+          "safe_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safe Path"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "source_document": {
+            "title": "Source Document",
+            "type": "string"
+          },
+          "source_section": {
+            "title": "Source Section",
+            "type": "string"
+          },
+          "source_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Version"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "version",
+          "status",
+          "severity",
+          "source_document",
+          "source_section",
+          "invariant"
+        ],
+        "title": "PolicyUpsertRequest",
+        "type": "object"
+      },
+      "RemediationAction": {
+        "enum": [
+          "add-kwarg",
+          "set-kwarg",
+          "add-owner",
+          "add-tags",
+          "move-statement",
+          "manual"
+        ],
+        "title": "RemediationAction",
+        "type": "string"
+      },
+      "RemediationPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/RemediationAction"
+          },
+          "fix_kind": {
+            "title": "Fix Kind",
+            "type": "string"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "kwarg": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kwarg"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RemediationTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "fix_kind",
+          "action"
+        ],
+        "title": "RemediationPayload",
+        "type": "object"
+      },
+      "RemediationTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Column",
+            "type": "integer"
+          },
+          "enclosing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enclosing"
+          },
+          "line": {
+            "exclusiveMinimum": 0.0,
+            "title": "Line",
+            "type": "integer"
+          },
+          "node": {
+            "default": "statement",
+            "enum": [
+              "dag-call",
+              "task-call",
+              "statement"
+            ],
+            "title": "Node",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line"
+        ],
+        "title": "RemediationTarget",
+        "type": "object"
+      },
+      "RepositoryCreate": {
+        "description": "Registration payload for one local DAG repository.",
+        "properties": {
+          "airflow_profile": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Airflow Profile"
+          },
+          "name": {
+            "pattern": "^[a-z0-9][a-z0-9._-]*$",
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "policy_pack": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Pack"
+          }
+        },
+        "required": [
+          "name",
+          "path"
+        ],
+        "title": "RepositoryCreate",
+        "type": "object"
+      },
+      "RepositoryRegistrationResponse": {
+        "additionalProperties": false,
+        "description": "Successful repository registration response.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "RepositoryRegistrationResponse",
+        "type": "object"
+      },
+      "RepositoryResponse": {
+        "additionalProperties": false,
+        "description": "One repository as exposed by the repository listing API.",
+        "properties": {
+          "airflow_profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Airflow Profile"
+          },
+          "baseline_scan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Scan Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "policy_pack": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Pack"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "path",
+          "policy_pack",
+          "airflow_profile",
+          "baseline_scan_id"
+        ],
+        "title": "RepositoryResponse",
+        "type": "object"
+      },
+      "RepositoryTrendsResponse": {
+        "additionalProperties": false,
+        "description": "Read-only daily trend points for one repository.",
+        "properties": {
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/TrendPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "repository_id": {
+            "title": "Repository Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository_id",
+          "points"
+        ],
+        "title": "RepositoryTrendsResponse",
+        "type": "object"
+      },
+      "RequiredOwnerConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed_pattern": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed Pattern"
+          },
+          "allowed_values": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Values",
+            "type": "array"
+          },
+          "kind": {
+            "const": "required-owner",
+            "default": "required-owner",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "title": "RequiredOwnerConfig",
+        "type": "object"
+      },
+      "RequiredTagsConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed_values": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Allowed Values",
+            "type": "object"
+          },
+          "kind": {
+            "const": "required-tags",
+            "default": "required-tags",
+            "title": "Kind",
+            "type": "string"
+          },
+          "required_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Required Keys",
+            "type": "array"
+          }
+        },
+        "title": "RequiredTagsConfig",
+        "type": "object"
+      },
+      "RetryBoundsConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "allow_zero_retries": {
+            "default": true,
+            "title": "Allow Zero Retries",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "retry-bounds",
+            "default": "retry-bounds",
+            "title": "Kind",
+            "type": "string"
+          },
+          "max_delay_seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Delay Seconds"
+          },
+          "max_retries": {
+            "minimum": 0.0,
+            "title": "Max Retries",
+            "type": "integer"
+          },
+          "min_delay_seconds": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Min Delay Seconds",
+            "type": "integer"
+          },
+          "min_retries": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Min Retries",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_retries"
+        ],
+        "title": "RetryBoundsConfig",
+        "type": "object"
+      },
+      "RuffAirConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "ruff-air",
+            "default": "ruff-air",
+            "title": "Kind",
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "title": "RuffAirConfig",
+        "type": "object"
+      },
+      "RunIssue": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "fatal": {
+            "default": false,
+            "title": "Fatal",
+            "type": "boolean"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "format": "path",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "phase"
+        ],
+        "title": "RunIssue",
+        "type": "object"
+      },
+      "RunMetadata": {
+        "additionalProperties": false,
+        "properties": {
+          "environment": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Environment",
+            "type": "object"
+          },
+          "input_hashes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Input Hashes",
+            "type": "object"
+          },
+          "policy_pack_id": {
+            "title": "Policy Pack Id",
+            "type": "string"
+          },
+          "policy_pack_version": {
+            "title": "Policy Pack Version",
+            "type": "string"
+          },
+          "prompt_hashes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Prompt Hashes",
+            "type": "object"
+          },
+          "repository_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repository Revision"
+          },
+          "resolved_configuration": {
+            "additionalProperties": true,
+            "title": "Resolved Configuration",
+            "type": "object"
+          },
+          "runtime_image_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Image Digest"
+          },
+          "runtime_profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AirflowProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "semantic_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Semantic Model"
+          },
+          "semantic_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Semantic Provider"
+          },
+          "semantic_runs": {
+            "items": {
+              "$ref": "#/components/schemas/SemanticRunMetadata"
+            },
+            "title": "Semantic Runs",
+            "type": "array"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "title": "Timestamp",
+            "type": "string"
+          },
+          "tool_version": {
+            "title": "Tool Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool_version",
+          "policy_pack_id",
+          "policy_pack_version",
+          "timestamp"
+        ],
+        "title": "RunMetadata",
+        "type": "object"
+      },
+      "RuntimeObservation": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "policy_id": {
+            "title": "Policy Id",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FindingStatus"
+          }
+        },
+        "required": [
+          "status",
+          "policy_id"
+        ],
+        "title": "RuntimeObservation",
+        "type": "object"
+      },
+      "ScanReport": {
+        "additionalProperties": false,
+        "properties": {
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "files_scanned": {
+            "items": {
+              "format": "path",
+              "type": "string"
+            },
+            "title": "Files Scanned",
+            "type": "array"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "gate_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GateResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/RunIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "policies_evaluated": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Policies Evaluated",
+            "type": "array"
+          },
+          "policies_skipped": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Policies Skipped",
+            "type": "array"
+          },
+          "report_version": {
+            "default": "2",
+            "enum": [
+              "1",
+              "2"
+            ],
+            "title": "Report Version",
+            "type": "string"
+          },
+          "result_fingerprint": {
+            "title": "Result Fingerprint",
+            "type": "string"
+          },
+          "run": {
+            "$ref": "#/components/schemas/RunMetadata"
+          },
+          "runtime_observations": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeObservation"
+            },
+            "title": "Runtime Observations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "complete",
+          "result_fingerprint",
+          "run"
+        ],
+        "title": "ScanReport",
+        "type": "object"
+      },
+      "ScanStatus": {
+        "description": "Lifecycle status persisted for a platform scan.",
+        "enum": [
+          "queued",
+          "running",
+          "succeeded",
+          "failed",
+          "cancelled"
+        ],
+        "title": "ScanStatus",
+        "type": "string"
+      },
+      "ScanStatusResponse": {
+        "additionalProperties": false,
+        "description": "Persisted scan status and its completion summary.",
+        "properties": {
+          "complete": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complete"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "gate_passed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gate Passed"
+          },
+          "repository_id": {
+            "title": "Repository Id",
+            "type": "string"
+          },
+          "result_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Fingerprint"
+          },
+          "scan_id": {
+            "title": "Scan Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ScanStatus"
+          }
+        },
+        "required": [
+          "scan_id",
+          "repository_id",
+          "status",
+          "created_at",
+          "finished_at",
+          "complete",
+          "result_fingerprint",
+          "error",
+          "gate_passed"
+        ],
+        "title": "ScanStatusResponse",
+        "type": "object"
+      },
+      "ScanSummaryResponse": {
+        "additionalProperties": false,
+        "description": "One scan history entry plus completion and gate fields.",
+        "properties": {
+          "artifact_available": {
+            "title": "Artifact Available",
+            "type": "boolean"
+          },
+          "complete": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complete"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "gate_passed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gate Passed"
+          },
+          "result_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Fingerprint"
+          },
+          "scan_id": {
+            "title": "Scan Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ScanStatus"
+          }
+        },
+        "required": [
+          "scan_id",
+          "status",
+          "created_at",
+          "finished_at",
+          "result_fingerprint",
+          "complete",
+          "gate_passed",
+          "artifact_available"
+        ],
+        "title": "ScanSummaryResponse",
+        "type": "object"
+      },
+      "ScanTransitionResponse": {
+        "additionalProperties": false,
+        "description": "Queue or cancellation result for a scan.",
+        "properties": {
+          "scan_id": {
+            "title": "Scan Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ScanStatus"
+          }
+        },
+        "required": [
+          "scan_id",
+          "status"
+        ],
+        "title": "ScanTransitionResponse",
+        "type": "object"
+      },
+      "SemanticAuditEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "criterion": {
+            "title": "Criterion",
+            "type": "string"
+          },
+          "excerpt": {
+            "maxLength": 240,
+            "title": "Excerpt",
+            "type": "string"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "source_type": {
+            "enum": [
+              "source",
+              "runtime",
+              "policy",
+              "provider"
+            ],
+            "title": "Source Type",
+            "type": "string"
+          },
+          "unresolved": {
+            "default": false,
+            "title": "Unresolved",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "criterion",
+          "source_type",
+          "excerpt"
+        ],
+        "title": "SemanticAuditEvidence",
+        "type": "object"
+      },
+      "SemanticRunMetadata": {
+        "additionalProperties": false,
+        "properties": {
+          "cache_hit": {
+            "default": false,
+            "title": "Cache Hit",
+            "type": "boolean"
+          },
+          "context_hash": {
+            "title": "Context Hash",
+            "type": "string"
+          },
+          "latency_ms": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "policy_id": {
+            "title": "Policy Id",
+            "type": "string"
+          },
+          "pricing_provenance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pricing Provenance"
+          },
+          "prompt_hash": {
+            "title": "Prompt Hash",
+            "type": "string"
+          },
+          "repeatability": {
+            "default": "not-measured",
+            "enum": [
+              "not-measured",
+              "repeatable",
+              "varied"
+            ],
+            "title": "Repeatability",
+            "type": "string"
+          },
+          "requested_model": {
+            "title": "Requested Model",
+            "type": "string"
+          },
+          "retries": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Retries",
+            "type": "integer"
+          },
+          "served_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Served Model"
+          },
+          "usage": {
+            "additionalProperties": {
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "title": "Usage",
+            "type": "object"
+          }
+        },
+        "required": [
+          "policy_id",
+          "requested_model",
+          "context_hash",
+          "prompt_hash"
+        ],
+        "title": "SemanticRunMetadata",
+        "type": "object"
+      },
+      "SensitiveLoggingConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "sensitive-logging",
+            "default": "sensitive-logging",
+            "title": "Kind",
+            "type": "string"
+          },
+          "logging_calls": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Logging Calls",
+            "type": "array"
+          },
+          "secret_patterns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Secret Patterns",
+            "type": "array"
+          }
+        },
+        "title": "SensitiveLoggingConfig",
+        "type": "object"
+      },
+      "Severity": {
+        "enum": [
+          "info",
+          "low",
+          "medium",
+          "high",
+          "critical"
+        ],
+        "title": "Severity",
+        "type": "string"
+      },
+      "StartDateFreshnessConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "start-date-freshness",
+            "default": "start-date-freshness",
+            "title": "Kind",
+            "type": "string"
+          },
+          "max_age_years": {
+            "default": 2,
+            "minimum": 1.0,
+            "title": "Max Age Years",
+            "type": "integer"
+          },
+          "require_timezone": {
+            "default": true,
+            "title": "Require Timezone",
+            "type": "boolean"
+          }
+        },
+        "title": "StartDateFreshnessConfig",
+        "type": "object"
+      },
+      "Suppression": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "policy_id": {
+            "title": "Policy Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fingerprint",
+          "policy_id",
+          "reason",
+          "owner",
+          "created_at",
+          "expires_at"
+        ],
+        "title": "Suppression",
+        "type": "object"
+      },
+      "SuppressionCreate": {
+        "description": "Creation payload for an operational platform suppression.",
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "owner": {
+            "minLength": 1,
+            "title": "Owner",
+            "type": "string"
+          },
+          "policy_id": {
+            "title": "Policy Id",
+            "type": "string"
+          },
+          "reason": {
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "policy_id",
+          "fingerprint",
+          "reason",
+          "owner",
+          "expires_at"
+        ],
+        "title": "SuppressionCreate",
+        "type": "object"
+      },
+      "SuppressionResponse": {
+        "additionalProperties": false,
+        "description": "One platform suppression as exposed by the suppression API.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "policy_id": {
+            "title": "Policy Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "policy_id",
+          "fingerprint",
+          "reason",
+          "owner",
+          "created_at",
+          "expires_at",
+          "source"
+        ],
+        "title": "SuppressionResponse",
+        "type": "object"
+      },
+      "SuppressionUpdate": {
+        "description": "Editable fields for an existing platform suppression.",
+        "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "SuppressionUpdate",
+        "type": "object"
+      },
+      "TopLevelIOConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "forbidden_calls": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Forbidden Calls",
+            "type": "array"
+          },
+          "kind": {
+            "const": "top-level-io",
+            "default": "top-level-io",
+            "title": "Kind",
+            "type": "string"
+          },
+          "uncertain_as_review": {
+            "default": true,
+            "title": "Uncertain As Review",
+            "type": "boolean"
+          }
+        },
+        "title": "TopLevelIOConfig",
+        "type": "object"
+      },
+      "TrendPoint": {
+        "additionalProperties": false,
+        "description": "One UTC-day trend bucket derived only from completed scans.",
+        "properties": {
+          "completed_scan_count": {
+            "title": "Completed Scan Count",
+            "type": "integer"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "error_finding_count": {
+            "title": "Error Finding Count",
+            "type": "integer"
+          },
+          "fail_finding_count": {
+            "title": "Fail Finding Count",
+            "type": "integer"
+          },
+          "new_finding_count": {
+            "title": "New Finding Count",
+            "type": "integer"
+          },
+          "suppressed_finding_count": {
+            "title": "Suppressed Finding Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "completed_scan_count",
+          "fail_finding_count",
+          "error_finding_count",
+          "suppressed_finding_count",
+          "new_finding_count"
+        ],
+        "title": "TrendPoint",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "WorkspaceLoadRequest": {
+        "description": "Optional explicit path of the workspace file to register.",
+        "properties": {
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          }
+        },
+        "title": "WorkspaceLoadRequest",
+        "type": "object"
+      },
+      "WorkspaceLoadResponse": {
+        "additionalProperties": false,
+        "description": "Number of repositories registered from a workspace file.",
+        "properties": {
+          "repositories_registered": {
+            "minimum": 0.0,
+            "title": "Repositories Registered",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "repositories_registered"
+        ],
+        "title": "WorkspaceLoadResponse",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "ConformDAG Platform",
+    "version": "1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api": {
+      "delete": {
+        "description": "Return a JSON 404 for unknown API paths instead of the dashboard SPA.",
+        "operationId": "_api_fallback_api_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "rest",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Rest",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response  Api Fallback Api Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": " Api Fallback"
+      },
+      "get": {
+        "description": "Return a JSON 404 for unknown API paths instead of the dashboard SPA.",
+        "operationId": "_api_fallback_api_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "rest",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Rest",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response  Api Fallback Api Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": " Api Fallback"
+      },
+      "head": {
+        "description": "Return a JSON 404 for unknown API paths instead of the dashboard SPA.",
+        "operationId": "_api_fallback_api_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "rest",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Rest",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response  Api Fallback Api Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": " Api Fallback"
+      },
+      "patch": {
+        "description": "Return a JSON 404 for unknown API paths instead of the dashboard SPA.",
+        "operationId": "_api_fallback_api_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "rest",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Rest",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response  Api Fallback Api Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": " Api Fallback"
+      },
+      "post": {
+        "description": "Return a JSON 404 for unknown API paths instead of the dashboard SPA.",
+        "operationId": "_api_fallback_api_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "rest",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Rest",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response  Api Fallback Api Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": " Api Fallback"
+      },
+      "put": {
+        "description": "Return a JSON 404 for unknown API paths instead of the dashboard SPA.",
+        "operationId": "_api_fallback_api_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "rest",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Rest",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response  Api Fallback Api Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": " Api Fallback"
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "description": "Return the liveness payload.",
+        "operationId": "_health_api_v1_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": " Health"
+      }
+    },
+    "/api/v1/overview": {
+      "get": {
+        "description": "Return read-only overview aggregates across registered repositories.",
+        "operationId": "overview_api_v1_overview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 365,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Overview"
+      }
+    },
+    "/api/v1/packs": {
+      "get": {
+        "operationId": "_pack_list_api_v1_packs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PackSummaryResponse"
+                  },
+                  "title": "Response  Pack List Api V1 Packs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": " Pack List"
+      }
+    },
+    "/api/v1/packs/{pack_name}/gates": {
+      "get": {
+        "operationId": "_pack_gates_api_v1_packs__pack_name__gates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pack_name",
+            "required": true,
+            "schema": {
+              "title": "Pack Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GateResponse"
+                  },
+                  "title": "Response  Pack Gates Api V1 Packs  Pack Name  Gates Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": " Pack Gates"
+      }
+    },
+    "/api/v1/packs/{pack_name}/gates/{gate_id}": {
+      "delete": {
+        "operationId": "_pack_delete_gate_api_v1_packs__pack_name__gates__gate_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pack_name",
+            "required": true,
+            "schema": {
+              "title": "Pack Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "gate_id",
+            "required": true,
+            "schema": {
+              "title": "Gate Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GateMutationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": " Pack Delete Gate"
+      },
+      "put": {
+        "operationId": "_pack_upsert_gate_api_v1_packs__pack_name__gates__gate_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pack_name",
+            "required": true,
+            "schema": {
+              "title": "Pack Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "gate_id",
+            "required": true,
+            "schema": {
+              "title": "Gate Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GateUpsertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GateMutationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": " Pack Upsert Gate"
+      }
+    },
+    "/api/v1/packs/{pack_name}/policies": {
+      "get": {
+        "operationId": "_pack_policies_api_v1_packs__pack_name__policies_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pack_name",
+            "required": true,
+            "schema": {
+              "title": "Pack Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PolicyResponse"
+                  },
+                  "title": "Response  Pack Policies Api V1 Packs  Pack Name  Policies Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": " Pack Policies"
+      }
+    },
+    "/api/v1/packs/{pack_name}/policies/{policy_id}": {
+      "delete": {
+        "operationId": "_pack_delete_policy_api_v1_packs__pack_name__policies__policy_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pack_name",
+            "required": true,
+            "schema": {
+              "title": "Pack Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "policy_id",
+            "required": true,
+            "schema": {
+              "title": "Policy Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyMutationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": " Pack Delete Policy"
+      },
+      "put": {
+        "operationId": "_pack_upsert_policy_api_v1_packs__pack_name__policies__policy_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pack_name",
+            "required": true,
+            "schema": {
+              "title": "Pack Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "policy_id",
+            "required": true,
+            "schema": {
+              "title": "Policy Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyUpsertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyMutationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": " Pack Upsert Policy"
+      }
+    },
+    "/api/v1/packs/{pack_name}/validate": {
+      "post": {
+        "operationId": "_pack_validate_api_v1_packs__pack_name__validate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pack_name",
+            "required": true,
+            "schema": {
+              "title": "Pack Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackValidationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": " Pack Validate"
+      }
+    },
+    "/api/v1/repos": {
+      "get": {
+        "description": "List every registered DAG repository.",
+        "operationId": "list_repositories_api_v1_repos_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RepositoryResponse"
+                  },
+                  "title": "Response List Repositories Api V1 Repos Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Repositories"
+      },
+      "post": {
+        "description": "Register one existing local DAG repository.",
+        "operationId": "register_repository_api_v1_repos_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepositoryCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryRegistrationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register Repository"
+      }
+    },
+    "/api/v1/repos/{repository_id}/baseline": {
+      "put": {
+        "description": "Mark one finished scan as the baseline for its repository.",
+        "operationId": "set_baseline_api_v1_repos__repository_id__baseline_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repository_id",
+            "required": true,
+            "schema": {
+              "title": "Repository Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BaselineSetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BaselineResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Baseline"
+      }
+    },
+    "/api/v1/repos/{repository_id}/scans": {
+      "get": {
+        "description": "Return the scan history of one repository, newest first.\n\nOrdering is ``created_at`` descending with ``scan id`` descending as the\ntie-breaker, so entries sharing a timestamp keep a deterministic order.\n``X-Total-Count`` carries the repository's unpaged scan count.",
+        "operationId": "scan_history_api_v1_repos__repository_id__scans_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repository_id",
+            "required": true,
+            "schema": {
+              "title": "Repository Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ScanSummaryResponse"
+                  },
+                  "title": "Response Scan History Api V1 Repos  Repository Id  Scans Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Scan History"
+      },
+      "post": {
+        "description": "Queue one scan for a registered repository.",
+        "operationId": "trigger_scan_api_v1_repos__repository_id__scans_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repository_id",
+            "required": true,
+            "schema": {
+              "title": "Repository Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanTransitionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Trigger Scan"
+      }
+    },
+    "/api/v1/repos/{repository_id}/trends": {
+      "get": {
+        "description": "Return read-only daily trend aggregates for one repository.",
+        "operationId": "repository_trends_api_v1_repos__repository_id__trends_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repository_id",
+            "required": true,
+            "schema": {
+              "title": "Repository Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 365,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryTrendsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Repository Trends"
+      }
+    },
+    "/api/v1/scans/{scan_id}": {
+      "get": {
+        "description": "Return the current status of one scan.",
+        "operationId": "scan_status_api_v1_scans__scan_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "title": "Scan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Scan Status"
+      }
+    },
+    "/api/v1/scans/{scan_id}/cancel": {
+      "post": {
+        "description": "Cancel one queued or running scan.",
+        "operationId": "cancel_scan_api_v1_scans__scan_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "title": "Scan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanTransitionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Scan"
+      }
+    },
+    "/api/v1/scans/{scan_id}/export/{scan_format}": {
+      "get": {
+        "description": "Export one stored canonical report as json, sarif, or html.",
+        "operationId": "export_scan_api_v1_scans__scan_id__export__scan_format__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "title": "Scan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "scan_format",
+            "required": true,
+            "schema": {
+              "title": "Scan Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Scan"
+      }
+    },
+    "/api/v1/scans/{scan_id}/findings": {
+      "get": {
+        "description": "List normalized findings with server-side filters and pagination.\n\n``baseline_status`` is ``\"existing\"`` or ``\"new\"`` when the repository\nhas a same-repository successful baseline scan. It is ``None`` when no\nusable baseline is configured; that state is not treated as ``existing``,\nand both baseline-status filters return no rows in that case. Filters are\napplied before counting, so ``X-Total-Count`` always carries the unpaged\nnumber of matching findings, and ordering is deterministic.",
+        "operationId": "scan_findings_api_v1_scans__scan_id__findings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "title": "Scan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Severity"
+            }
+          },
+          {
+            "in": "query",
+            "name": "policy_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Policy Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "file_path",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "File Path"
+            }
+          },
+          {
+            "in": "query",
+            "name": "suppressed",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Suppressed"
+            }
+          },
+          {
+            "in": "query",
+            "name": "baseline_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(existing|new)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Baseline Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FindingResponse"
+                  },
+                  "title": "Response Scan Findings Api V1 Scans  Scan Id  Findings Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Scan Findings"
+      }
+    },
+    "/api/v1/scans/{scan_id}/report": {
+      "get": {
+        "description": "Return the canonical report JSON artifact for one scan.",
+        "operationId": "scan_report_api_v1_scans__scan_id__report_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "title": "Scan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Scan Report"
+      }
+    },
+    "/api/v1/suppressions": {
+      "get": {
+        "description": "List the operational suppression layer with audit fields.",
+        "operationId": "list_suppressions_api_v1_suppressions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SuppressionResponse"
+                  },
+                  "title": "Response List Suppressions Api V1 Suppressions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Suppressions"
+      },
+      "post": {
+        "description": "Create one operational suppression owned by the platform.",
+        "operationId": "create_suppression_api_v1_suppressions_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuppressionCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuppressionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Suppression"
+      }
+    },
+    "/api/v1/suppressions/{suppression_id}": {
+      "patch": {
+        "description": "Update the editable audit fields of one platform suppression.",
+        "operationId": "update_suppression_api_v1_suppressions__suppression_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "suppression_id",
+            "required": true,
+            "schema": {
+              "title": "Suppression Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuppressionUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuppressionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Suppression"
+      }
+    },
+    "/api/v1/workspace/load": {
+      "post": {
+        "description": "Register every workspace repository that is not already present.",
+        "operationId": "load_workspace_file_api_v1_workspace_load_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceLoadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceLoadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Load Workspace File"
+      }
+    },
+    "/api/{rest}": {
+      "delete": {
+        "description": "Return a JSON 404 for unknown API paths instead of the dashboard SPA.",
+        "operationId": "_api_fallback_api__rest__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rest",
+            "required": true,
+            "schema": {
+              "title": "Rest",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response  Api Fallback Api  Rest  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": " Api Fallback"
+      },
+      "get": {
+        "description": "Return a JSON 404 for unknown API paths instead of the dashboard SPA.",
+        "operationId": "_api_fallback_api__rest__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rest",
+            "required": true,
+            "schema": {
+              "title": "Rest",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response  Api Fallback Api  Rest  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": " Api Fallback"
+      },
+      "head": {
+        "description": "Return a JSON 404 for unknown API paths instead of the dashboard SPA.",
+        "operationId": "_api_fallback_api__rest__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rest",
+            "required": true,
+            "schema": {
+              "title": "Rest",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response  Api Fallback Api  Rest  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": " Api Fallback"
+      },
+      "patch": {
+        "description": "Return a JSON 404 for unknown API paths instead of the dashboard SPA.",
+        "operationId": "_api_fallback_api__rest__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rest",
+            "required": true,
+            "schema": {
+              "title": "Rest",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response  Api Fallback Api  Rest  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": " Api Fallback"
+      },
+      "post": {
+        "description": "Return a JSON 404 for unknown API paths instead of the dashboard SPA.",
+        "operationId": "_api_fallback_api__rest__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rest",
+            "required": true,
+            "schema": {
+              "title": "Rest",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response  Api Fallback Api  Rest  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": " Api Fallback"
+      },
+      "put": {
+        "description": "Return a JSON 404 for unknown API paths instead of the dashboard SPA.",
+        "operationId": "_api_fallback_api__rest__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rest",
+            "required": true,
+            "schema": {
+              "title": "Rest",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response  Api Fallback Api  Rest  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": " Api Fallback"
+      }
+    }
+  }
+}

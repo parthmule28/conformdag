@@ -59,11 +59,15 @@ run = "uv build"
 
 [tasks."ui-build"]
 description = "Build the platform dashboard SPA into the package static directory"
-run = "cd frontend && npm install --no-fund --no-audit && npm run build"
+run = "cd frontend && npm ci --no-fund --no-audit && npm run build"
 
 [tasks."ui-check"]
 description = "Typecheck the platform dashboard frontend"
 run = "cd frontend && npm run build"
+
+[tasks."api-types"]
+description = "Generate or verify the committed OpenAPI TypeScript artifacts"
+run = "uv run --no-sync python scripts/api_types.py"
 
 [tasks.schema]
 description = "Verify checked-in JSON Schemas"

@@ -56,6 +56,7 @@ const REPOSITORY_FIXTURE = {
   path: "/srv/repos/etl-core",
   policy_pack: "packs/core.yaml",
   airflow_profile: "3.3.0",
+  baseline_scan_id: null,
 };
 
 const SCAN_SUMMARY_FIXTURE: ScanSummary = {
@@ -102,9 +103,9 @@ const POLICY_FIXTURE: PolicyInfo = {
   severity: "high",
   tags: ["ownership", "core"],
   check_kind: "required-owner",
-  check_config: { kind: "required-owner", owner: "data-platform" },
+  check_config: { kind: "required-owner", allowed_values: ["data-platform"] },
   deterministic_checks: ["effective-owner"],
-  configuration: { kind: "required-owner", owner: "data-platform" },
+  configuration: { kind: "required-owner", allowed_values: ["data-platform"] },
   source_document: "standards.md",
   source_section: "§3 Owners",
   source_version: "2026-09",
@@ -120,7 +121,7 @@ const POLICY_FIXTURE: PolicyInfo = {
   scope: { files: ["dags/**"], operators: [] },
   exceptions: { require_reason: true, require_expiry: true },
   enforcement: {
-    type: "blocking",
+    type: "deterministic",
     deterministic_checks: ["effective-owner"],
     model_check: false,
     allow_abstention: true,
@@ -213,7 +214,12 @@ const REPORT_FIXTURE: ScanReport = {
       },
     ],
   },
-  run: { timestamp: "2026-09-17T10:00:00Z" },
+  run: {
+    tool_version: "0.1.0",
+    policy_pack_id: "core",
+    policy_pack_version: "1",
+    timestamp: "2026-09-17T10:00:00Z",
+  },
 };
 
 const SUPPRESSION_FIXTURE = {
@@ -601,7 +607,10 @@ describe("policy pack routes", () => {
     expect(policies[0]?.tags).toEqual(["ownership", "core"]);
     expect(policies[0]?.enforcement.deterministic_checks).toEqual(["effective-owner"]);
     expect(policies[0]?.deterministic_checks).toEqual(["effective-owner"]);
-    expect(policies[0]?.configuration).toEqual({ kind: "required-owner", owner: "data-platform" });
+    expect(policies[0]?.configuration).toEqual({
+      kind: "required-owner",
+      allowed_values: ["data-platform"],
+    });
   });
 
   it("upserts a policy with PUT and a tags-bearing body", async () => {
@@ -646,6 +655,33 @@ describe("policy pack routes", () => {
     expect(JSON.parse(String(init.body))).toEqual(payload);
   });
 
+  it("preserves omitted fields, explicit nulls, and empty-list request values", async () => {
+    const payload: PolicyUpsertRequest = {
+      title: "Effective owner",
+      version: "3",
+      status: "ACTIVE",
+      severity: "high",
+      deterministic_checks: null,
+      configuration: null,
+      check_kind: null,
+      check_config: null,
+      safe_path: null,
+      ownership: null,
+      scope: null,
+      exceptions: null,
+      enforcement: null,
+      tags: [],
+      source_document: "standards.md",
+      source_section: "§3 Owners",
+      invariant: "invariant",
+    };
+    fetchMock.mockResolvedValue(jsonResponse({ status: "saved", policy_id: "OWN-001" }));
+    await upsertPolicy("core-pack", "OWN-001", payload);
+    const { init } = lastCall();
+    expect(JSON.parse(String(init.body))).toEqual(payload);
+    expect(JSON.parse(String(init.body))).not.toHaveProperty("source_version");
+  });
+
   it("deletes a policy with DELETE", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ status: "deleted", policy_id: "OWN-001" }));
     const deleted: PolicyMutationResponse = await deletePolicy("core-pack", "OWN-001");
@@ -676,7 +712,13 @@ describe("quality gate routes", () => {
 
   it("upserts a gate with PUT and a rules body", async () => {
     const payload: GateUpsertRequest = {
-      rules: [{ type: "no-new-findings" }, { type: "max-findings", count: 3 }],
+      rules: [
+        { type: "no-new-findings" },
+        { type: "max-severity", severity: "high" },
+        { type: "max-findings", count: 3 },
+        { type: "always-block", policy_ids: ["OWN-001"] },
+        { type: "failure-rate", max_percent: 15 },
+      ],
     };
     fetchMock.mockResolvedValue(jsonResponse({ status: "saved", gate_id: "release-critical" }));
     const saved: GateMutationResponse = await upsertGate("core-pack", "release-critical", payload);

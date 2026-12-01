@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 
-import type { PolicyConfiguration, PolicyInfo, PolicyUpsertRequest } from "../../api";
+import type { PolicyInfo, PolicyUpsertRequest } from "../../api";
 import {
   describeApiError,
   useUpdatePolicyMutation,
@@ -118,7 +118,7 @@ export function PolicyEditor({ packName, policy, onClose }: PolicyEditorProps) {
       status: draft.status,
       severity: draft.severity,
       deterministic_checks: deterministicChecks,
-      configuration: configuration as PolicyConfiguration,
+      configuration: configuration,
       source_document: draft.sourceDocument.trim(),
       source_section: draft.sourceSection.trim(),
       invariant: draft.invariant,
