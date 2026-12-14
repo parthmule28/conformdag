@@ -263,6 +263,32 @@ describe("RepositoryPage", () => {
     await waitFor(() => expect(scanHistoryMock).toHaveBeenCalledTimes(2));
   });
 
+  it.each([
+    [409, "scan is no longer eligible", /rejected the change/i],
+    [404, "scan was removed", /not found/i],
+    [401, "missing or invalid admin token", /admin token/i],
+  ] as const)("keeps a stale baseline action server-authoritative after HTTP %s", async (status, detail, message) => {
+    happyMocks();
+    setBaselineMock.mockRejectedValueOnce(
+      new ApiError(status, "req-baseline", detail, `/repos/repo-1/baseline failed with ${status}`),
+    );
+    renderRepositoryPage();
+
+    await screen.findByRole("link", { name: "scan-2" });
+    const button = within(rowForScan("scan-2")).getByRole("button", { name: "Set as baseline" });
+    fireEvent.click(button);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    if (status !== 401) {
+      expect(alert).toHaveTextContent(detail);
+    }
+    expect(within(rowForScan("scan-2")).getByRole("button", { name: "Set as baseline" })).toBeInTheDocument();
+    expect(within(rowForScan("scan-1")).getByRole("button", { name: "Current baseline" })).toBeInTheDocument();
+    expect(screen.queryByText(/baseline set/i)).not.toBeInTheDocument();
+    expect(scanHistoryMock).toHaveBeenCalledTimes(1);
+  });
+
   it("cancels an active scan and surfaces a terminal-state conflict inline", async () => {
     happyMocks();
     renderRepositoryPage();

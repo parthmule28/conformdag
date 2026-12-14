@@ -67,4 +67,12 @@ describe("GateResultPanel", () => {
     expect(within(gate).queryByText("Gate passed")).not.toBeInTheDocument();
     expect(within(gate).queryByText("Gate failed")).not.toBeInTheDocument();
   });
+
+  it("uses the stored verdict even when its rules list is empty", () => {
+    const gate = renderGate({ gate_id: "empty-rules", passed: false, rules: [] });
+
+    expect(within(gate).getByText("Gate failed")).toBeInTheDocument();
+    expect(within(gate).getByText("FAIL")).toBeInTheDocument();
+    expect(within(gate).queryByText("Not evaluated")).not.toBeInTheDocument();
+  });
 });

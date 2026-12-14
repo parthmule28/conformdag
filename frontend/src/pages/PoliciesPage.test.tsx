@@ -364,6 +364,7 @@ describe("PoliciesPage", () => {
     expect(alert).toHaveTextContent("source section was not found");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Title")).toHaveValue("Renamed policy");
+    expect(screen.queryByText(/policy saved/i)).not.toBeInTheDocument();
   });
 
   it("blocks saving while the configuration is not valid JSON", async () => {
@@ -490,6 +491,7 @@ describe("PoliciesPage", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Rule 1 type")).toHaveValue("max-findings");
     expect(within(dialog).getByLabelText("Rule 1 count")).toHaveValue(3);
+    expect(screen.queryByText(/gate saved/i)).not.toBeInTheDocument();
   });
 
   it("validates the pack on demand and shows the server verdict", async () => {
