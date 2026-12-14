@@ -29,7 +29,6 @@ import {
   setAdminToken,
   setBaseline,
   triggerScan,
-  updatePolicy,
   updateSuppression,
   upsertGate,
   upsertPolicy,
@@ -262,6 +261,192 @@ async function requestError(promise: Promise<unknown>): Promise<ApiError> {
   throw new Error("expected the request to reject");
 }
 
+type TransportOperation = {
+  operation: string;
+  invoke: () => Promise<unknown> | string;
+  method: string | undefined;
+  url: string;
+  body?: unknown;
+  fetches?: boolean;
+  result?: string;
+};
+
+const TRANSPORT_OPERATIONS: TransportOperation[] = [
+  {
+    operation: "getOverview",
+    invoke: () => getOverview(),
+    method: undefined,
+    url: "/api/v1/overview",
+  },
+  {
+    operation: "getRepositoryTrends",
+    invoke: () => getRepositoryTrends("repo-1"),
+    method: undefined,
+    url: "/api/v1/repos/repo-1/trends",
+  },
+  {
+    operation: "listRepositories",
+    invoke: () => listRepositories(),
+    method: undefined,
+    url: "/api/v1/repos",
+  },
+  {
+    operation: "triggerScan",
+    invoke: () => triggerScan("repo-1"),
+    method: "POST",
+    url: "/api/v1/repos/repo-1/scans",
+  },
+  {
+    operation: "cancelScan",
+    invoke: () => cancelScan("scan-1"),
+    method: "POST",
+    url: "/api/v1/scans/scan-1/cancel",
+  },
+  {
+    operation: "getScanStatus",
+    invoke: () => getScanStatus("scan-1"),
+    method: undefined,
+    url: "/api/v1/scans/scan-1",
+  },
+  {
+    operation: "scanHistory",
+    invoke: () => scanHistory("repo-1"),
+    method: undefined,
+    url: "/api/v1/repos/repo-1/scans",
+  },
+  {
+    operation: "setBaseline",
+    invoke: () => setBaseline("repo-1", "scan-1"),
+    method: "PUT",
+    url: "/api/v1/repos/repo-1/baseline",
+    body: { scan_id: "scan-1" },
+  },
+  {
+    operation: "getScanReport",
+    invoke: () => getScanReport("scan-1"),
+    method: undefined,
+    url: "/api/v1/scans/scan-1/report",
+  },
+  {
+    operation: "findings",
+    invoke: () => findings("scan-1"),
+    method: undefined,
+    url: "/api/v1/scans/scan-1/findings",
+  },
+  {
+    operation: "exportUrl",
+    invoke: () => exportUrl("scan-1", "json"),
+    method: undefined,
+    url: "/api/v1/scans/scan-1/export/json",
+    fetches: false,
+    result: "/api/v1/scans/scan-1/export/json",
+  },
+  {
+    operation: "listSuppressions",
+    invoke: () => listSuppressions(),
+    method: undefined,
+    url: "/api/v1/suppressions",
+  },
+  {
+    operation: "createSuppression",
+    invoke: () =>
+      createSuppression({
+        policy_id: "OWN-001",
+        fingerprint: "fp-own-1",
+        reason: "legacy DAG pending migration",
+        owner: "data-platform",
+        expires_at: "2027-01-01T00:00:00Z",
+      }),
+    method: "POST",
+    url: "/api/v1/suppressions",
+    body: {
+      policy_id: "OWN-001",
+      fingerprint: "fp-own-1",
+      reason: "legacy DAG pending migration",
+      owner: "data-platform",
+      expires_at: "2027-01-01T00:00:00Z",
+    },
+  },
+  {
+    operation: "updateSuppression",
+    invoke: () => updateSuppression("sup-1", { reason: "still migrating" }),
+    method: "PATCH",
+    url: "/api/v1/suppressions/sup-1",
+    body: { reason: "still migrating" },
+  },
+  {
+    operation: "listPacks",
+    invoke: () => listPacks(),
+    method: undefined,
+    url: "/api/v1/packs",
+  },
+  {
+    operation: "listPackPolicies",
+    invoke: () => listPackPolicies("core-pack"),
+    method: undefined,
+    url: "/api/v1/packs/core-pack/policies",
+  },
+  {
+    operation: "upsertPolicy",
+    invoke: () =>
+      upsertPolicy("core-pack", "OWN-001", {
+        title: "Effective owner",
+        version: "3",
+        status: "ACTIVE",
+        severity: "high",
+        deterministic_checks: ["effective-owner"],
+        configuration: { kind: "required-owner" },
+        source_document: "standards.md",
+        source_section: "§3 Owners",
+        invariant: "invariant",
+      }),
+    method: "PUT",
+    url: "/api/v1/packs/core-pack/policies/OWN-001",
+    body: {
+      title: "Effective owner",
+      version: "3",
+      status: "ACTIVE",
+      severity: "high",
+      deterministic_checks: ["effective-owner"],
+      configuration: { kind: "required-owner" },
+      source_document: "standards.md",
+      source_section: "§3 Owners",
+      invariant: "invariant",
+    },
+  },
+  {
+    operation: "deletePolicy",
+    invoke: () => deletePolicy("core-pack", "OWN-001"),
+    method: "DELETE",
+    url: "/api/v1/packs/core-pack/policies/OWN-001",
+  },
+  {
+    operation: "validatePack",
+    invoke: () => validatePack("core-pack"),
+    method: "POST",
+    url: "/api/v1/packs/core-pack/validate",
+  },
+  {
+    operation: "listPackGates",
+    invoke: () => listPackGates("core-pack"),
+    method: undefined,
+    url: "/api/v1/packs/core-pack/gates",
+  },
+  {
+    operation: "upsertGate",
+    invoke: () => upsertGate("core-pack", "release-critical", { rules: [{ type: "no-new-findings" }] }),
+    method: "PUT",
+    url: "/api/v1/packs/core-pack/gates/release-critical",
+    body: { rules: [{ type: "no-new-findings" }] },
+  },
+  {
+    operation: "deleteGate",
+    invoke: () => deleteGate("core-pack", "release-critical"),
+    method: "DELETE",
+    url: "/api/v1/packs/core-pack/gates/release-critical",
+  },
+];
+
 beforeEach(() => {
   window.sessionStorage.clear();
   fetchMock.mockReset();
@@ -270,6 +455,30 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("mapped operation transport table", () => {
+  it.each(TRANSPORT_OPERATIONS)("$operation keeps its mapped method, URL, and body", async (operation) => {
+    fetchMock.mockResolvedValue(jsonResponse([], 200, { "X-Total-Count": "0" }));
+
+    const result = await operation.invoke();
+
+    if (operation.fetches === false) {
+      expect(result).toBe(operation.result);
+      expect(fetchMock).not.toHaveBeenCalled();
+      return;
+    }
+
+    const { url, init } = lastCall();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(url).toBe(operation.url);
+    expect(init.method).toBe(operation.method);
+    if (!("body" in operation)) {
+      expect(init.body).toBeUndefined();
+    } else {
+      expect(JSON.parse(String(init.body))).toEqual(operation.body);
+    }
+  });
 });
 
 describe("admin token transport", () => {
@@ -292,6 +501,15 @@ describe("admin token transport", () => {
     setAdminToken("");
     expect(adminToken()).toBeNull();
     expect(window.sessionStorage.getItem("conformdag-admin-token")).toBeNull();
+  });
+
+  it("removes a whitespace-only token instead of sending it", async () => {
+    setAdminToken(" \t ");
+    expect(adminToken()).toBeNull();
+
+    fetchMock.mockResolvedValue(jsonResponse([]));
+    await listRepositories();
+    expect(headerValue(lastCall().init, "Authorization")).toBeUndefined();
   });
 
   it("sends no authorization header when no token is stored", async () => {
@@ -358,6 +576,14 @@ describe("error contract", () => {
     expect(error.requestId).toBeNull();
     expect(error.detail).toBe("upstream proxy exploded");
   });
+
+  it("preserves an empty error detail and its request id", async () => {
+    fetchMock.mockResolvedValue(new Response("", { status: 503, headers: { "X-Request-ID": "req-empty" } }));
+    const error = await requestError(listRepositories());
+    expect(error.status).toBe(503);
+    expect(error.requestId).toBe("req-empty");
+    expect(error.detail).toBeNull();
+  });
 });
 
 describe("paginated list parsing", () => {
@@ -405,6 +631,22 @@ describe("paginated list parsing", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("fails closed when the page total header has no integer prefix", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse([FINDING_FIXTURE], 200, { "X-Total-Count": "not-a-count", "X-Request-ID": "req-total" }),
+    );
+    const error = await requestError(findings("scan-1"));
+    expect(error.status).toBe(502);
+    expect(error.requestId).toBe("req-total");
+    expect(error.detail).toBe("response is missing a valid X-Total-Count header");
+  });
+
+  it("retains parseInt behavior for a page total with a numeric prefix", async () => {
+    fetchMock.mockResolvedValue(jsonResponse([FINDING_FIXTURE], 200, { "X-Total-Count": "12 items" }));
+    const page = await findings("scan-1");
+    expect(page.total).toBe(12);
+  });
+
   it("omits the query string when no finding filters are set", async () => {
     fetchMock.mockResolvedValue(jsonResponse([], 200, { "X-Total-Count": "0" }));
     await findings("scan-1");
@@ -441,6 +683,24 @@ describe("paginated list parsing", () => {
     await findings("scan-1", { status: "fail" });
     const params = new URL(lastCall().url, "http://localhost").searchParams;
     expect([...params.keys()]).toEqual(["status"]);
+  });
+
+  it("preserves false and zero filters while omitting an undefined filter", async () => {
+    fetchMock.mockResolvedValue(jsonResponse([], 200, { "X-Total-Count": "0" }));
+    await findings("scan-1", { suppressed: false, limit: 0, offset: 0, policy_id: undefined });
+    expect(lastCall().url).toBe("/api/v1/scans/scan-1/findings?suppressed=false&limit=0&offset=0");
+  });
+
+  it("encodes special characters in paths and query values exactly once", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ repository_id: "repo /雪%", points: [] }));
+    await getRepositoryTrends("repo /雪%");
+    expect(lastCall().url).toBe("/api/v1/repos/repo%20%2F%E9%9B%AA%25/trends");
+
+    fetchMock.mockResolvedValue(jsonResponse([], 200, { "X-Total-Count": "0" }));
+    await findings("scan /雪%", { file_path: "dags/雪 100%.py" });
+    expect(lastCall().url).toBe(
+      "/api/v1/scans/scan%20%2F%E9%9B%AA%25/findings?file_path=dags%2F%E9%9B%AA+100%25.py",
+    );
   });
 });
 
@@ -635,7 +895,7 @@ describe("policy pack routes", () => {
     expect(saved).toEqual({ status: "saved", policy_id: "OWN-001" });
   });
 
-  it("exposes updatePolicy on the same route as upsertPolicy", async () => {
+  it("sends the legacy policy payload through the canonical upsertPolicy route", async () => {
     const payload: PolicyUpsertRequest = {
       title: "Effective owner",
       version: "3",
@@ -648,11 +908,30 @@ describe("policy pack routes", () => {
       invariant: "invariant",
     };
     fetchMock.mockResolvedValue(jsonResponse({ status: "saved", policy_id: "OWN-001" }));
-    await updatePolicy("core-pack", "OWN-001", payload);
+    await upsertPolicy("core-pack", "OWN-001", payload);
     const { url, init } = lastCall();
     expect(url).toBe("/api/v1/packs/core-pack/policies/OWN-001");
     expect(init.method).toBe("PUT");
     expect(JSON.parse(String(init.body))).toEqual(payload);
+  });
+
+  it("preserves a mixed payload when canonical and legacy policy fields agree", async () => {
+    const payload: PolicyUpsertRequest = {
+      title: "Effective owner",
+      version: "3",
+      status: "ACTIVE",
+      severity: "high",
+      deterministic_checks: ["effective-owner"],
+      configuration: { kind: "required-owner", allowed_values: ["platform"] },
+      check_kind: "required-owner",
+      check_config: { kind: "required-owner", allowed_values: ["platform"] },
+      source_document: "standards.md",
+      source_section: "§3 Owners",
+      invariant: "invariant",
+    };
+    fetchMock.mockResolvedValue(jsonResponse({ status: "saved", policy_id: "OWN-001" }));
+    await upsertPolicy("core-pack", "OWN-001", payload);
+    expect(JSON.parse(String(lastCall().init.body))).toEqual(payload);
   });
 
   it("preserves omitted fields, explicit nulls, and empty-list request values", async () => {
@@ -680,6 +959,36 @@ describe("policy pack routes", () => {
     const { init } = lastCall();
     expect(JSON.parse(String(init.body))).toEqual(payload);
     expect(JSON.parse(String(init.body))).not.toHaveProperty("source_version");
+  });
+
+  it.each([
+    { listState: "null", value: null, expectedPresent: true },
+    { listState: "omitted", value: undefined, expectedPresent: false },
+    { listState: "empty", value: [], expectedPresent: true },
+  ])("preserves the $listState list state in the JSON body", async ({ value, expectedPresent }) => {
+    const payload: PolicyUpsertRequest = {
+      title: "Effective owner",
+      version: "3",
+      status: "ACTIVE",
+      severity: "high",
+      source_document: "standards.md",
+      source_section: "§3 Owners",
+      invariant: "invariant",
+    };
+    if (value !== undefined) {
+      payload.deterministic_checks = value;
+    }
+
+    fetchMock.mockResolvedValue(jsonResponse({ status: "saved", policy_id: "OWN-001" }));
+    await upsertPolicy("core-pack", "OWN-001", payload);
+
+    const serialized = JSON.parse(String(lastCall().init.body)) as Record<string, unknown>;
+    if (expectedPresent) {
+      expect(serialized).toHaveProperty("deterministic_checks", value);
+    } else {
+      expect(serialized).not.toHaveProperty("deterministic_checks");
+    }
+    expect(Object.hasOwn(serialized, "deterministic_checks")).toBe(expectedPresent);
   });
 
   it("deletes a policy with DELETE", async () => {

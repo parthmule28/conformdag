@@ -66,7 +66,6 @@ import type {
   scanHistory,
   setBaseline,
   triggerScan,
-  updatePolicy,
   updateSuppression,
   upsertGate,
   upsertPolicy,
@@ -84,6 +83,9 @@ type JsonRequest<
     requestBody: { content: { "application/json": unknown } };
   },
 > = Operation["requestBody"]["content"]["application/json"];
+
+type PolicyUpsertOperation =
+  operations["_pack_upsert_policy_api_v1_packs__pack_name__policies__policy_id__put"];
 
 type IsAssignable<From, To> = [From] extends [To] ? true : false;
 type IsEqual<Left, Right> =
@@ -199,8 +201,8 @@ export type ApiWrapperResponseContracts = [
     >
   >,
   Assert<
-    IsAssignable<
-      Awaited<ReturnType<typeof updatePolicy>>,
+    IsEqual<
+      Awaited<ReturnType<typeof upsertPolicy>>,
       JsonResponse<operations["_pack_upsert_policy_api_v1_packs__pack_name__policies__policy_id__put"]>
     >
   >,
@@ -277,8 +279,19 @@ export type ApiWrapperRequestContracts = [
     >
   >,
   Assert<IsEqual<FindingParams["baseline_status"], "existing" | "new" | undefined>>,
-  Assert<IsEqual<Parameters<typeof updatePolicy>, Parameters<typeof upsertPolicy>>>,
-  Assert<IsEqual<Awaited<ReturnType<typeof updatePolicy>>, Awaited<ReturnType<typeof upsertPolicy>>>>,
+  Assert<
+    IsEqual<
+      Parameters<typeof upsertPolicy>[0],
+      PolicyUpsertOperation["parameters"]["path"]["pack_name"]
+    >
+  >,
+  Assert<
+    IsEqual<
+      Parameters<typeof upsertPolicy>[1],
+      PolicyUpsertOperation["parameters"]["path"]["policy_id"]
+    >
+  >,
+  Assert<IsEqual<Parameters<typeof upsertPolicy>[2], PolicyUpsertRequest>>,
   Assert<IsEqual<BaselineResponse, components["schemas"]["BaselineResponse"]>>,
   Assert<IsEqual<Repository, components["schemas"]["RepositoryResponse"]>>,
   Assert<IsEqual<ScanSummary, components["schemas"]["ScanSummaryResponse"]>>,
