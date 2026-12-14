@@ -461,14 +461,6 @@ export function upsertPolicy(
   });
 }
 
-export function updatePolicy(
-  packName: PathParameters<PolicyUpsertOperation>["pack_name"],
-  policyId: PathParameters<PolicyUpsertOperation>["policy_id"],
-  payload: PolicyUpsertRequest,
-): Promise<PolicyMutationResponse> {
-  return upsertPolicy(packName, policyId, payload);
-}
-
 export function deletePolicy(
   packName: PathParameters<PolicyDeleteOperation>["pack_name"],
   policyId: PathParameters<PolicyDeleteOperation>["policy_id"],

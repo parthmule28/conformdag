@@ -26,9 +26,9 @@ import {
   scanHistory,
   setBaseline,
   triggerScan,
-  updatePolicy,
   updateSuppression,
   upsertGate,
+  upsertPolicy,
   validatePack,
 } from "../api";
 import type {
@@ -366,7 +366,7 @@ export function useUpdatePolicyMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ packName, policyId, payload }: UpdatePolicyInput) =>
-      updatePolicy(packName, policyId, payload),
+      upsertPolicy(packName, policyId, payload),
     onSuccess: () => {
       // The packs root covers the pack summary list plus every pack's policy
       // and gate keys (prefix match), refreshing both in a single pass.
