@@ -243,14 +243,35 @@ describe("SuppressionsPage", () => {
       expect(updateSuppressionMock).toHaveBeenCalledWith("sup-1", {
         reason: "updated reason",
         owner: "data-platform",
-        // The stored instant must survive the control round-trip untouched.
-        expires_at: "2030-01-01T00:00:00.000Z",
       }),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("preserves the stored expiry instant when only an unrelated field changes", async () => {
+    const fractional = { ...ACTIVE, expires_at: "2030-01-01T00:00:47.125000" };
+    listSuppressionsMock.mockResolvedValue([fractional]);
+    updateSuppressionMock.mockResolvedValue(ACTIVE);
+    renderSuppressions();
+
+    await screen.findByRole("button", { name: "Edit suppression sup-1" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit suppression sup-1" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Owner"), {
+      target: { value: "new-owner" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save suppression" }));
+
+    await waitFor(() => expect(updateSuppressionMock).toHaveBeenCalledTimes(1));
+    const call = updateSuppressionMock.mock.calls[0];
+    expect(call?.[0]).toBe("sup-1");
+    expect(call?.[1]).toEqual({
+      reason: "legacy DAG pending migration",
+      owner: "new-owner",
+    });
+  });
+
+  it("omits expiry when it is changed and then restored to its rendered value", async () => {
     populatedList();
     updateSuppressionMock.mockResolvedValue(ACTIVE);
     renderSuppressions();
@@ -258,21 +279,118 @@ describe("SuppressionsPage", () => {
     await screen.findByRole("button", { name: "Edit suppression sup-1" });
     fireEvent.click(screen.getByRole("button", { name: "Edit suppression sup-1" }));
     const dialog = await screen.findByRole("dialog");
+    const expiry = within(dialog).getByLabelText("Expires at");
+    fireEvent.change(expiry, { target: { value: "2031-01-01T00:00" } });
+    fireEvent.change(expiry, { target: { value: "2030-01-01T00:00" } });
     fireEvent.change(within(dialog).getByLabelText("Reason"), {
-      target: { value: "only the reason changed" },
+      target: { value: "reason after expiry revert" },
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save suppression" }));
 
-    await waitFor(() => expect(updateSuppressionMock).toHaveBeenCalledTimes(1));
-    const call = updateSuppressionMock.mock.calls[0];
-    expect(call?.[0]).toBe("sup-1");
-    // Editing the reason must not reactivate or prematurely expire the waiver:
-    // the expiry instant on the wire equals the stored one exactly.
-    expect(call?.[1]).toEqual({
-      reason: "only the reason changed",
-      owner: "data-platform",
-      expires_at: "2030-01-01T00:00:00.000Z",
+    await waitFor(() =>
+      expect(updateSuppressionMock).toHaveBeenCalledWith("sup-1", {
+        reason: "reason after expiry revert",
+        owner: "data-platform",
+      }),
+    );
+  });
+
+  it("sends a deliberate expiry change at the datetime-local minute precision", async () => {
+    populatedList();
+    updateSuppressionMock.mockResolvedValue(ACTIVE);
+    renderSuppressions();
+
+    await screen.findByRole("button", { name: "Edit suppression sup-1" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit suppression sup-1" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Expires at"), {
+      target: { value: "2031-06-02T03:04" },
     });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save suppression" }));
+
+    await waitFor(() =>
+      expect(updateSuppressionMock).toHaveBeenCalledWith("sup-1", {
+        reason: "legacy DAG pending migration",
+        owner: "data-platform",
+        expires_at: "2031-06-02T03:04:00.000Z",
+      }),
+    );
+  });
+
+  it("reads timezone-less and explicit offset timestamps as the same UTC instant", async () => {
+    const timestamps: Suppression[] = [
+      {
+        ...ACTIVE,
+        id: "sup-naive",
+        created_at: "2030-01-01T00:00:47.125000",
+        expires_at: "2030-01-01T00:00:47.125000",
+      },
+      {
+        ...ACTIVE,
+        id: "sup-positive",
+        created_at: "2030-01-01T05:30:47.125000+05:30",
+        expires_at: "2030-01-01T05:30:47.125000+05:30",
+      },
+      {
+        ...ACTIVE,
+        id: "sup-negative",
+        created_at: "2029-12-31T19:00:47.125000-05:00",
+        expires_at: "2029-12-31T19:00:47.125000-05:00",
+      },
+    ];
+    listSuppressionsMock.mockResolvedValue(timestamps);
+    renderSuppressions();
+
+    for (const suppression of timestamps) {
+      const row = await screen.findByRole("button", { name: `Edit suppression ${suppression.id}` });
+      const tableRow = row.closest("tr");
+      expect(tableRow).not.toBeNull();
+      expect(within(tableRow as HTMLElement).getAllByText("2030-01-01 00:00 UTC")).toHaveLength(2);
+
+      fireEvent.click(row);
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByLabelText("Expires at")).toHaveValue("2030-01-01T00:00");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    }
+  });
+
+  it("fails closed for invalid expiry values in status and state filtering", async () => {
+    const invalid = { ...ACTIVE, id: "sup-invalid", expires_at: "not-a-timestamp" };
+    listSuppressionsMock.mockResolvedValue([invalid]);
+    renderSuppressions();
+
+    const row = await screen.findByRole("button", { name: "Edit suppression sup-invalid" });
+    const tableRow = row.closest("tr");
+    expect(tableRow).not.toBeNull();
+    expect(within(tableRow as HTMLElement).getByText("Expired")).toBeInTheDocument();
+    expect(within(tableRow as HTMLElement).queryByText("SUPPRESSED")).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("State"), { target: { value: "active" } });
+    expect(screen.queryByText("fp-own-1")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("State"), { target: { value: "expired" } });
+    expect(screen.getByText("fp-own-1")).toBeInTheDocument();
+  });
+
+  it("keeps a rejected PATCH draft open and shows no success state", async () => {
+    populatedList();
+    updateSuppressionMock.mockRejectedValue(
+      new ApiError(422, "req-6", "owner is not allowed", "/suppressions/sup-1 failed with 422"),
+    );
+    renderSuppressions();
+
+    await screen.findByRole("button", { name: "Edit suppression sup-1" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit suppression sup-1" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Owner"), { target: { value: "rejected-owner" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save suppression" }));
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(/rejected the input/);
+    expect(alert).toHaveTextContent("owner is not allowed");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Owner")).toHaveValue("rejected-owner");
+    expect(screen.queryByText("Suppression saved")).not.toBeInTheDocument();
   });
 
   it("explains that an expired suppression does not waive a current finding", async () => {

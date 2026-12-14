@@ -1,7 +1,8 @@
 import { Link } from "react-router-dom";
 
 import type { Suppression } from "../../api";
-import { formatTimestamp, isSuppressionExpired } from "../../hooks/usePlatformQueries";
+import { isSuppressionExpired } from "../../hooks/usePlatformQueries";
+import { formatSuppressionTimestamp } from "./suppressionTime";
 import { Button, StatusBadge, Table, Td, Th } from "../ui";
 
 export interface SuppressionTableProps {
@@ -53,8 +54,8 @@ export function SuppressionTable({ suppressions, onEdit }: SuppressionTableProps
               </Td>
               <Td>{suppression.reason}</Td>
               <Td>{suppression.owner}</Td>
-              <Td>{formatTimestamp(suppression.created_at)}</Td>
-              <Td>{formatTimestamp(suppression.expires_at)}</Td>
+              <Td>{formatSuppressionTimestamp(suppression.created_at)}</Td>
+              <Td>{formatSuppressionTimestamp(suppression.expires_at)}</Td>
               <Td>
                 {expired ? (
                   <span className="inline-flex items-center whitespace-nowrap rounded-sm border border-line bg-sunken px-1.5 py-0.5 text-xs font-medium text-muted">

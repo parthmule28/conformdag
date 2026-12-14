@@ -7,14 +7,15 @@ import {
   useUpdateSuppressionMutation,
 } from "../../hooks/usePlatformQueries";
 import { Banner, Button, Input, Modal, Textarea } from "../ui";
+import { parseSuppressionTimestamp } from "./suppressionTime";
 
 const EXPIRY_HINT =
   "An expired suppression does not waive a current finding; the platform enforces expiry at scan time. Timestamps are UTC.";
 
 /** ISO-8601 wire value rendered into a datetime-local control (UTC wall time). */
 function isoToLocalInput(iso: string): string {
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) {
+  const parsed = parseSuppressionTimestamp(iso);
+  if (parsed === null) {
     return "";
   }
   return parsed.toISOString().slice(0, 16);
@@ -48,13 +49,12 @@ export interface SuppressionEditorProps {
  */
 export function SuppressionEditor({ suppression, onClose }: SuppressionEditorProps) {
   const isEdit = suppression !== null;
+  const initialExpiresAt = suppression === null ? "" : isoToLocalInput(suppression.expires_at);
   const [policyId, setPolicyId] = useState(suppression?.policy_id ?? "");
   const [fingerprint, setFingerprint] = useState(suppression?.fingerprint ?? "");
   const [reason, setReason] = useState(suppression?.reason ?? "");
   const [owner, setOwner] = useState(suppression?.owner ?? "");
-  const [expiresAt, setExpiresAt] = useState(() =>
-    suppression === null ? "" : isoToLocalInput(suppression.expires_at),
-  );
+  const [expiresAt, setExpiresAt] = useState(initialExpiresAt);
   const [saveError, setSaveError] = useState<string | null>(null);
   const create = useCreateSuppressionMutation();
   const update = useUpdateSuppressionMutation();
@@ -88,7 +88,7 @@ export function SuppressionEditor({ suppression, onClose }: SuppressionEditorPro
       const payload: SuppressionUpdateInput = {
         reason: reason.trim(),
         owner: owner.trim(),
-        expires_at: expiryIso,
+        ...(expiresAt === initialExpiresAt ? {} : { expires_at: expiryIso }),
       };
       update.mutate(
         { id: suppression.id, payload },

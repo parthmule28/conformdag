@@ -492,6 +492,20 @@ describe("ScanPage", () => {
     expect(screen.getByText("No findings match the current filters.")).toBeInTheDocument();
   });
 
+  it("does not infer a gate verdict from scan summaries or failing findings", async () => {
+    getScanStatusMock.mockResolvedValue({ ...SCAN_COMPLETED, gate_passed: false });
+    getScanReportMock.mockResolvedValue({ ...REPORT_COMPLETED, gate_result: null });
+    findingsMock.mockResolvedValue(FINDINGS_PAGE);
+    renderScanPage("scan-1");
+
+    const gate = await findGateRegion();
+    expect(within(gate).getByText("Not evaluated")).toBeInTheDocument();
+    expect(within(gate).queryByText("Gate passed")).not.toBeInTheDocument();
+    expect(within(gate).queryByText("Gate failed")).not.toBeInTheDocument();
+    expect(await screen.findByText("OWN-001")).toBeInTheDocument();
+    expect(within(rowForFinding("OWN-001")).getByText("FAIL")).toBeInTheDocument();
+  });
+
   it("keeps normalized findings and shows calm unavailable states when the artifact is pruned", async () => {
     getScanStatusMock.mockResolvedValue(SCAN_COMPLETED);
     getScanReportMock.mockRejectedValue(

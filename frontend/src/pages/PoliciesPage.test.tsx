@@ -16,8 +16,8 @@ import {
   listPackGates,
   listPackPolicies,
   listPacks,
-  updatePolicy,
   upsertGate,
+  upsertPolicy,
   validatePack,
   type Gate,
   type PackSummary,
@@ -33,8 +33,8 @@ vi.mock("../api", async (importOriginal) => {
     listPackGates: vi.fn(),
     listPackPolicies: vi.fn(),
     listPacks: vi.fn(),
-    updatePolicy: vi.fn(),
     upsertGate: vi.fn(),
+    upsertPolicy: vi.fn(),
     validatePack: vi.fn(),
   };
 });
@@ -43,8 +43,8 @@ const deleteGateMock = vi.mocked(deleteGate);
 const listPackGatesMock = vi.mocked(listPackGates);
 const listPackPoliciesMock = vi.mocked(listPackPolicies);
 const listPacksMock = vi.mocked(listPacks);
-const updatePolicyMock = vi.mocked(updatePolicy);
 const upsertGateMock = vi.mocked(upsertGate);
+const upsertPolicyMock = vi.mocked(upsertPolicy);
 const validatePackMock = vi.mocked(validatePack);
 
 const PACKS: PackSummary[] = [
@@ -150,14 +150,16 @@ function makeClient(): QueryClient {
   });
 }
 
-function renderPolicies(): void {
+function renderPolicies(): QueryClient {
+  const client = makeClient();
   render(
-    <QueryClientProvider client={makeClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/policies"]}>
         <PoliciesPage />
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 function loadedPacks(): void {
@@ -166,11 +168,12 @@ function loadedPacks(): void {
   listPackGatesMock.mockResolvedValue(GATES);
 }
 
-async function renderAndSelectCore(): Promise<void> {
+async function renderAndSelectCore(): Promise<QueryClient> {
   loadedPacks();
-  renderPolicies();
+  const client = renderPolicies();
   fireEvent.click(await screen.findByRole("button", { name: /core/ }));
   await screen.findByText("OWN-001");
+  return client;
 }
 
 function rowForPolicy(policyId: string): HTMLElement {
@@ -268,7 +271,9 @@ describe("PoliciesPage", () => {
   });
 
   it("edits a policy, preserving contract metadata and tag order", async () => {
-    await renderAndSelectCore();
+    const client = await renderAndSelectCore();
+    const invalidateQueries = vi.spyOn(client, "invalidateQueries");
+    upsertPolicyMock.mockResolvedValueOnce({ status: "saved", policy_id: "OWN-001" });
 
     const ownRow = rowForPolicy("OWN-001");
     expect(
@@ -295,8 +300,8 @@ describe("PoliciesPage", () => {
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
 
-    await waitFor(() => expect(updatePolicyMock).toHaveBeenCalledTimes(1));
-    const call = updatePolicyMock.mock.calls[0];
+    await waitFor(() => expect(upsertPolicyMock).toHaveBeenCalledTimes(1));
+    const call = upsertPolicyMock.mock.calls[0];
     expect(call?.[0]).toBe("core");
     expect(call?.[1]).toBe("OWN-001");
     const payload = call?.[2] as unknown as Record<string, unknown> | undefined;
@@ -320,6 +325,7 @@ describe("PoliciesPage", () => {
     expect(payload?.enforcement).toEqual(POLICY_OWN.enforcement);
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(invalidateQueries).toHaveBeenCalledExactlyOnceWith({ queryKey: ["packs"] });
     expect(listPackPoliciesMock).toHaveBeenCalledTimes(2);
   });
 
@@ -342,7 +348,7 @@ describe("PoliciesPage", () => {
   });
 
   it("keeps the editor open with a safe error on 422 and shows no success state", async () => {
-    updatePolicyMock.mockRejectedValue(
+    upsertPolicyMock.mockRejectedValueOnce(
       new ApiError(
         422,
         "req-2",
@@ -350,7 +356,8 @@ describe("PoliciesPage", () => {
         "/packs/core/policies/OWN-001 failed with 422",
       ),
     );
-    await renderAndSelectCore();
+    const client = await renderAndSelectCore();
+    const invalidateQueries = vi.spyOn(client, "invalidateQueries");
 
     fireEvent.click(screen.getByRole("button", { name: "Edit policy OWN-001" }));
     const dialog = await screen.findByRole("dialog");
@@ -364,6 +371,28 @@ describe("PoliciesPage", () => {
     expect(alert).toHaveTextContent("source section was not found");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Title")).toHaveValue("Renamed policy");
+    expect(screen.queryByText(/policy saved/i)).not.toBeInTheDocument();
+    expect(invalidateQueries).not.toHaveBeenCalled();
+  });
+
+  it("keeps the policy draft open without invalidating packs on 401", async () => {
+    upsertPolicyMock.mockRejectedValueOnce(
+      new ApiError(401, "req-401", "invalid admin token", "/packs/core/policies/OWN-001 failed with 401"),
+    );
+    const client = await renderAndSelectCore();
+    const invalidateQueries = vi.spyOn(client, "invalidateQueries");
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit policy OWN-001" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Title"), {
+      target: { value: "Draft awaiting authorization" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/admin token/i);
+    expect(within(dialog).getByLabelText("Title")).toHaveValue("Draft awaiting authorization");
+    expect(screen.queryByText(/policy saved/i)).not.toBeInTheDocument();
+    expect(invalidateQueries).not.toHaveBeenCalled();
   });
 
   it("blocks saving while the configuration is not valid JSON", async () => {
@@ -387,16 +416,14 @@ describe("PoliciesPage", () => {
   it("sends an explicit empty tag list when tags are cleared", async () => {
     await renderAndSelectCore();
 
-    // An earlier test installs a persistent 422 rejection; make the save in
-    // this test succeed explicitly instead of inheriting it.
-    updatePolicyMock.mockResolvedValue({ status: "saved", policy_id: "OWN-001" });
+    upsertPolicyMock.mockResolvedValueOnce({ status: "saved", policy_id: "OWN-001" });
     fireEvent.click(screen.getByRole("button", { name: "Edit policy OWN-001" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("Tags"), { target: { value: "" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
 
-    await waitFor(() => expect(updatePolicyMock).toHaveBeenCalledTimes(1));
-    expect(updatePolicyMock.mock.calls[0]?.[2]?.tags).toEqual([]);
+    await waitFor(() => expect(upsertPolicyMock).toHaveBeenCalledTimes(1));
+    expect(upsertPolicyMock.mock.calls[0]?.[2]?.tags).toEqual([]);
   });
 
   it("creates a gate and prevents an empty rules list in the client", async () => {
@@ -490,6 +517,7 @@ describe("PoliciesPage", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Rule 1 type")).toHaveValue("max-findings");
     expect(within(dialog).getByLabelText("Rule 1 count")).toHaveValue(3);
+    expect(screen.queryByText(/gate saved/i)).not.toBeInTheDocument();
   });
 
   it("validates the pack on demand and shows the server verdict", async () => {
