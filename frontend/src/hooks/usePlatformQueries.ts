@@ -40,6 +40,7 @@ import type {
   SuppressionUpdateInput,
 } from "../api";
 import type { Status } from "../components/ui";
+import { parseSuppressionTimestamp } from "../components/suppressions/suppressionTime";
 
 export const OVERVIEW_DAYS = 30;
 export const HISTORY_PAGE_SIZE = 10;
@@ -48,14 +49,15 @@ export const FINDINGS_PAGE_SIZE = 25;
 
 const ACTIVE_SCAN_STATUSES = new Set(["queued", "running"]);
 
+/** UI hint for polling and cancel affordances; the server owns scan transitions. */
 export function isActiveScan(status: string): boolean {
   return ACTIVE_SCAN_STATUSES.has(status);
 }
 
 /**
- * Mirrors the documented server contract for baseline eligibility
- * (`succeeded` plus `complete`); the server re-validates and rejects
- * ineligible scans, so the UI never computes baseline state itself.
+ * Presentation hint, not authority or a guarantee of eligibility. This keeps
+ * the baseline affordance useful; the server re-checks current ownership,
+ * completeness, state, and authorization when the action is submitted.
  */
 export function isBaselineEligible(scan: { status: string; complete: boolean | null }): boolean {
   return scan.status === "succeeded" && scan.complete === true;
@@ -74,7 +76,7 @@ export function scanBadgeStatus(status: string): Status {
   return "NOT EVALUATED";
 }
 
-/** null when the server did not evaluate a gate result — callers render "Not evaluated". */
+/** Maps only the server-recorded gate verdict; null renders "Not evaluated". */
 export function gateBadgeStatus(gatePassed: boolean | null): Status | null {
   if (gatePassed === true) {
     return "PASS";
@@ -343,17 +345,16 @@ export function useSuppressionsQuery() {
 }
 
 /**
- * A suppression waives findings only while its expiry is in the future. An
- * unparsable expiry is treated as expired (fail closed) so the UI never
- * presents an unknown record as a current waiver; the server re-checks expiry
- * at scan time.
+ * A display estimate only, not authority for waiver application. Invalid
+ * timestamps fail closed in the UI; scan-time suppression enforcement remains
+ * server-owned, and the browser clock may differ from the server clock.
  */
 export function isSuppressionExpired(
   suppression: Pick<Suppression, "expires_at">,
   now: Date = new Date(),
 ): boolean {
-  const expires = new Date(suppression.expires_at);
-  return Number.isNaN(expires.getTime()) || expires.getTime() <= now.getTime();
+  const expires = parseSuppressionTimestamp(suppression.expires_at);
+  return expires === null || expires.getTime() <= now.getTime();
 }
 
 export interface UpdatePolicyInput {

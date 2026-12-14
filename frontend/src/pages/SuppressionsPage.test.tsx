@@ -248,7 +248,7 @@ describe("SuppressionsPage", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
-  it("omits a fractional-second expiry on an owner-only update", async () => {
+  it("preserves the stored expiry instant when only an unrelated field changes", async () => {
     const fractional = { ...ACTIVE, expires_at: "2030-01-01T00:00:47.125000" };
     listSuppressionsMock.mockResolvedValue([fractional]);
     updateSuppressionMock.mockResolvedValue(ACTIVE);
