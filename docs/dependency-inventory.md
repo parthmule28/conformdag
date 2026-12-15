@@ -74,8 +74,22 @@ npm audit --omit=dev
 These commands require network access to the configured registry's advisory feed; results
 can change as that feed is updated. The npm checks cover the locked JavaScript dependency
 graph only, not Node.js bundled libraries or the Python/runtime-image dependency surfaces.
-This bounded change updates the three approved direct ranges and required lock resolutions;
-it does not change the Node.js pin or make a system-wide security claim.
+A clean result is not a system-wide security claim.
+
+## Node.js toolchain
+
+`mise.toml` pins **Node.js 26.15.0 LTS**, the official build and development runtime for
+the dashboard. It ships the npm CLI **11.21.3**, and the project uses that bundled npm as
+is: no separately installed npm and no patched npm internals. mise downloads the official
+`nodejs.org` distribution, verifies the release signature on `SHASUMS256.txt` and the
+archive checksum, and only then extracts it. Node.js is a build-time tool. The packaged
+platform serves prebuilt static assets and does not run Node.js.
+
+npm's own bundled dependencies (including tar, Undici, glob and minimatch) are outside
+the frontend lock and the npm audit above. Their known upstream advisories, exposure,
+controls and fix status are tracked in
+[SEC-NODE-01 (#115)](https://github.com/parthmule28/conformdag/issues/115) until a
+supported Node.js or npm release fixes them.
 
 ## Runtime profile constraints
 
