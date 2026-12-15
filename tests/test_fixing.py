@@ -3,6 +3,7 @@
 import ast
 from collections.abc import Callable
 from pathlib import Path
+from runpy import run_path
 from typing import cast
 
 import pytest
@@ -57,7 +58,9 @@ from conformdag.models import (
     Severity,
 )
 from conformdag.scan import scan_repository
-from conftest import VIOLATIONS_PY
+
+# Pytest also loads a platform conftest, so resolve the root test data by filename.
+VIOLATIONS_PY = cast("str", run_path(str(Path(__file__).with_name("conftest.py")))["VIOLATIONS_PY"])
 
 
 def test_fixability_matrix_is_explicit_for_every_known_kind() -> None:

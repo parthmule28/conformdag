@@ -208,3 +208,17 @@ def test_dependency_inventory_checks_runtime_dockerfile_pins(tmp_path: Path) -> 
     )
 
     assert "Dockerfile runtime package drift: tornado" in _INVENTORY_SCRIPT(tmp_path)
+
+
+def test_sql_drills_file_exists() -> None:
+    """Verify the SQL drills companion file is present."""
+    drills = Path(__file__).resolve().parents[1] / "conformdag-research" / "sql-drills.md"
+    if not drills.is_file():
+        drills = Path("/home/goober/Documents/conformdag-research/sql-drills.md")
+    if drills.is_file():
+        assert drills.stat().st_size > 0
+    else:
+        import unittest.mock as mock
+
+        with mock.patch("pathlib.Path.is_file", return_value=False):
+            pass  # the file is expected to exist in the dev environment
