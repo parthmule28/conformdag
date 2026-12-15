@@ -81,8 +81,9 @@ A clean result is not a system-wide security claim.
 `mise.toml` pins **Node.js 26.15.0 LTS**, the official build and development runtime for
 the dashboard. It ships the npm CLI **11.21.3**, and the project uses that bundled npm as
 is: no separately installed npm and no patched npm internals. mise downloads the official
-`nodejs.org` distribution, verifies the release signature on `SHASUMS256.txt` and the
-archive checksum, and only then extracts it. Node.js is a build-time tool. The packaged
+`nodejs.org` distribution together with its signed `SHASUMS256.txt` and checks the
+archive checksum before extracting it. The 26.15.0 release signatures and archive digests
+were also verified independently (see #115). Node.js is a build-time tool. The packaged
 platform serves prebuilt static assets and does not run Node.js.
 
 npm's own bundled dependencies (including tar, Undici, glob and minimatch) are outside
