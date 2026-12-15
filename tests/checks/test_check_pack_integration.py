@@ -1,61 +1,24 @@
-"""Tests for the expanded check vocabulary and TaskFlow analysis."""
+"""Check pack policy and repository scan integration tests."""
 
 import textwrap
 from collections.abc import Callable
 from pathlib import Path
 
-from conformdag.analysis import SourceFile, SourceModel, analyze_source
-from conformdag.evaluator import CHECK_EVALUATORS, EvaluationContext
+from analysis.check_pack_support import TASKFLOW_DAG
+from analysis.check_pack_support import evaluate as _evaluate
 from conformdag.models import (
-    AirflowProfile,
     CatchupPolicyConfig,
     DynamicDagFactoryConfig,
-    EnforcementConfig,
-    EnforcementType,
     Finding,
     FindingStatus,
-    LifecycleStatus,
     ModuleScopeVariablesConfig,
-    Ownership,
-    Policy,
-    PolicyConfiguration,
-    PolicySource,
     RemediationAction,
-    RetryBoundsConfig,
     ScanReport,
     SensitiveLoggingConfig,
-    Severity,
     StartDateFreshnessConfig,
 )
 from conformdag.policy import load_policy_pack
 from conformdag.scan import scan_repository
-
-TASKFLOW_DAG = '''\
-"""Modern TaskFlow DAG."""
-
-from datetime import datetime
-
-from airflow.sdk import DAG, Variable
-from airflow.sdk import task
-
-API_TOKEN = Variable.get("api_token")
-
-with DAG(
-    dag_id="modern",
-    start_date=datetime(2023, 1, 1),
-    catchup=True,
-) as dag:
-
-    @task(retries=99)
-    def extract():
-        return API_TOKEN
-
-    @task
-    def load(x):
-        return x
-
-    extract() >> load
-'''
 
 SECRETS_DAG = '''\
 """DAG with a hardcoded secret."""
@@ -70,6 +33,7 @@ with DAG(dag_id="secrets", schedule=None) as dag:
     task = BashOperator(task_id="t", bash_command="echo hi")
 '''
 
+
 DYNAMIC_DAG = '''\
 """Module-scope DAG factory loop."""
 
@@ -78,43 +42,6 @@ from airflow.sdk import DAG
 for index in range(50):
     DAG(dag_id=f"generated_{index}", schedule=None)
 '''
-
-
-def _source_model(source: str) -> SourceModel:
-    source_file = SourceFile(
-        path=Path("dags/x.py"),
-        relative_path="dags/x.py",
-        content=source,
-        content_hash="c" * 64,
-    )
-    model, issue = analyze_source(source_file)
-    assert model is not None, "source must parse"
-    assert issue is None
-    return model
-
-
-def _evaluate(config: PolicyConfiguration, check: str, source: str):
-    policy = Policy(
-        id="AIR-TST-001",
-        title="test",
-        version="1.0.0",
-        status=LifecycleStatus.ACTIVE,
-        severity=Severity.HIGH,
-        airflow_profiles=[AirflowProfile.AIRFLOW_3_3_0],
-        ownership=Ownership(owner="platform"),
-        source=PolicySource(
-            document=Path("standards/dags.md"),
-            section="Standards",
-            content_hash="d" * 64,
-        ),
-        invariant="test invariant",
-        enforcement=EnforcementConfig(type=EnforcementType.DETERMINISTIC, deterministic_checks=[check]),
-        configuration=config,
-    )
-    model = _source_model(source)
-    context = EvaluationContext(policy, [model])
-    findings = CHECK_EVALUATORS[check].evaluate(context)
-    return findings, model
 
 
 def scan_source(source: str, *, dag_retries: int | None = None, root: Path) -> ScanReport:
@@ -136,33 +63,6 @@ def scan_source(source: str, *, dag_retries: int | None = None, root: Path) -> S
 
 def retry_finding(report: ScanReport) -> Finding:
     return next(finding for finding in report.findings if finding.policy_id == "AIR-DET-004")
-
-
-def test_taskflow_tasks_are_visible_to_the_analyzer() -> None:
-    model = _source_model(TASKFLOW_DAG)
-
-    taskflow_tasks = [task for task in model.tasks if task.taskflow]
-    assert len(taskflow_tasks) == 2
-    extract = next(task for task in taskflow_tasks if task.task_id == "extract")
-    assert extract.values.get("retries") == 99
-    assert all(task.dag_name == "dag" for task in taskflow_tasks)
-
-
-def test_taskflow_tasks_inherit_with_dag_default_args() -> None:
-    source = (
-        "from airflow.decorators import task\n"
-        "from airflow import DAG\n\n"
-        "with DAG(dag_id='x', default_args={'retries': 3}) as dag:\n"
-        "    @task\n"
-        "    def extract():\n"
-        "        return 1\n"
-    )
-
-    findings, model = _evaluate(RetryBoundsConfig(max_retries=1), "retry-bounds", source)
-
-    assert findings[0].status is FindingStatus.FAIL
-    assert findings[0].explanation == "task extract effective retries=3 retry_delay=0 seconds"
-    assert model.dags[0].variable_name == "dag"
 
 
 def test_taskflow_retry_bounds_are_enforced(build_repository: Callable[[Path], Path], tmp_path: Path) -> None:
@@ -205,37 +105,6 @@ def test_unresolved_operator_retries_do_not_silently_pass(
     )
 
     assert retry_finding(report).status is FindingStatus.ERROR
-
-
-def test_explicit_operator_dag_binding_wins_over_enclosing_context() -> None:
-    source = (
-        "from airflow import DAG\n"
-        "from airflow.providers.standard.operators.empty import EmptyOperator\n"
-        "other = DAG(dag_id='other', default_args={'retries': 99})\n"
-        "with DAG(dag_id='context', default_args={'retries': 2}) as dag:\n"
-        "    task = EmptyOperator(task_id='t', dag=other)\n"
-    )
-
-    findings, _ = _evaluate(RetryBoundsConfig(max_retries=1), "retry-bounds", source)
-
-    assert [finding.status for finding in findings] == [FindingStatus.FAIL]
-    assert findings[0].explanation == "task t effective retries=99 retry_delay=0 seconds"
-
-
-def test_operator_tasks_resolve_defaults_by_enclosing_context_line() -> None:
-    source = (
-        "from airflow import DAG\n"
-        "from airflow.providers.standard.operators.empty import EmptyOperator\n"
-        "with DAG(dag_id='one', default_args={'retries': 1}):\n"
-        "    first = EmptyOperator(task_id='first')\n"
-        "with DAG(dag_id='two', default_args={'retries': 5}):\n"
-        "    second = EmptyOperator(task_id='second')\n"
-    )
-
-    findings, _ = _evaluate(RetryBoundsConfig(max_retries=1), "retry-bounds", source)
-
-    assert [finding.status for finding in findings] == [FindingStatus.PASS, FindingStatus.FAIL]
-    assert findings[1].explanation == "task second effective retries=5 retry_delay=0 seconds"
 
 
 def test_missing_start_date_fails_the_dag() -> None:

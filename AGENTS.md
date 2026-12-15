@@ -18,12 +18,12 @@ mise run api-types --check  # verify generated artifacts without modifying them
 mise run test:runtime   # Dockerized Airflow tests (requires Docker; separate from the default suite)
 ```
 
-Single test: `mise exec -- uv run pytest tests/test_platform.py::test_name -x --tb=short`
+Single test: `mise exec -- uv run pytest tests/platform/test_platform_scans.py::test_name -x --tb=short`
 
 ## Non-obvious gotchas
 
 - **`uv run` implicitly syncs** the locked env without extras — if the `[platform]` extra (fastapi, sqlalchemy, etc.) is missing, platform tests fail with `ModuleNotFoundError`. Always use `mise run setup` (which includes `--all-extras`) after cloning or changing pyproject.toml.
-- **The [platform] extra is required for tests.** `tests/test_platform.py` imports fastapi/sqlalchemy at module level. CI runs `mise run setup` with `--all-extras`.
+- **The [platform] extra is required for tests.** `tests/platform/test_platform_scans.py` imports fastapi/sqlalchemy at module level. CI runs `mise run setup` with `--all-extras`.
 - **Hatchling respects `.gitignore`**: `src/conformdag/platform/static/` (the built SPA) is gitignored, so the wheel will silently exclude it unless `artifacts = ["src/conformdag/platform/static/**"]` is present in pyproject.toml's `[tool.hatch.build.targets.wheel]`. Never remove this line.
 - **`mise run check` = format-check → lint → typecheck → test → validate:packs → inventory.** Run this before every commit. CI mirrors it.
 - **Pyright strict** (`typeCheckingMode = "strict"`) — 0 errors is the gate. Test files are included. Untyped imports (starlette TestClient) are handled via typed helpers (`_as_httpx`, `cast`) in test files.
