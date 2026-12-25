@@ -58,6 +58,125 @@ def _policies(pack: PolicyPack) -> dict[str, Policy]:
     return {policy.id: policy for policy in pack.policies}
 
 
+# Differs from what the fixture pack stores for AIR-DET-001, so an ignored field is visible.
+_NEW_OWNERS: dict[str, object] = {"kind": "required-owner", "allowed_values": ["data-platform"]}
+_OWNERS_CHANGED: dict[str, object] = {"allowed_values": ["data-platform"]}
+
+# Every value differs from the model default, so a dropped field is visible.
+_CONTRACT_METADATA: dict[str, object] = {
+    "ownership": {"owner": "data-team"},
+    "scope": {"files": ["dags/new/**/*.py"], "operators": []},
+    "exceptions": {"require_reason": False, "require_expiry": False},
+    "enforcement": {"type": "deterministic", "deterministic_checks": ["effective-owner"], "blocking": True},
+}
+
+
+@pytest.mark.parametrize(
+    ("vocabulary", "configuration_changes", "enforcement_changes"),
+    [
+        pytest.param(
+            {"configuration": _NEW_OWNERS, "deterministic_checks": []},
+            _OWNERS_CHANGED,
+            {"deterministic_checks": []},
+            id="canonical-only",
+        ),
+        pytest.param(
+            {"check_kind": "required-owner", "check_config": {"allowed_values": ["data-platform"]}},
+            _OWNERS_CHANGED,
+            {},
+            id="legacy-only",
+        ),
+        pytest.param(
+            {
+                "configuration": _NEW_OWNERS,
+                "check_kind": "required-owner",
+                "check_config": _NEW_OWNERS,
+                "deterministic_checks": [],
+                "enforcement": {"type": "deterministic", "deterministic_checks": [], "blocking": True},
+            },
+            _OWNERS_CHANGED,
+            {"deterministic_checks": []},
+            id="canonical-equals-legacy",
+        ),
+        pytest.param({}, {}, {}, id="omitted"),
+        pytest.param({"deterministic_checks": []}, {}, {"deterministic_checks": []}, id="checks-only"),
+        pytest.param(
+            {"deterministic_checks": ["effective-owner"], "enforcement": {"type": "deterministic"}},
+            {},
+            {"blocking": False},
+            id="checks-merged-into-supplied-enforcement",
+        ),
+        pytest.param({"configuration": None}, {}, {}, id="null-configuration"),
+        pytest.param({"check_kind": None, "check_config": None}, {}, {}, id="null-legacy-pair"),
+        pytest.param(
+            {"configuration": None, "deterministic_checks": None, "check_kind": None, "check_config": None},
+            {},
+            {},
+            id="null-all-vocabulary",
+        ),
+    ],
+)
+def test_upsert_policy_resolves_vocabulary(
+    tmp_path: Path,
+    vocabulary: dict[str, object],
+    configuration_changes: dict[str, object],
+    enforcement_changes: dict[str, object],
+) -> None:
+    pack_path, _ = _write_fixture_pack(tmp_path)
+    stored = _policies(load_policy_pack(pack_path, tmp_path))["AIR-DET-001"]
+
+    upsert_policy(pack_path, "AIR-DET-001", cast("PolicyMutation", {**_policy_mutation(), **vocabulary}))
+
+    saved = _policies(load_policy_pack(pack_path, tmp_path))["AIR-DET-001"]
+    assert saved.configuration.model_dump(mode="json") == {
+        **stored.configuration.model_dump(mode="json"),
+        **configuration_changes,
+    }
+    assert saved.enforcement.model_dump(mode="json") == {
+        **stored.enforcement.model_dump(mode="json"),
+        **enforcement_changes,
+    }
+
+
+@pytest.mark.parametrize(
+    ("vocabulary", "message"),
+    [
+        pytest.param(
+            {"check_kind": "required-tags", "check_config": _NEW_OWNERS},
+            "check_kind does not match check_config.kind",
+            id="kind",
+        ),
+        pytest.param(
+            {
+                "configuration": _NEW_OWNERS,
+                "check_kind": "required-owner",
+                "check_config": {"kind": "required-owner", "allowed_values": ["different"]},
+            },
+            "configuration vocabulary conflicts between configuration and legacy fields",
+            id="config",
+        ),
+        pytest.param(
+            {
+                "deterministic_checks": ["effective-owner"],
+                "enforcement": {"type": "deterministic", "deterministic_checks": ["tags"]},
+            },
+            "deterministic check vocabulary conflicts",
+            id="nested-checks",
+        ),
+    ],
+)
+def test_upsert_policy_rejects_conflicting_vocabulary_without_write(
+    tmp_path: Path, vocabulary: dict[str, object], message: str
+) -> None:
+    pack_path, _ = _write_fixture_pack(tmp_path)
+    before = pack_path.read_bytes()
+
+    with pytest.raises(PolicyEditingError, match=message):
+        upsert_policy(pack_path, "AIR-DET-001", cast("PolicyMutation", {**_policy_mutation(), **vocabulary}))
+
+    assert pack_path.read_bytes() == before
+
+
 def test_upsert_policy_refreshes_source_hash_and_preserves_omitted_metadata(tmp_path: Path) -> None:
     pack_path, _ = _write_fixture_pack(tmp_path)
     before = _policies(load_policy_pack(pack_path, tmp_path))["AIR-DET-001"]
@@ -79,28 +198,40 @@ def test_upsert_policy_refreshes_source_hash_and_preserves_omitted_metadata(tmp_
         assert getattr(updated, field) == getattr(before, field)
 
 
-def test_upsert_policy_requires_complete_metadata_for_new_policy(tmp_path: Path) -> None:
+@pytest.mark.parametrize("missing", list(_CONTRACT_METADATA))
+def test_upsert_policy_requires_complete_metadata_for_new_policy(tmp_path: Path, missing: str) -> None:
     pack_path, _ = _write_fixture_pack(tmp_path)
     before = pack_path.read_bytes()
-    mutation = _policy_mutation()
+    metadata = {key: value for key, value in _CONTRACT_METADATA.items() if key != missing}
+    mutation = cast("PolicyMutation", {**_policy_mutation(), **metadata, "configuration": _NEW_OWNERS})
 
-    with pytest.raises(PolicyEditingError, match="requires complete contract metadata"):
+    with pytest.raises(PolicyEditingError, match=f"requires complete contract metadata; missing: {missing}$"):
         upsert_policy(pack_path, "AIR-NEW-001", mutation)
 
     assert pack_path.read_bytes() == before
-    mutation.update(
-        {
-            "ownership": {"owner": "platform"},
-            "scope": {"files": ["dags/**/*.py"], "operators": []},
-            "exceptions": {"require_reason": True, "require_expiry": True},
-            "enforcement": {"type": "deterministic", "deterministic_checks": ["effective-owner"]},
-            "configuration": {"kind": "required-owner", "allowed_values": ["platform"]},
-        }
-    )
 
-    saved = upsert_policy(pack_path, "AIR-NEW-001", mutation)
 
-    assert "AIR-NEW-001" in _policies(saved)
+@pytest.mark.parametrize(
+    "vocabulary",
+    [
+        pytest.param({"configuration": _NEW_OWNERS, "deterministic_checks": ["effective-owner"]}, id="canonical"),
+        pytest.param({"check_kind": "required-owner", "check_config": _NEW_OWNERS}, id="legacy"),
+    ],
+)
+def test_upsert_policy_creates_policy_from_either_vocabulary(tmp_path: Path, vocabulary: dict[str, object]) -> None:
+    pack_path, _ = _write_fixture_pack(tmp_path)
+    mutation = cast("PolicyMutation", {**_policy_mutation(), **_CONTRACT_METADATA, **vocabulary})
+
+    upsert_policy(pack_path, "AIR-NEW-001", mutation)
+
+    created = _policies(load_policy_pack(pack_path, tmp_path))["AIR-NEW-001"]
+    assert created.configuration.model_dump(mode="json") == {**_NEW_OWNERS, "allowed_pattern": None}
+    assert created.enforcement.deterministic_checks == ["effective-owner"]
+    assert created.enforcement.blocking is True
+    assert created.ownership.owner == "data-team"
+    assert created.scope.files == ["dags/new/**/*.py"]
+    assert created.exceptions.require_reason is False
+    assert created.exceptions.require_expiry is False
 
 
 def test_upsert_policy_rejects_missing_source_section_without_write(tmp_path: Path) -> None:
@@ -109,7 +240,7 @@ def test_upsert_policy_rejects_missing_source_section_without_write(tmp_path: Pa
     mutation = _policy_mutation()
     mutation["source_section"] = "No such section"
 
-    with pytest.raises(PolicyEditingError, match="source section"):
+    with pytest.raises(PolicyEditingError, match="source section 'No such section' was not found"):
         upsert_policy(pack_path, "AIR-DET-001", mutation)
 
     assert pack_path.read_bytes() == before
@@ -141,22 +272,6 @@ def test_upsert_policy_rejects_unreadable_source_without_write(tmp_path: Path, m
     monkeypatch.setattr(Path, "read_text", read_with_failure)
 
     with pytest.raises(OSError, match="simulated source read failure"):
-        upsert_policy(pack_path, "AIR-DET-001", mutation)
-
-    assert pack_path.read_bytes() == before
-
-
-def test_upsert_policy_rejects_conflicting_configuration_vocabulary_without_write(tmp_path: Path) -> None:
-    pack_path, _ = _write_fixture_pack(tmp_path)
-    before = pack_path.read_bytes()
-    mutation: PolicyMutation = {
-        **_policy_mutation(),
-        "configuration": {"kind": "required-owner", "allowed_values": ["platform"]},
-        "check_kind": "required-owner",
-        "check_config": {"kind": "required-owner", "allowed_values": ["different"]},
-    }
-
-    with pytest.raises(PolicyEditingError, match="configuration vocabulary conflicts"):
         upsert_policy(pack_path, "AIR-DET-001", mutation)
 
     assert pack_path.read_bytes() == before
@@ -194,30 +309,39 @@ def test_gate_upsert_replaces_or_appends_without_reordering_other_gates(tmp_path
         pack_path,
         [
             {"id": "release", "rules": [{"type": "no-new-findings"}]},
-            {"id": "sandbox", "rules": [{"type": "max-severity", "severity": "low"}]},
+            {"id": "sandbox", "rules": [{"type": "failure-rate", "max_percent": 50.0}]},
         ],
     )
+    release_rules: list[dict[str, object]] = [
+        {"type": "always-block", "policy_ids": ["AIR-DET-001"]},
+        {"type": "max-findings", "count": 5},
+        {"type": "max-severity", "severity": "critical"},
+    ]
 
-    replaced = upsert_gate(
-        pack_path,
-        "release",
-        {"rules": [{"type": "max-severity", "severity": "critical"}]},
-    )
-    saved = upsert_gate(
-        pack_path,
-        "audit",
-        {"rules": [{"type": "no-new-findings"}]},
-    )
+    replaced = upsert_gate(pack_path, "release", {"rules": [*release_rules]})
+    appended = upsert_gate(pack_path, "audit", {"rules": [{"type": "no-new-findings"}]})
 
     assert isinstance(replaced, PolicyPack)
-    assert [gate.id for gate in saved.quality_gates] == ["release", "sandbox", "audit"]
-    assert saved.quality_gates[0].rules[0].model_dump(mode="json") == {
-        "type": "max-severity",
-        "severity": "critical",
-    }
+    saved = load_policy_pack(pack_path, tmp_path).quality_gates
+    assert saved == appended.quality_gates
+    assert [gate.id for gate in saved] == ["release", "sandbox", "audit"]
+    assert [rule.model_dump(mode="json") for rule in saved[0].rules] == release_rules
+    assert [rule.model_dump(mode="json") for rule in saved[1].rules] == [{"type": "failure-rate", "max_percent": 50.0}]
 
 
-def test_gate_upsert_rejects_mismatched_id_and_unknown_policy(tmp_path: Path) -> None:
+def test_delete_gate_removes_only_the_named_gate(tmp_path: Path) -> None:
+    pack_path, _ = _write_fixture_pack(tmp_path)
+    _set_gates(
+        pack_path,
+        [{"id": gate_id, "rules": [{"type": "no-new-findings"}]} for gate_id in ("release", "sandbox", "audit")],
+    )
+
+    delete_gate(pack_path, "sandbox")
+
+    assert [gate.id for gate in load_policy_pack(pack_path, tmp_path).quality_gates] == ["release", "audit"]
+
+
+def test_gate_upsert_rejects_invalid_gate_without_write(tmp_path: Path) -> None:
     pack_path, _ = _write_fixture_pack(tmp_path)
     _set_gates(pack_path, [{"id": "release", "rules": [{"type": "no-new-findings"}]}])
     before = pack_path.read_bytes()
@@ -236,6 +360,10 @@ def test_gate_upsert_rejects_mismatched_id_and_unknown_policy(tmp_path: Path) ->
             "release",
             {"rules": [{"type": "always-block", "policy_ids": ["AIR-NOPE-001"]}]},
         )
+    assert pack_path.read_bytes() == before
+
+    with pytest.raises(PolicyEditingError, match="count"):
+        upsert_gate(pack_path, "release", {"rules": [{"type": "max-findings"}]})
     assert pack_path.read_bytes() == before
 
 

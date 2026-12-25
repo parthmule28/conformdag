@@ -769,6 +769,8 @@ def test_runner_passes_application_inputs(
     assert isinstance(options, ScanOptions)
     assert options.repository_root == repository_root
     assert configuration.resolved_policy_pack == (repository_root / "policies/pack.yaml").resolve()
+    # Nothing sets a profile here, and a defaulted one would skip version-bounded operator rules.
+    assert configuration.runtime.airflow_version is None
     assert actual_baseline == expected_baseline
     assert actual_suppressions == (expected_suppression,)
 

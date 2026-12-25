@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from shutil import copyfile
-from typing import Any, cast
+from typing import Any, NoReturn, cast
 
 import pytest
 from fastapi import FastAPI
@@ -194,110 +194,62 @@ def test_pack_service_serializes_snapshot_reads_with_writes(tmp_path: Path, monk
     assert read_done.is_set()
 
 
+@pytest.mark.parametrize(
+    ("operation", "arguments"),
+    [
+        pytest.param("upsert_policy", ("AIR-DET-001", {"title": "Updated policy"}), id="upsert-policy"),
+        pytest.param("delete_policy", ("AIR-DET-001",), id="delete-policy"),
+        pytest.param("upsert_gate", ("release", {"rules": [{"type": "no-new-findings"}]}), id="upsert-gate"),
+        pytest.param("delete_gate", ("release",), id="delete-gate"),
+    ],
+)
 def test_pack_service_delegates_mutations_and_maps_editing_errors(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str, arguments: tuple[object, ...]
 ) -> None:
-    from conformdag.models import NoNewFindingsRule
     from conformdag.platform.packs import PackError, PackNotFoundError, PackService
-    from conformdag.policy import editing
-    from conformdag.policy.editing import (
-        GateMutation,
-        PolicyEditingError,
-        PolicyMemberNotFoundError,
-        PolicyMutation,
-    )
+    from conformdag.policy.editing import PolicyEditingError
 
-    standards = tmp_path / "standards"
-    policies = tmp_path / "policies"
-    standards.mkdir()
-    policies.mkdir()
-    pack_path = policies / "pack.yaml"
-    copyfile("policies/pack.yaml", pack_path)
-    copyfile("standards/dag-authoring.md", standards / "dag-authoring.md")
-    raw_pack = YAML(typ="safe").load(pack_path.read_text(encoding="utf-8"))  # pyright: ignore[reportUnknownMemberType]
-    pack_data = cast("dict[str, Any]", raw_pack)
-    pack_data["quality_gates"] = [{"id": "release", "rules": [{"type": "no-new-findings"}]}]
-    _write_yaml(pack_path, pack_data)
-
+    pack_path = tmp_path / "pack.yaml"
     service = PackService({"test": pack_path})
-    returned_pack = PolicyPack(id="adapter-test", version="1", policies=[])
-    calls: list[str] = []
+    mutate = cast("Callable[..., None]", getattr(service, operation))
+    calls: list[tuple[object, ...]] = []
 
-    def upsert_policy(pack: Path, policy_id: str, mutation: PolicyMutation) -> PolicyPack:
-        assert pack == pack_path
-        assert policy_id == "AIR-DET-001"
-        assert mutation["title"] == "Updated policy"
-        calls.append("upsert_policy")
-        return returned_pack
+    def record(*received: object) -> None:
+        calls.append(received)
 
-    def delete_policy(pack: Path, policy_id: str) -> PolicyPack:
-        assert pack == pack_path
-        assert policy_id == "AIR-DET-001"
-        calls.append("delete_policy")
-        return returned_pack
+    monkeypatch.setattr(editing_module, operation, record)
+    mutate("test", *arguments)
+    assert calls == [(pack_path, *arguments)]
 
-    def upsert_gate(pack: Path, gate_id: str, mutation: GateMutation) -> PolicyPack:
-        assert pack == pack_path
-        assert gate_id == "release"
-        assert mutation["rules"] == [NoNewFindingsRule()]
-        calls.append("upsert_gate")
-        return returned_pack
+    def reject(*received: object) -> NoReturn:
+        raise PolicyEditingError("invalid edit")
 
-    def delete_gate(pack: Path, gate_id: str) -> PolicyPack:
-        assert pack == pack_path
-        assert gate_id == "release"
-        calls.append("delete_gate")
-        return returned_pack
+    monkeypatch.setattr(editing_module, operation, reject)
+    with pytest.raises(PackError, match="invalid edit") as rejected:
+        mutate("test", *arguments)
+    assert not isinstance(rejected.value, PackNotFoundError)
 
-    monkeypatch.setattr(editing, "upsert_policy", upsert_policy)
-    monkeypatch.setattr(editing, "delete_policy", delete_policy)
-    monkeypatch.setattr(editing, "upsert_gate", upsert_gate)
-    monkeypatch.setattr(editing, "delete_gate", delete_gate)
+    with pytest.raises(PackNotFoundError, match="not registered"):
+        mutate("missing", *arguments)
 
-    service.upsert_policy(
-        "test",
-        "AIR-DET-001",
-        {
-            "title": "Updated policy",
-            "version": "2.0.0",
-            "status": "ACTIVE",
-            "severity": "high",
-            "source_document": "standards/dag-authoring.md",
-            "source_section": "Ownership and metadata",
-            "invariant": "Every DAG declares an approved owner.",
-        },
-    )
-    service.delete_policy("test", "AIR-DET-001")
-    service.upsert_gate("test", "release", {"rules": [NoNewFindingsRule()]})
-    service.delete_gate("test", "release")
 
-    assert calls == ["upsert_policy", "delete_policy", "upsert_gate", "delete_gate"]
+@pytest.mark.parametrize(
+    ("operation", "member", "message"),
+    [
+        pytest.param("delete_policy", "AIR-NOPE-001", "policy AIR-NOPE-001 not found in test", id="policy"),
+        pytest.param("delete_gate", "no-such-gate", "gate no-such-gate not found in test", id="gate"),
+    ],
+)
+def test_pack_service_maps_deleting_a_missing_member_to_not_found(
+    tmp_path: Path, operation: str, member: str, message: str
+) -> None:
+    from conformdag.platform.packs import PackNotFoundError, PackService
 
-    def invalid_policy(pack: Path, policy_id: str, mutation: PolicyMutation) -> PolicyPack:
-        raise PolicyEditingError("invalid policy edit")
+    pack_path = _write_gate_pack(tmp_path, [{"id": "release", "rules": [{"type": "no-new-findings"}]}])
+    delete = cast("Callable[[str, str], None]", getattr(PackService({"test": pack_path}), operation))
 
-    monkeypatch.setattr(editing, "upsert_policy", invalid_policy)
-    with pytest.raises(PackError, match="invalid policy edit"):
-        service.upsert_policy(
-            "test",
-            "AIR-DET-001",
-            {
-                "title": "Updated policy",
-                "version": "2.0.0",
-                "status": "ACTIVE",
-                "severity": "high",
-                "source_document": "standards/dag-authoring.md",
-                "source_section": "Ownership and metadata",
-                "invariant": "Every DAG declares an approved owner.",
-            },
-        )
-
-    def missing_policy(pack: Path, policy_id: str) -> PolicyPack:
-        raise PolicyMemberNotFoundError("policy missing")
-
-    monkeypatch.setattr(editing, "delete_policy", missing_policy)
-    with pytest.raises(PackNotFoundError, match="policy AIR-NOPE-001 not found in test"):
-        service.delete_policy("test", "AIR-NOPE-001")
+    with pytest.raises(PackNotFoundError, match=message):
+        delete("test", member)
 
 
 def test_pack_service_upsert_and_delete(tmp_path: Path) -> None:
