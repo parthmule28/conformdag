@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, PositiveInt
+from pydantic import ConfigDict, Field, PositiveInt
 
 from .common import AirflowProfile, ConformModel
 
@@ -40,6 +40,9 @@ class ProjectRuntimeConfig(ConformModel):
 
 
 class ProjectConfig(ConformModel):
+    # Validation errors, nested models included, must not quote a key written into conformdag.yaml by mistake.
+    model_config = ConfigDict(hide_input_in_errors=True)
+
     config_version: Literal["1"] = "1"
     scan: ProjectScanConfig = Field(default_factory=ProjectScanConfig)
     semantic: ProjectSemanticConfig = Field(default_factory=ProjectSemanticConfig)

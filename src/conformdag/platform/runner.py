@@ -6,9 +6,11 @@ import argparse
 import logging
 import os
 import sys
+from contextlib import suppress
 from pathlib import Path
 
 from sqlalchemy import delete, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from conformdag.analysis import ParseCache
@@ -24,7 +26,7 @@ from conformdag.application import execute_scan as execute_application_scan
 from conformdag.baselines import Baseline, baseline_from_fingerprints, baseline_from_report
 from conformdag.models import ScanReport, Suppression
 from conformdag.platform.domain import ScanStatus, as_utc
-from conformdag.platform.logging import install_json_logging
+from conformdag.platform.logging import install_json_logging, log_event, stopwatch
 from conformdag.platform.persistence.baselines import eligible_baseline
 from conformdag.platform.persistence.migrations import create_session_factory
 from conformdag.platform.persistence.models import (
@@ -122,9 +124,14 @@ def _incomplete_error(report: ScanReport) -> str:
     return "scan incomplete: discovery did not finish"  # pragma: no cover - scan marks fatal issues
 
 
+def _persisted_status(session: Session, scan_id: str) -> str | None:
+    """Read the scan status with a fresh query."""
+    return session.scalar(select(ScanRow.status).where(ScanRow.id == scan_id))
+
+
 def _was_cancelled(session: Session, scan_id: str) -> bool:
     """Re-read the scan status with a fresh query so cancellation wins over any runner outcome."""
-    status = session.scalar(select(ScanRow.status).where(ScanRow.id == scan_id))
+    status = _persisted_status(session, scan_id)
     return status is not None and ScanStatus(status) is ScanStatus.CANCELLED
 
 
@@ -143,19 +150,42 @@ def execute_scan(scan_id: str, dsn: str, claim_attempt: int | None = None) -> in
             print(f"scan {scan_id} is not claimable for execution", file=sys.stderr)
             return 2
         attempt = scan.attempts
-        repository = session.get(RepositoryRow, scan.repository_id)
+        repository_id = scan.repository_id
+        elapsed_ms = stopwatch()
+
+        def log_completed(status: ScanStatus | None, error: str | None = None) -> None:
+            """Log the one completion record. ``None`` means another writer won, so read its status."""
+            recorded = status.value if status else None
+            if recorded is None:
+                # The read only feeds the log, so its failure must not change how the runner ends.
+                with suppress(SQLAlchemyError):
+                    recorded = _persisted_status(session, scan_id)
+            log_event(
+                logger,
+                "scan_completed",
+                scan_id=scan_id,
+                repository_id=repository_id,
+                attempt=attempt,
+                status=recorded,
+                duration_ms=elapsed_ms(),
+                error=error,
+            )
+
+        repository = session.get(RepositoryRow, repository_id)
         if repository is None:
-            transition_running_scan(
+            error = "repository row disappeared"
+            applied = transition_running_scan(
                 session,
                 scan_id,
                 ScanStatus.FAILED,
-                "repository row disappeared",
+                error,
                 expected_attempt=claim_attempt,
             )
+            log_completed(ScanStatus.FAILED if applied else None, error)
             return 2
         repository_root = Path(repository.path)
         try:
-            logger.info("scan_started", extra={"scan_id": scan_id, "attempt": attempt})
+            log_event(logger, "scan_started", scan_id=scan_id, repository_id=repository_id, attempt=attempt)
             airflow_profile = coerce_platform_airflow_profile(repository.airflow_profile)
             effective = resolve_effective_configuration(
                 repository_root,
@@ -175,15 +205,16 @@ def execute_scan(scan_id: str, dsn: str, claim_attempt: int | None = None) -> in
             )
         except PERSISTENT_FAILURES as exc:
             error = redact_credentials(str(exc))
-            logger.info("scan_completed", extra={"scan_id": scan_id, "attempt": attempt, "error": error})
             if not transition_running_scan(session, scan_id, ScanStatus.FAILED, error, expected_attempt=claim_attempt):
+                log_completed(None, error)
                 print(f"scan {scan_id} was cancelled during execution", file=sys.stderr)
                 return 0
+            log_completed(ScanStatus.FAILED, error)
             return 1
-        logger.info("scan_completed", extra={"scan_id": scan_id, "attempt": attempt})
         report = result.report
         if classify_report(report) is ExecutionOutcome.INCOMPLETE:
             if _was_cancelled(session, scan_id):
+                log_completed(ScanStatus.CANCELLED)
                 print(f"scan {scan_id} was cancelled during execution", file=sys.stderr)
                 return 0
             _ingest(session, scan, report)
@@ -195,16 +226,21 @@ def execute_scan(scan_id: str, dsn: str, claim_attempt: int | None = None) -> in
                 error,
                 expected_attempt=claim_attempt,
             ):
+                log_completed(None, error)
                 print(f"scan {scan_id} was cancelled during execution", file=sys.stderr)
                 return 0
+            log_completed(ScanStatus.FAILED, error)
             return 1
         if _was_cancelled(session, scan_id):
+            log_completed(ScanStatus.CANCELLED)
             print(f"scan {scan_id} was cancelled during execution", file=sys.stderr)
             return 0
         _ingest(session, scan, report)
         if not transition_running_scan(session, scan_id, ScanStatus.SUCCEEDED, expected_attempt=claim_attempt):
+            log_completed(None)
             print(f"scan {scan_id} was cancelled during execution", file=sys.stderr)
             return 0
+        log_completed(ScanStatus.SUCCEEDED)
         return 0
 
 

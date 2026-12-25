@@ -180,7 +180,7 @@ def test_worker_bounds_poll_waits_refreshes_exact_attempt_and_drains_after_deadl
         claim_attempt=1,
     )
 
-    assert outcome == RunnerOutcome(error="scan exceeded the 3s worker timeout", retryable=True)
+    assert outcome == RunnerOutcome(error="scan exceeded the 3s worker timeout", retryable=True, timed_out=True)
     assert process.communicate_timeouts == [2.0, 1.0, None]
     assert process.events == [
         "communicate(2.0)",

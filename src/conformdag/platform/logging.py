@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping, Sequence
+import time
+import warnings
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -73,8 +75,37 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(payload, default=str)
 
 
+class _RedactedTraceback(logging.Filter):
+    """Redact a traceback before a logger that is not ours prints it."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.exc_info:
+            record.exc_text = redact_credentials(logging.Formatter().formatException(record.exc_info))
+            record.exc_info = None
+        return True
+
+
+_SERVER_TRACEBACK_FILTER = _RedactedTraceback()
+
+
+def log_event(logger: logging.Logger, event: str, level: int = logging.INFO, /, **fields: object) -> None:
+    """Log one lifecycle record whose message is its event name. A ``None`` field is left out."""
+    present = {name: value for name, value in fields.items() if value is not None}
+    logger.log(level, event, extra={"event": event, **present})
+
+
+def stopwatch() -> Callable[[], float]:
+    """Start timing. Calling the result gives the milliseconds elapsed on the monotonic clock."""
+    started = time.monotonic()
+    return lambda: round((time.monotonic() - started) * 1000, 1)
+
+
 def install_json_logging() -> None:
-    """Attach the JSON formatter to ConformDAG's logger namespace exactly once."""
+    """Attach the JSON formatter once, and keep secrets and source out of the rest of the process output."""
+    # Parsing a DAG can raise a SyntaxWarning, which Python prints together with the offending source line.
+    warnings.filterwarnings("ignore", category=SyntaxWarning)
+    # The server logs an unhandled request exception again, with its traceback, on its own logger.
+    logging.getLogger("uvicorn.error").addFilter(_SERVER_TRACEBACK_FILTER)
     logger = logging.getLogger("conformdag")
     logger.propagate = False
     for handler in logger.handlers:

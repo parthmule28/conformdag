@@ -21,6 +21,7 @@ from conformdag.platform.aggregates import (
 )
 from conformdag.platform.persistence.models import RepositoryRow, new_id
 from conformdag.platform.services import ConflictError, InvalidOperationError, NotFoundError
+from conformdag.platform.services.constraints import violates_unique
 from conformdag.platform.workspace import WorkspaceRepository
 
 _NAME = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
@@ -75,7 +76,7 @@ def register_repository(
     try:
         session.flush()
     except IntegrityError as exc:
-        if "repos.name" in str(exc.orig) or "repos_name_key" in str(exc.orig):
+        if violates_unique(exc, constraint="repos_name_key", sqlite_columns="repos.name"):
             raise ConflictError("repository name already registered") from exc
         raise
     return RepositoryRegistration(id=row.id, name=row.name)

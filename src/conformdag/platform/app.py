@@ -193,6 +193,7 @@ def create_app(
         logging.getLogger("conformdag.platform.request").exception(
             "request",
             extra={
+                "event": "unhandled_exception",
                 "request_id": request_id,
                 "method": request.method,
                 "path": request.url.path,
@@ -218,6 +219,7 @@ def create_app(
         logging.getLogger("conformdag.platform.request").info(
             "request",
             extra={
+                "event": "request",
                 "request_id": request_id,
                 "method": request.method,
                 "path": request.url.path,
