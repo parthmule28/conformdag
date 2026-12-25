@@ -6,6 +6,7 @@ import json
 import logging
 import signal
 import threading
+import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -13,7 +14,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, NoReturn, cast
 
+import httpx
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
 from platform_api_support import as_httpx
 from sqlalchemy.exc import OperationalError
@@ -709,6 +712,48 @@ def test_worker_records_and_stderr_relay_hide_secrets_the_child_printed(
     stderr = capsys.readouterr().err
     assert "[REDACTED]" in stderr
     _assert_no_secret(records, stderr)
+
+
+@pytest.fixture(name="server_logging")
+def server_logging_fixture() -> Iterator[None]:
+    """Uvicorn configures its loggers for the whole process, so put them back."""
+    loggers = [logging.getLogger(name) for name in ("uvicorn", "uvicorn.error", "uvicorn.access")]
+    saved = [(logger, list(logger.handlers), logger.level, logger.propagate) for logger in loggers]
+    yield
+    for logger, handlers, level, propagate in saved:
+        logger.handlers[:] = handlers
+        logger.setLevel(level)
+        logger.propagate = propagate
+
+
+@pytest.mark.usefixtures("server_logging")
+def test_server_traceback_of_a_crashed_request_is_redacted(
+    platform: _Platform, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The server re-logs an unhandled exception itself, outside the platform's JSON formatter."""
+    app = create_app(platform.factory, PlatformSettings(dsn=_SECRET_DSN, admin_token=_BEARER))
+    app.state.session_factory = lambda: _raise(_ECHOED_ERROR)
+    # Configured after the app, as `platform serve` does, with uvicorn's default log config.
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 10
+        while not server.started and time.monotonic() < deadline:
+            time.sleep(0.01)
+        port = server.servers[0].sockets[0].getsockname()[1]
+        response = httpx.get(f"http://127.0.0.1:{port}/api/v1/repos", trust_env=False)
+        assert response.status_code == 500
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+    stderr = capsys.readouterr().err
+    assert "Exception in ASGI application" in stderr
+    assert "Traceback (most recent call last)" in stderr
+    assert "[REDACTED]" in stderr
+    for secret in (_DSN_PASSWORD, _BEARER, _ERROR_CREDENTIAL):
+        assert secret not in stderr, secret
 
 
 def test_real_runner_subprocess_logs_its_outcome_without_dag_source(
