@@ -209,6 +209,16 @@ def test_a_request_without_a_host_header_is_answered(port: int) -> None:
     assert _send(port, "GET /api/v1/health HTTP/1.0").status == 200
 
 
+@pytest.mark.parametrize(
+    ("host", "claimed", "status"),
+    [(_UNLISTED, _LISTED, 400), (_UNLISTED, "localhost", 400), (_LISTED, _UNLISTED, 200)],
+)
+def test_forwarded_headers_do_not_change_the_answer(port: int, host: str, claimed: str, status: int) -> None:
+    forwarded = (f"X-Forwarded-Host: {claimed}", f"Forwarded: host={claimed}")
+
+    assert _send(port, "GET /api/v1/health HTTP/1.1", f"Host: {host}", *forwarded).status == status
+
+
 @pytest.mark.parametrize("header", ["Host:", "Host: a:b:c", "Host: [::1", "Host: [a:b]", "Host: [:::::]"])
 def test_a_malformed_host_header_is_refused(port: int, header: str) -> None:
     assert _send(port, "GET /api/v1/health HTTP/1.1", header).status == 400
@@ -224,6 +234,24 @@ def test_a_refused_request_has_one_request_record(port: int, caplog: pytest.LogC
         for record in records
     ] == [{"event": "request", "request_id": "refused-1", "method": "GET", "path": "/api/v1/repos", "status": 400}]
     assert reply.headers["x-request-id"] == "refused-1"
+
+
+def test_both_request_records_keep_an_encoded_question_mark_in_the_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    app = _app(tmp_path, monkeypatch)
+    client = as_httpx(TestClient(app, base_url="http://127.0.0.1", raise_server_exceptions=False))
+
+    with caplog.at_level(logging.INFO, logger="conformdag.platform.request"):
+        assert client.get("/api/v1/scans/a%3Fb").status_code == 404
+        monkeypatch.setattr(app.state, "session_factory", None)  # the same route now raises
+        assert client.get("/api/v1/scans/a%3Fb").status_code == 500
+
+    records = [record for record in caplog.records if record.name == "conformdag.platform.request"]
+    assert [(log_extra(record, "event"), log_extra(record, "path")) for record in records] == [
+        ("request", "/api/v1/scans/a?b"),
+        ("unhandled_exception", "/api/v1/scans/a?b"),
+    ]
 
 
 def test_repeated_host_headers_are_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
