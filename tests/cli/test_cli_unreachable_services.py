@@ -1,6 +1,8 @@
 """A service that cannot be reached, is silent or fails is reported as one error with exit code 2."""
 
+import functools
 import socket
+import subprocess
 import threading
 from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -11,9 +13,11 @@ import pytest
 from invalid_input_support import assert_one_error
 from typer.testing import CliRunner, Result
 
+from conformdag.agent import PrClient
 from conformdag.cli import app
 
 _KEY = "provider-key-value"
+_TOKEN = "github-token-value"
 
 
 @pytest.fixture(autouse=True)
@@ -154,3 +158,95 @@ def test_agent_run_reports_an_unusable_verifier_url(
 
     _assert_one_line(result, "verifier base URL or API key is not usable")
     assert "url-password" not in result.stderr
+
+
+def _with_remote(root: Path) -> Path:
+    """Commit the repository and give it a local remote to push to."""
+    remote = root.parent / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True, capture_output=True)
+    for arguments in (
+        ["init", "-q"],
+        ["config", "user.email", "agent@example.com"],
+        ["config", "user.name", "ConformDAG Agent"],
+        ["add", "-A"],
+        ["commit", "-q", "-m", "baseline"],
+        ["remote", "add", "origin", str(remote)],
+    ):
+        subprocess.run(["git", *arguments], cwd=root, check=True, capture_output=True)
+    return root
+
+
+def _run_agent_opening_a_pr(
+    root: Path, monkeypatch: pytest.MonkeyPatch, api_url: str, token: str = _TOKEN, repo: str = "acme/repo"
+) -> Result:
+    monkeypatch.setenv("CONFORMDAG_GITHUB_TOKEN", token)
+    monkeypatch.setenv("CONFORMDAG_GITHUB_REPO", repo)
+    monkeypatch.setattr("conformdag.agent.PrClient", functools.partial(PrClient, api_url=api_url))
+    return CliRunner().invoke(app, ["agent", "run", "--path", str(_with_remote(root)), "--no-verifier", "--open-pr"])
+
+
+def test_agent_run_reports_github_it_cannot_reach(
+    build_repository: Callable[[Path], Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, closed_url: str
+) -> None:
+    result = _run_agent_opening_a_pr(build_repository(tmp_path / "repo"), monkeypatch, closed_url)
+
+    _assert_one_line(result, "PR creation failed after pushing conformdag/fix")
+    assert result.stderr.endswith(": [Errno 111] Connection refused\n"), result.stderr
+
+
+def test_agent_run_reports_github_that_does_not_answer(
+    build_repository: Callable[[Path], Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, silent_url: str
+) -> None:
+    monkeypatch.setattr("conformdag.agent.pr.REQUEST_TIMEOUT", 0.5)
+
+    result = _run_agent_opening_a_pr(build_repository(tmp_path / "repo"), monkeypatch, silent_url)
+
+    _assert_one_line(result, "PR creation failed after pushing conformdag/fix")
+    assert result.stderr.endswith(": timed out\n"), result.stderr
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "expected"),
+    [
+        pytest.param(500, "rejected {authorization}", "PR creation failed (500)", id="server-error"),
+        pytest.param(201, "<html>{authorization}</html>", "without a pull request URL", id="not-json"),
+        pytest.param(201, "{}", "without a pull request URL", id="no-url"),
+        pytest.param(201, "[]", "without a pull request URL", id="not-an-object"),
+    ],
+)
+def test_agent_run_reports_a_github_answer_it_cannot_use(
+    build_repository: Callable[[Path], Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    answering: Callable[[int, str], str],
+    status: int,
+    body: str,
+    expected: str,
+) -> None:
+    result = _run_agent_opening_a_pr(build_repository(tmp_path / "repo"), monkeypatch, answering(status, body))
+
+    _assert_one_line(result, expected)
+    assert _TOKEN not in result.stderr
+
+
+def test_agent_run_does_not_repeat_a_token_that_cannot_be_sent(
+    build_repository: Callable[[Path], Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    answering: Callable[[int, str], str],
+) -> None:
+    # The library's error quotes the header. The colon keeps the check independent of redaction.
+    result = _run_agent_opening_a_pr(
+        build_repository(tmp_path / "repo"), monkeypatch, answering(201, "{}"), token=f"tok:{_TOKEN}\n"
+    )
+
+    _assert_one_line(result, "check the GitHub token")
+    assert _TOKEN not in result.stderr
+
+
+def test_agent_run_reports_an_unusable_repository_name(
+    build_repository: Callable[[Path], Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, closed_url: str
+) -> None:
+    result = _run_agent_opening_a_pr(build_repository(tmp_path / "repo"), monkeypatch, closed_url, repo="acme/repo\n")
+
+    _assert_one_line(result, "repository name or token is not usable")
