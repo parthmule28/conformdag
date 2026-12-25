@@ -73,13 +73,16 @@ class SemanticCache:
                 fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
     def _load_unlocked(self) -> dict[str, object]:
-        if not self.path.is_file():
+        """Return the stored entries; raise when the file holds something else, which is then never replaced."""
+        if not self.path.is_file() or not self.path.stat().st_size:
             return {}
         try:
             loaded: Any = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, TypeError, ValueError):
-            return {}
-        return cast(dict[str, object], loaded) if isinstance(loaded, dict) else {}
+        except (ValueError, RecursionError):
+            loaded = None
+        if not isinstance(loaded, dict):
+            raise ValueError("the file is not a JSON object, so it is left unchanged")
+        return cast(dict[str, object], loaded)
 
     def get(self, key: str) -> SemanticResponse | None:
         try:

@@ -129,6 +129,62 @@ def test_cache_handles_corrupt_and_non_mapping_files_gracefully(tmp_path: Path) 
     assert cache.get("missing") is None
 
 
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"[project]\nname = 'demo'\n",
+        b"[]",
+        b'"text"',
+        b"3",
+        b"null",
+        b"\n",
+        b"\xff\xfe\x00binary",
+        b"[" * 100_000,
+    ],
+    ids=("source", "array", "string", "number", "null", "blank-line", "not-utf-8", "deeply-nested"),
+)
+def test_cache_leaves_a_file_that_is_not_a_cache_unchanged(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, content: bytes
+) -> None:
+    path = tmp_path / "not-a-cache"
+    path.write_bytes(content)
+    cache = _owner().SemanticCache(path)
+
+    assert cache.get("key") is None
+    assert cache.put("key", _response()) is False
+    assert path.read_bytes() == content
+    assert f"semantic cache persistence failed for {path}" in caplog.text
+
+
+@pytest.mark.parametrize("content", [None, ""], ids=("missing", "empty"))
+def test_cache_fills_a_missing_or_empty_file(tmp_path: Path, content: str | None) -> None:
+    path = tmp_path / "semantic-cache.json"
+    if content is not None:
+        path.write_text(content, encoding="utf-8")
+    cache = _owner().SemanticCache(path)
+
+    assert cache.put("key", _response()) is True
+    assert cache.get("key") is not None
+
+
+def test_cache_leaves_a_file_it_cannot_read_unchanged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "semantic-cache.json"
+    path.write_text("{}", encoding="utf-8")
+    cache = _owner().SemanticCache(path)
+    read_text = Path.read_text
+
+    def refuse(self: Path, *args: Any, **kwargs: Any) -> str:
+        if self == path:
+            raise PermissionError("unreadable cache")
+        return read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", refuse)
+
+    assert cache.get("key") is None
+    assert cache.put("key", _response()) is False
+    assert path.read_bytes() == b"{}"
+
+
 def test_cache_concurrent_writes_merge_without_losing_entries(tmp_path: Path) -> None:
     owner = _owner()
     cache = owner.SemanticCache(tmp_path / "semantic-cache.json")

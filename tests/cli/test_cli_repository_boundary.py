@@ -397,6 +397,21 @@ def test_the_semantic_cache_must_stay_inside(
     assert_scanned(_scan(repository))
 
 
+def test_the_semantic_cache_never_replaces_a_source_file(
+    repository: Path, caller_server: ProviderStub, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv(KEY_NAME, CALLER_KEY)
+    _configure(repository, "semantic:\n  model: repo-model\n  cache_path: dags/violations.py\n")
+    source = (repository / "dags" / "violations.py").read_bytes()
+
+    result = _scan(repository, "--semantic", "--semantic-base-url", caller_server.url)
+
+    assert_scanned(result)
+    assert caller_server.authorizations
+    assert (repository / "dags" / "violations.py").read_bytes() == source
+    assert "semantic cache persistence failed" in caplog.text
+
+
 # What keeps working.
 
 
