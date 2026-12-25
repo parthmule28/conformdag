@@ -7,6 +7,7 @@ import logging
 import signal
 import threading
 import time
+import traceback
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -19,10 +20,14 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 from platform_api_support import as_httpx
-from sqlalchemy.exc import OperationalError
+from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
+from typer.testing import CliRunner
 
 from conformdag.application import EffectiveScanConfiguration, ScanExecutionResult, ScanOptions
+from conformdag.cli import app as cli_app
+from conformdag.config import load_project_config
 from conformdag.models import ScanReport
 from conformdag.platform import logging as platform_logging
 from conformdag.platform import runner as runner_module
@@ -37,6 +42,7 @@ from conformdag.platform.db import (
 )
 from conformdag.platform.domain import ScanStatus
 from conformdag.platform.logging import JsonFormatter
+from conformdag.platform.persistence import migrations
 from conformdag.platform.worker import RunnerOutcome, WorkerSettings
 
 _STALE = datetime(2020, 1, 1, tzinfo=UTC)
@@ -789,3 +795,148 @@ def test_runner_does_not_quote_dag_source_in_a_parser_warning(
     stderr = capsys.readouterr().err
     assert '"event": "scan_completed"' in stderr
     _assert_no_secret(records, stderr)
+
+
+# A key written into conformdag.yaml by mistake. It is not credential-shaped, so redaction cannot hide it.
+_CONFIG_KEY = "c44-config-key"
+_CONFIG_MISTAKES = {
+    "unknown-top-level-key": (f'api_key: "{_CONFIG_KEY}"\n', "api_key", "Extra inputs are not permitted"),
+    "wrong-nested-value": (
+        f'semantic:\n  max_input_tokens: "{_CONFIG_KEY}"\n',
+        "semantic.max_input_tokens",
+        "Input should be a valid integer",
+    ),
+    "duplicated-key": (
+        f'semantic:\n  api_key: "{_CONFIG_KEY}"\n  api_key: "other"\n',
+        "conformdag.yaml",
+        "line 4, column 3",
+    ),
+}
+
+
+def _write_config_mistake(platform: _Platform, mistake: str) -> None:
+    body = _CONFIG_MISTAKES[mistake][0]
+    (platform.root / "conformdag.yaml").write_text(f'config_version: "1"\n{body}', encoding="utf-8")
+
+
+@pytest.mark.parametrize("mistake", list(_CONFIG_MISTAKES))
+def test_a_key_written_into_the_project_config_is_named_but_not_repeated(
+    platform: _Platform, records: _Records, capsys: pytest.CaptureFixture[str], mistake: str
+) -> None:
+    _, name, complaint = _CONFIG_MISTAKES[mistake]
+    _write_config_mistake(platform, mistake)
+    platform.add_scan(ScanStatus.QUEUED)
+
+    _work(platform, _NO_HEARTBEAT)
+
+    relayed = capsys.readouterr().err
+    with platform.factory() as session:
+        scan = session.get(ScanRow, "scan")
+        assert scan is not None
+        assert (scan.status, scan.attempts) == ("failed", 1)  # not requeued
+        stored = str(scan.error)
+    response = as_httpx(_client(platform)).get("/api/v1/scans/scan")
+    assert response.status_code == 200
+    cli = CliRunner().invoke(cli_app, ["scan", "--path", str(platform.root)])
+
+    outputs = {
+        "runner records": relayed,
+        "worker records": "\n".join(records.lines),
+        "stored scan error": stored,
+        "scan status response": response.text,
+        "cli stderr": cli.stderr,
+    }
+    for where, output in outputs.items():
+        assert _CONFIG_KEY not in output, where
+    assert cli.exit_code == 2
+    child = [cast("dict[str, object]", json.loads(line)) for line in relayed.splitlines() if line.startswith("{")]
+    completed = next(record for record in child if record["event"] == "scan_completed")
+    errors = {
+        "runner record": completed["error"],
+        "worker record": records.only("scan_finished")["error"],
+        "stored scan error": stored,
+        "scan status response": response.json()["error"],
+        "cli stderr": cli.stderr,
+    }
+    for where, error in errors.items():
+        assert name in cast("str", error), where
+        assert complaint in cast("str", error), where
+
+
+def test_a_failing_statement_does_not_repeat_its_parameters(platform: _Platform) -> None:
+    factory = migrations.create_session_factory(platform.dsn)
+    statement = text("INSERT INTO findings (explanation) VALUES (:explanation)")
+
+    with factory() as session, pytest.raises(SQLAlchemyError) as failed:
+        session.execute(statement, {"explanation": _SOURCE_LITERAL})
+
+    printed = "".join(traceback.format_exception(failed.value))
+    assert "INSERT INTO findings" in printed
+    assert _SOURCE_LITERAL not in printed
+
+
+def test_a_failing_migration_lock_does_not_repeat_the_dsn(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The lock key is the DSN itself. SQLite has no ``pg_advisory_lock``, so the real statement fails."""
+
+    def sqlite_engine(_url: str, **options: Any) -> Engine:
+        return create_engine("sqlite://", **options)
+
+    monkeypatch.setattr(migrations, "create_engine", sqlite_engine)
+
+    with pytest.raises(OperationalError) as failed, migrations.migration_lock(_SECRET_DSN):
+        pytest.fail("the lock statement should have failed")
+
+    printed = "".join(traceback.format_exception(failed.value))
+    assert "pg_advisory_lock" in printed
+    assert _DSN_PASSWORD not in printed
+
+
+# Each file holds the planted value where ruamel's own message would quote it, when it quotes at all.
+_MALFORMED_CONFIGS = {
+    "duplicate-key": (f'semantic:\n  api_key: "{_CONFIG_KEY}"\n  api_key: "other"\n', ", line 3, column 3"),
+    "unknown-tag": (f"semantic: !{_CONFIG_KEY} {{}}\n", ", line 1, column 11"),
+    "undefined-alias": (f"semantic: *{_CONFIG_KEY}\n", ", line 1, column 11"),
+    "unclosed-bracket": (f"semantic: [{_CONFIG_KEY}\n", ", line 2, column 1"),
+    "control-character": (f"semantic: {_CONFIG_KEY}\x07\n", ""),
+    "int-tag": (f"semantic: !!int {_CONFIG_KEY}\n", ""),
+    "float-tag": (f"semantic: !!float {_CONFIG_KEY}\n", ""),
+    "bool-tag": (f"semantic: !!bool {_CONFIG_KEY}\n", ""),
+}
+
+
+@pytest.mark.parametrize("mistake", list(_MALFORMED_CONFIGS))
+def test_a_malformed_project_config_is_located_but_never_quoted(tmp_path: Path, mistake: str) -> None:
+    body, position = _MALFORMED_CONFIGS[mistake]
+    config = tmp_path / "conformdag.yaml"
+    config.write_text(body, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="^invalid YAML in ") as rejected:
+        load_project_config(config)
+
+    assert str(rejected.value) == f"invalid YAML in conformdag.yaml{position}"
+    assert _CONFIG_KEY not in "".join(traceback.format_exception(rejected.value))
+
+
+@pytest.mark.parametrize("command", ["scan", "fix"])
+def test_a_malformed_project_config_is_a_command_line_input_error(platform: _Platform, command: str) -> None:
+    _write_config_mistake(platform, "duplicated-key")
+
+    result = CliRunner().invoke(cli_app, [command, "--path", str(platform.root)])
+
+    assert result.exit_code == 2
+    assert result.stderr == "error: invalid YAML in conformdag.yaml, line 4, column 3\n"
+
+
+def test_doctor_reports_a_malformed_project_config_as_a_failed_check(
+    platform: _Platform, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_config_mistake(platform, "duplicated-key")
+    monkeypatch.chdir(platform.root)
+    monkeypatch.delenv("CONFORMDAG_PLATFORM_DSN", raising=False)
+
+    result = CliRunner().invoke(cli_app, ["doctor"])
+
+    assert result.exit_code == 1
+    printed = " ".join(result.output.split())
+    assert "FAIL config: invalid YAML in conformdag.yaml, line 4, column 3" in printed
+    assert _CONFIG_KEY not in printed
