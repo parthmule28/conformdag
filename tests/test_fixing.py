@@ -1015,12 +1015,12 @@ def test_apply_verified_refuses_unparsable_content(tmp_path: Path) -> None:
     from conformdag.fixing import engine as engine_module
 
     apply_verified = cast(
-        "Callable[[Path, dict[str, str]], list[str]]",
+        "Callable[[Path, dict[str, str], dict[str, object]], list[str]]",
         engine_module.__dict__["_apply_verified"],
     )
 
     with pytest.raises(ValueError, match="unparsable"):
-        apply_verified(tmp_path, {"dags/bad.py": "def broken(:\n"})
+        apply_verified(tmp_path, {"dags/bad.py": "def broken(:\n"}, {})
 
     assert list(tmp_path.rglob("*")) == []
 

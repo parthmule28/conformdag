@@ -589,14 +589,14 @@ def _holds(path: Path, data: bytes) -> bool:
         return False
 
 
-def _apply_verified(root: Path, verified: dict[str, str], sources: Mapping[str, _Source] | None = None) -> list[str]:
+def _apply_verified(root: Path, verified: dict[str, str], sources: Mapping[str, _Source]) -> list[str]:
     """Write verified contents after parsing each one as a final safety assertion.
 
     Args:
         root: Repository root to write into.
         verified: Verified per-file contents.
         sources: The files as read before the scan. A file that no longer holds those
-            bytes, or has no entry, is left alone.
+            bytes is left alone.
 
     Returns:
         The sorted repository-relative paths that were written.
@@ -612,8 +612,8 @@ def _apply_verified(root: Path, verified: dict[str, str], sources: Mapping[str, 
             raise ValueError(f"refusing to apply unparsable verified content for {relative}: {exc}") from exc
     written: list[str] = []
     for relative, content in sorted(verified.items()):
-        source = (sources or {}).get(relative)
-        if source is not None and _holds(root / relative, source.data):
+        source = sources[relative]
+        if _holds(root / relative, source.data):
             (root / relative).write_bytes(content.encode(source.codec))
             written.append(relative)
     return written
