@@ -331,3 +331,34 @@ def test_a_default_that_an_unread_argument_may_replace_is_not_certain(
 
     assert exit_code == 0, [finding.explanation for finding in report.findings if finding.status != "PASS"]
     assert [issue.code for issue in report.issues] == ["SETTINGS_NOT_CHECKED"]
+
+
+def test_a_doubtful_timeout_outside_the_bounds_is_left_to_the_developer(
+    tmp_path: Path, build_repository: Callable[[Path], Path]
+) -> None:
+    setup = "LIMIT = timedelta(days=90)\nif check():\n    LIMIT = timedelta(days=91)\n"
+    source = _source(setup, "retries=1, execution_timeout=LIMIT")
+
+    exit_code, report = _scan(tmp_path, build_repository, source)
+
+    [failed] = [finding for finding in report.findings if finding.status == "FAIL"]
+    assert exit_code == 1
+    assert failed.fix is not None and failed.fix.action is RemediationAction.MANUAL
+    run_fix(tmp_path, apply=True)
+    assert (tmp_path / "dags" / "violations.py").read_text(encoding="utf-8") == source
+
+
+@pytest.mark.parametrize(
+    ("first", "join"),
+    [("['x']", "{0} + {0}"), ("['x']", "[*{0}, *{0}]"), ("'x'", "f'{{{0}}}{{{0}}}'")],
+    ids=["lists", "unpacked lists", "text"],
+)
+def test_a_value_that_grows_too_large_is_unknown(first: str, join: str) -> None:
+    # Each name doubles the one before. Without a limit the last would have a million entries.
+    names = [f"A{index} = {join.format(f'A{index - 1}')}" for index in range(1, 21)]
+    tags = "A20" if first.startswith("[") else "[A20]"
+
+    [dag] = _model("\n".join([f"A0 = {first}", *names, f'DAG("a", tags={tags})'])).dags
+
+    assert sum(map(len, dag.tags)) <= 10_000
+    assert "tags" in dag.unknown or dag.doubtful("tags")
