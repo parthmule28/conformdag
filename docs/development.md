@@ -26,6 +26,7 @@ Run `mise run setup` rather than relying on `uv run`: a plain `uv run` does not 
 | `mise run test:postgres` | PostgreSQL suite |
 | `mise run test:stress` | Repeated races on PostgreSQL |
 | `mise run test:runtime` | Docker and Airflow suite |
+| `mise run test:runtime-smoke` | Load the shipped DAGs and the `fix --apply` output in the Airflow image; needs `CONFORMDAG_RUNTIME_PROFILE=3.3.0` |
 | `mise run architecture` | Check which layer imports which; `mise run test` covers it too |
 | `mise run schema:update` | Regenerate `schemas/`; `mise run schema` only checks them |
 | `mise run api-types` | Regenerate the OpenAPI snapshot and TypeScript types; `--check` only checks them |

@@ -134,3 +134,20 @@ Both built-in community references, `community` and `builtin:community`, are sup
 Airflow profile `3.3.0` is the maintained supported runtime profile, with no C30 removal scheduled; the release evidence is recorded in [`docs/release.md`](release.md) and the profile owner is [`runtime/profiles.py`](../src/conformdag/runtime/profiles.py). Its first-introduced version is unknown; it is verified in `v0.1.0-beta.1`. Airflow `2.11.2` was removed before publication and is unsupported; the release record explicitly says it was removed before publication. Do not treat historical build or benchmark references as support evidence.
 
 The stable `/api/v1` contract and its documented field semantics remain supported; no route or field removal is scheduled in C30. The frontend client is an internal consumer ([`frontend/src/api.ts`](../frontend/src/api.ts)); it does not establish the full set of external clients. External repositories, user packs, stored reports, and downstream Python imports are not exhaustively observable, so no external usage count or claim of complete consumer discovery is made. Earliest verified `/api/v1` evidence is `v1.0.0-beta.1`; first-introduced version is unknown.
+
+### The `owner` argument of `DAG()`
+
+Airflow reads a DAG's owner from `default_args["owner"]`. Airflow `3.3.0` does not accept `owner` as
+a `DAG()` argument, so such a file does not load. Releases up to `1.0.0b1` accepted `DAG(owner=...)`
+as an approved owner, and `fix --apply` in `1.0.0b1` wrote it.
+
+After `1.0.0b1`, `effective-owner` reports `DAG(owner=...)` as a `FAIL`, whatever else the call says.
+Run `conformdag fix --apply` to move the value into `default_args`; DAGs that `1.0.0b1` changed are
+repaired the same way. The fix keeps the value when the policy allows it. If it cannot edit safely,
+it leaves the file unchanged and reports a residual, and you move the value by hand.
+
+- Such a finding has its own fingerprint, so a suppression or baseline entry written for the earlier
+  finding no longer matches it.
+- In the remediation payload of `required-owner`, `kwarg` is now `default_args`.
+- Parse cache entries written by an earlier release are not read. The first scan after an upgrade
+  parses every file again.

@@ -143,6 +143,8 @@ Before you rely on a check:
 - `forbidden_calls` and `patterns` match a call as written. `requests.get` does not match
   `from requests import get`, so list each spelling.
 - `sensitive-logging` does not inspect logging calls, and `logging_calls` has no effect.
+- `effective-owner` reads `default_args["owner"]`. It fails a `DAG(owner=...)` argument, which
+  Airflow does not accept.
 - Owner, tag, start-date and catchup checks read `DAG(...)` calls only. They report nothing for
   a `@dag` function.
 - A deterministic policy with no `deterministic_checks` is skipped, unless its ID has a

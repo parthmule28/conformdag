@@ -652,6 +652,12 @@ def test_owner_codemod_moves_the_dag_argument_into_default_args(body: str, expec
     assert _with_owner(body) == expected
 
 
+def test_owner_codemod_replaces_the_right_text_after_non_ascii_text_on_the_line() -> None:
+    body = "dag = DAG('é数据', default_args={'é数据': 'é', 'owner': 'a'}, owner='é数据', catchup=False)"
+
+    assert _with_owner(body) == "dag = DAG('é数据', default_args={'é数据': 'é', 'owner': \"platform\"}, catchup=False)"
+
+
 @pytest.mark.parametrize(
     ("body", "expected"),
     [
