@@ -34,15 +34,19 @@ run = "uv run pyright"
 
 [tasks.test]
 description = "Run fast tests"
-run = "uv run pytest -m 'not runtime and not postgres'"
+run = "uv run pytest -m 'not runtime and not postgres and not stress'"
 
 [tasks."test:coverage"]
 description = "Run core tests with the 90 percent coverage gate"
-run = "uv run pytest -m 'not runtime and not postgres' --cov=conformdag --cov-report=term-missing --cov-fail-under=90"
+run = "uv run pytest -m 'not runtime and not postgres and not stress' --cov=conformdag --cov-report=term-missing --cov-fail-under=90"
 
 [tasks."test:postgres"]
 description = "Run the explicit live PostgreSQL 17 integration suite"
 run = "uv run pytest -m postgres"
+
+[tasks."test:stress"]
+description = "Repeat the PostgreSQL concurrency scenarios against the guarded test service"
+run = "uv run pytest -m stress"
 
 [tasks."test:runtime"]
 description = "Run Docker/Airflow runtime tests"
