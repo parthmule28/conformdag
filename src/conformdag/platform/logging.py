@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -71,6 +72,18 @@ class JsonFormatter(logging.Formatter):
         if record.exc_info:
             payload["exc_info"] = _sanitize_structured_value(self.formatException(record.exc_info))
         return json.dumps(payload, default=str)
+
+
+def log_event(logger: logging.Logger, event: str, level: int = logging.INFO, /, **fields: object) -> None:
+    """Log one lifecycle record whose message is its event name. A ``None`` field is left out."""
+    present = {name: value for name, value in fields.items() if value is not None}
+    logger.log(level, event, extra={"event": event, **present})
+
+
+def stopwatch() -> Callable[[], float]:
+    """Start timing. Calling the result gives the milliseconds elapsed on the monotonic clock."""
+    started = time.monotonic()
+    return lambda: round((time.monotonic() - started) * 1000, 1)
 
 
 def install_json_logging() -> None:

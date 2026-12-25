@@ -1,0 +1,729 @@
+"""Platform log events: one documented name and field set per lifecycle step, and no secrets."""
+
+from __future__ import annotations
+
+import json
+import logging
+import signal
+import threading
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, NoReturn, cast
+
+import pytest
+from fastapi.testclient import TestClient
+from platform_api_support import as_httpx
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session, sessionmaker
+
+from conformdag.application import EffectiveScanConfiguration, ScanExecutionResult, ScanOptions
+from conformdag.models import ScanReport
+from conformdag.platform import logging as platform_logging
+from conformdag.platform import runner as runner_module
+from conformdag.platform import worker as worker_module
+from conformdag.platform.app import PlatformSettings, create_app
+from conformdag.platform.db import (
+    RepositoryRow,
+    ScanRow,
+    initialize_session_factory,
+    transition_running_scan,
+    transition_scan_to_cancelled,
+)
+from conformdag.platform.domain import ScanStatus
+from conformdag.platform.logging import JsonFormatter
+from conformdag.platform.worker import RunnerOutcome, WorkerSettings
+
+_STALE = datetime(2020, 1, 1, tzinfo=UTC)
+
+_DSN_PASSWORD = "c44-dsn-password"
+_BEARER = "c44-admin-bearer"
+_ERROR_CREDENTIAL = "c44-error-credential"
+# Not credential-shaped, so only keeping source out of logs can hide it.
+_SOURCE_LITERAL = "c44-dag-source-literal"
+_SECRET_DSN = f"postgresql://platform:{_DSN_PASSWORD}@db.internal:5432/conformdag"
+_ECHOED_ERROR = f"cannot reach {_SECRET_DSN} (Authorization: Bearer {_BEARER}) password={_ERROR_CREDENTIAL}"
+
+
+# A heartbeat that runs after the runner has recorded its outcome but before it has exited makes the worker
+# report it lost and stop it. Tests with a real runner child poll too rarely to hit that.
+_NO_HEARTBEAT = WorkerSettings(poll_seconds=60, idle_seconds=120)
+
+
+class _Records(logging.Handler):
+    """Every platform record, exactly as the production formatter writes it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setFormatter(JsonFormatter())
+        self.lines: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.lines.append(self.format(record))
+
+    def payloads(self) -> list[dict[str, object]]:
+        return [cast("dict[str, object]", json.loads(line)) for line in self.lines]
+
+    def events(self) -> list[object]:
+        return [payload.get("event") for payload in self.payloads()]
+
+    def only(self, event: str) -> dict[str, object]:
+        matching = [payload for payload in self.payloads() if payload.get("event") == event]
+        assert len(matching) == 1, f"expected one {event!r} record, got {self.events()}"
+        return matching[0]
+
+
+@pytest.fixture(name="records", autouse=True)
+def records_fixture() -> Iterator[_Records]:
+    logger = logging.getLogger("conformdag")
+    handler = _Records()
+    handlers, level, propagate = logger.handlers[:], logger.level, logger.propagate
+    # An earlier test can leave the stream handler bound to its closed capture stream. Emitting to it
+    # makes logging print the exception being handled, unredacted, into this test's stderr.
+    logger.handlers[:] = [handler]
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    try:
+        yield handler
+    finally:
+        logger.handlers[:] = handlers
+        logger.setLevel(level)
+        logger.propagate = propagate
+
+
+@dataclass(frozen=True)
+class _Platform:
+    """One migrated database with a scannable repository, plus the other writers that can race a scan."""
+
+    factory: sessionmaker[Session]
+    dsn: str
+    root: Path
+
+    def add_scan(self, status: ScanStatus, *, attempts: int = 0, claimed_at: datetime | None = None) -> None:
+        with self.factory() as session:
+            session.add(
+                ScanRow(id="scan", repository_id="repo", status=status.value, attempts=attempts, claimed_at=claimed_at)
+            )
+            session.commit()
+
+    def scan_status(self) -> str:
+        with self.factory() as session:
+            scan = session.get(ScanRow, "scan")
+            assert scan is not None
+            return scan.status
+
+    def succeed(self) -> None:
+        with self.factory() as session:
+            assert transition_running_scan(session, "scan", ScanStatus.SUCCEEDED, expected_attempt=1)
+
+    def cancel(self) -> None:
+        with self.factory() as session:
+            assert transition_scan_to_cancelled(session, "scan")
+
+    def reclaim(self) -> None:
+        with self.factory() as session:
+            scan = session.get(ScanRow, "scan")
+            assert scan is not None
+            scan.attempts += 1
+            session.commit()
+
+    def remove_scan(self) -> None:
+        with self.factory() as session:
+            scan = session.get(ScanRow, "scan")
+            assert scan is not None
+            session.delete(scan)
+            session.commit()
+
+    def remove_repository(self) -> None:
+        with self.factory() as session:
+            repository = session.get(RepositoryRow, "repo")
+            assert repository is not None
+            session.delete(repository)
+            session.commit()
+
+    def add_to_dag(self, text: str) -> None:
+        dag = self.root / "dags/violations.py"
+        dag.write_text(dag.read_text(encoding="utf-8") + text, encoding="utf-8")
+
+
+@pytest.fixture(name="platform")
+def platform_fixture(tmp_path: Path, build_repository: Callable[[Path], Path]) -> _Platform:
+    root = build_repository(tmp_path / "repository")
+    dsn = f"sqlite:///{tmp_path / 'observability.sqlite'}"
+    factory = initialize_session_factory(dsn)
+    with factory() as session:
+        session.add(
+            RepositoryRow(id="repo", name="observability", path=str(root), policy_pack=str(root / "policies/pack.yaml"))
+        )
+        session.commit()
+    return _Platform(factory, dsn, root)
+
+
+class _ExitedProcess:
+    """A runner child that has already exited."""
+
+    def __init__(self, returncode: int = 0, stderr: str = "") -> None:
+        self.returncode = returncode
+        self._stderr = stderr
+
+    def communicate(self, timeout: float | None = None) -> tuple[str, str]:
+        _ = timeout
+        return "", self._stderr
+
+    def poll(self) -> int:
+        return self.returncode
+
+
+def _spawn(monkeypatch: pytest.MonkeyPatch, process: _ExitedProcess) -> None:
+    def popen(*_args: object, **_kwargs: object) -> _ExitedProcess:
+        return process
+
+    monkeypatch.setattr(worker_module.subprocess, "Popen", popen)
+
+
+def _child(monkeypatch: pytest.MonkeyPatch, outcome: RunnerOutcome, act: Callable[[], None] = lambda: None) -> None:
+    """Replace the runner subprocess: run ``act`` while the child "runs", then report ``outcome``."""
+
+    def execute(*_args: object) -> RunnerOutcome:
+        act()
+        return outcome
+
+    monkeypatch.setattr(worker_module, "execute_claimed_scan", execute)
+
+
+def _work(platform: _Platform, settings: WorkerSettings | None = None) -> None:
+    worker_module.run_worker_once(platform.factory, platform.dsn, settings or WorkerSettings())
+
+
+def _run(platform: _Platform) -> int:
+    return runner_module.execute_scan("scan", platform.dsn, claim_attempt=1)
+
+
+def _during_application(monkeypatch: pytest.MonkeyPatch, act: Callable[[], None]) -> None:
+    real = runner_module.execute_application_scan
+
+    def execute(options: ScanOptions, configuration: EffectiveScanConfiguration, **kwargs: Any) -> ScanExecutionResult:
+        act()
+        return real(options, configuration, **kwargs)
+
+    monkeypatch.setattr(runner_module, "execute_application_scan", execute)
+
+
+def _during_ingest(monkeypatch: pytest.MonkeyPatch, act: Callable[[], None]) -> None:
+    real = cast("Callable[[Session, ScanRow, ScanReport], None]", runner_module.__dict__["_ingest"])
+
+    def ingest(session: Session, scan: ScanRow, report: ScanReport) -> None:
+        act()
+        real(session, scan, report)
+
+    monkeypatch.setattr(runner_module, "_ingest", ingest)
+
+
+def _raise(message: str) -> NoReturn:
+    raise RuntimeError(message)
+
+
+def _client(platform: _Platform) -> TestClient:
+    return TestClient(
+        create_app(platform.factory, PlatformSettings(dsn=platform.dsn, admin_token="secret-token")),
+        raise_server_exceptions=False,
+    )
+
+
+def _health_request(platform: _Platform, _monkeypatch: pytest.MonkeyPatch) -> None:
+    as_httpx(_client(platform)).get("/api/v1/health", headers={"X-Request-ID": "req-1"})
+
+
+def _crashing_request(platform: _Platform, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = _client(platform)
+    monkeypatch.setattr(cast("Any", client.app).state, "session_factory", lambda: _raise("first line\nsecond line"))
+    as_httpx(client).get("/api/v1/repos", headers={"X-Request-ID": "req-2"})
+
+
+def _idle(platform: _Platform, _monkeypatch: pytest.MonkeyPatch) -> None:
+    _work(platform)
+
+
+def _claim(platform: _Platform, monkeypatch: pytest.MonkeyPatch) -> None:
+    platform.add_scan(ScanStatus.QUEUED)
+    _child(monkeypatch, RunnerOutcome(), platform.succeed)
+    _work(platform)
+
+
+def _retry_claim(platform: _Platform, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A requeued scan has a higher attempt but is not a reclaim."""
+    platform.add_scan(ScanStatus.QUEUED, attempts=1)
+    _child(monkeypatch, RunnerOutcome())
+    _work(platform)
+
+
+def _reclaim(platform: _Platform, monkeypatch: pytest.MonkeyPatch) -> None:
+    platform.add_scan(ScanStatus.RUNNING, attempts=1, claimed_at=_STALE)
+    _child(monkeypatch, RunnerOutcome())
+    _work(platform)
+
+
+def _abandon(platform: _Platform, _monkeypatch: pytest.MonkeyPatch) -> None:
+    platform.add_scan(ScanStatus.RUNNING, attempts=3, claimed_at=_STALE)
+    _work(platform, WorkerSettings(max_attempts=3))
+
+
+def _time_out(platform: _Platform, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Drive the real deadline branch: the second clock read is already past it."""
+    platform.add_scan(ScanStatus.QUEUED)
+    _spawn(monkeypatch, _ExitedProcess())
+    monkeypatch.setattr(worker_module, "time", SimpleNamespace(monotonic=iter((0.0, 31.0)).__next__))
+    _work(platform, WorkerSettings(timeout_seconds=30, max_attempts=1))
+
+
+def _stop(platform: _Platform, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(worker_module, "_shutdown_requested", threading.Event())
+    previous = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)}
+    worker_module.request_shutdown()
+    try:
+        worker_module.run_worker(platform.factory, platform.dsn, WorkerSettings())
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+
+
+def _runner(platform: _Platform, _monkeypatch: pytest.MonkeyPatch) -> None:
+    platform.add_scan(ScanStatus.RUNNING, attempts=1)
+    assert _run(platform) == 0
+
+
+@dataclass(frozen=True)
+class _Event:
+    """How to produce one event, and everything its record must hold."""
+
+    drive: Callable[[_Platform, pytest.MonkeyPatch], None]
+    logger: str
+    level: str
+    values: Mapping[str, object] = field(default_factory=dict[str, object])
+    measured: Mapping[str, type] = field(default_factory=dict[str, type])
+    message: str | None = None
+
+
+def _identity(attempt: int) -> dict[str, object]:
+    return {"scan_id": "scan", "repository_id": "repo", "attempt": attempt}
+
+
+_EVENTS: dict[str, _Event] = {
+    "request": _Event(
+        _health_request,
+        "conformdag.platform.request",
+        "INFO",
+        {"request_id": "req-1", "method": "GET", "path": "/api/v1/health", "status": 200},
+        {"duration_ms": float},
+        message="request",
+    ),
+    "unhandled_exception": _Event(
+        _crashing_request,
+        "conformdag.platform.request",
+        "ERROR",
+        {
+            "request_id": "req-2",
+            "method": "GET",
+            "path": "/api/v1/repos",
+            "status": 500,
+            "error": "first line\nsecond line",
+        },
+        {"duration_ms": float, "exc_info": str},
+        message="request",
+    ),
+    "scan_claimed": _Event(_claim, "conformdag.worker", "INFO", _identity(1)),
+    "scan_reclaimed": _Event(_reclaim, "conformdag.worker", "WARNING", _identity(2)),
+    "scan_abandoned": _Event(
+        _abandon,
+        "conformdag.worker",
+        "WARNING",
+        {**_identity(3), "status": "failed", "error": "abandoned by a previous worker; attempt budget exhausted"},
+    ),
+    "scan_timed_out": _Event(_time_out, "conformdag.worker", "WARNING", _identity(1)),
+    "scan_finished": _Event(
+        _claim, "conformdag.worker", "INFO", {**_identity(1), "status": "succeeded"}, {"duration_ms": float}
+    ),
+    "worker_stopped": _Event(
+        _stop, "conformdag.worker", "INFO", message="worker drained the in-flight scan and shut down"
+    ),
+    "scan_started": _Event(_runner, "conformdag.runner", "INFO", _identity(1)),
+    "scan_completed": _Event(
+        _runner, "conformdag.runner", "INFO", {**_identity(1), "status": "succeeded"}, {"duration_ms": float}
+    ),
+}
+
+
+@pytest.mark.parametrize("event", list(_EVENTS))
+def test_event_record_has_exactly_its_documented_fields(
+    platform: _Platform, monkeypatch: pytest.MonkeyPatch, records: _Records, event: str
+) -> None:
+    case = _EVENTS[event]
+
+    case.drive(platform, monkeypatch)
+
+    assert all("\n" not in line for line in records.lines)
+    assert set(records.events()) <= set(_EVENTS)
+    payload = records.only(event)
+    assert set(payload) == {"ts", "level", "logger", "message", "event", *case.values, *case.measured}
+    assert (payload["logger"], payload["level"]) == (case.logger, case.level)
+    assert payload["message"] == (case.message or event)
+    for name, value in case.values.items():
+        assert (type(payload[name]), payload[name]) == (type(value), value), name
+    for name, kind in case.measured.items():
+        assert type(payload[name]) is kind, name
+
+
+@pytest.mark.parametrize(
+    ("drive", "events"),
+    [
+        (_idle, []),
+        (_claim, ["scan_claimed", "scan_finished"]),
+        (_retry_claim, ["scan_claimed", "scan_finished"]),
+        (_reclaim, ["scan_claimed", "scan_reclaimed", "scan_finished"]),
+        (_abandon, ["scan_abandoned"]),
+        (_time_out, ["scan_claimed", "scan_timed_out", "scan_finished"]),
+    ],
+    ids=["idle", "queued-claim", "retry-claim", "reclaim", "abandon", "timeout"],
+)
+def test_worker_names_each_lifecycle_step_once(
+    platform: _Platform,
+    monkeypatch: pytest.MonkeyPatch,
+    records: _Records,
+    drive: Callable[[_Platform, pytest.MonkeyPatch], None],
+    events: list[str],
+) -> None:
+    drive(platform, monkeypatch)
+
+    assert records.events() == events
+
+
+def test_worker_reports_no_abandonment_it_could_not_commit(
+    platform: _Platform, monkeypatch: pytest.MonkeyPatch, records: _Records
+) -> None:
+    platform.add_scan(ScanStatus.RUNNING, attempts=3, claimed_at=_STALE)
+
+    def commit(_session: Session) -> None:
+        raise OperationalError("COMMIT", {}, Exception("server closed the connection"))
+
+    monkeypatch.setattr(Session, "commit", commit)
+
+    with pytest.raises(OperationalError):
+        _work(platform, WorkerSettings(max_attempts=3))
+
+    assert records.events() == []
+    assert platform.scan_status() == "running"
+
+
+@dataclass(frozen=True)
+class _Completion:
+    """One way a runner can end, and what its single completion record must say."""
+
+    status: str
+    exit_code: int
+    error: str | None = None
+    broken_dag: bool = False
+    during_application: Callable[[_Platform], None] | None = None
+    during_ingest: Callable[[_Platform], None] | None = None
+
+
+def _fail(_platform: _Platform) -> None:
+    _raise("controlled failure")
+
+
+def _cancel_then_fail(platform: _Platform) -> None:
+    platform.cancel()
+    _raise("controlled failure")
+
+
+_COMPLETIONS: dict[str, _Completion] = {
+    "succeeded": _Completion("succeeded", 0),
+    "failed-on-exception": _Completion("failed", 1, "controlled failure", during_application=_fail),
+    "incomplete-report": _Completion("failed", 1, "PARSE_ERROR", broken_dag=True),
+    "cancelled-before-recording": _Completion("cancelled", 0, during_application=_Platform.cancel),
+    "cancelled-while-recording": _Completion("cancelled", 0, during_ingest=_Platform.cancel),
+    "incomplete-cancelled-before-recording": _Completion(
+        "cancelled", 0, broken_dag=True, during_application=_Platform.cancel
+    ),
+    "incomplete-cancelled-while-recording": _Completion(
+        "cancelled", 0, "PARSE_ERROR", broken_dag=True, during_ingest=_Platform.cancel
+    ),
+    "exception-after-cancel": _Completion("cancelled", 0, "controlled failure", during_application=_cancel_then_fail),
+    "reclaimed-by-newer-attempt": _Completion("running", 0, during_application=_Platform.reclaim),
+    "repository-disappeared": _Completion("failed", 2, "repository row disappeared"),
+}
+
+
+def _arrange(platform: _Platform, monkeypatch: pytest.MonkeyPatch, path: str) -> _Completion:
+    case = _COMPLETIONS[path]
+    platform.add_scan(ScanStatus.RUNNING, attempts=1)
+    if case.broken_dag:
+        platform.add_to_dag("def broken(:\n")
+    if path == "repository-disappeared":
+        platform.remove_repository()
+    if (act := case.during_application) is not None:
+        _during_application(monkeypatch, lambda: act(platform))
+    if (record := case.during_ingest) is not None:
+        _during_ingest(monkeypatch, lambda: record(platform))
+    return case
+
+
+@pytest.mark.parametrize("path", list(_COMPLETIONS))
+def test_runner_logs_one_completion_with_the_persisted_status(
+    platform: _Platform, monkeypatch: pytest.MonkeyPatch, records: _Records, path: str
+) -> None:
+    case = _arrange(platform, monkeypatch, path)
+
+    assert _run(platform) == case.exit_code
+
+    completed = records.only("scan_completed")
+    assert completed["status"] == platform.scan_status() == case.status
+    assert {name: completed[name] for name in _identity(1)} == _identity(1)
+    assert cast("float", completed["duration_ms"]) >= 0
+    if case.error is None:
+        assert "error" not in completed
+    else:
+        assert case.error in cast("str", completed["error"])
+
+
+def _fail_status_reads_after_a_refused_transition(monkeypatch: pytest.MonkeyPatch, module: Any) -> None:
+    """The database goes away just before the read that only feeds the log record."""
+    real_transition = module.transition_running_scan
+    real_scalar = Session.scalar
+
+    def scalar(session: Session, statement: Any, *args: Any, **kwargs: Any) -> Any:
+        if str(statement).startswith("SELECT scans.status"):
+            raise OperationalError("SELECT scans.status", {}, Exception("server closed the connection"))
+        return real_scalar(session, statement, *args, **kwargs)
+
+    def transition(*args: Any, **kwargs: Any) -> bool:
+        applied = cast("bool", real_transition(*args, **kwargs))
+        if not applied:
+            monkeypatch.setattr(Session, "scalar", scalar)
+        return applied
+
+    monkeypatch.setattr(module, "transition_running_scan", transition)
+
+
+@pytest.mark.parametrize(
+    "path", ["cancelled-while-recording", "exception-after-cancel", "incomplete-cancelled-while-recording"]
+)
+def test_runner_ends_the_same_when_the_status_read_for_its_log_fails(
+    platform: _Platform, monkeypatch: pytest.MonkeyPatch, records: _Records, path: str
+) -> None:
+    case = _arrange(platform, monkeypatch, path)
+    _fail_status_reads_after_a_refused_transition(monkeypatch, runner_module)
+
+    assert _run(platform) == case.exit_code
+
+    assert "status" not in records.only("scan_completed")
+    assert platform.scan_status() == case.status
+
+
+def test_runner_reports_no_completion_when_it_could_not_record_one(
+    platform: _Platform, monkeypatch: pytest.MonkeyPatch, records: _Records
+) -> None:
+    platform.add_scan(ScanStatus.RUNNING, attempts=1)
+
+    def crash() -> None:
+        raise LookupError("database went away")
+
+    _during_ingest(monkeypatch, crash)
+
+    with pytest.raises(LookupError, match="database went away"):
+        _run(platform)
+
+    assert records.events() == ["scan_started"]
+
+
+def test_runner_reports_no_status_for_a_scan_deleted_with_its_repository(
+    platform: _Platform, monkeypatch: pytest.MonkeyPatch, records: _Records
+) -> None:
+    """PostgreSQL deletes a repository's scans with it. SQLite here does not, so the test does."""
+    platform.add_scan(ScanStatus.RUNNING, attempts=1)
+    platform.remove_repository()
+    real = runner_module.transition_running_scan
+
+    def delete_scan_then_write(*args: Any, **kwargs: Any) -> bool:
+        platform.remove_scan()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(runner_module, "transition_running_scan", delete_scan_then_write)
+
+    assert _run(platform) == 2
+
+    assert "status" not in records.only("scan_completed")
+
+
+def _cancel_before_the_worker_writes(platform: _Platform, monkeypatch: pytest.MonkeyPatch) -> None:
+    real = worker_module.transition_running_scan
+
+    def cancel_first(*args: Any, **kwargs: Any) -> bool:
+        platform.cancel()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(worker_module, "transition_running_scan", cancel_first)
+
+
+@pytest.mark.parametrize(
+    ("path", "status"),
+    [
+        ("succeeded", "succeeded"),
+        ("failed", "failed"),
+        ("requeued", "queued"),
+        ("cancelled", "cancelled"),
+        ("reclaimed-by-newer-attempt", "running"),
+        ("cancel-beats-failure", "cancelled"),
+        ("cancel-beats-requeue", "cancelled"),
+    ],
+)
+def test_worker_finish_reports_the_persisted_status(
+    platform: _Platform, monkeypatch: pytest.MonkeyPatch, records: _Records, path: str, status: str
+) -> None:
+    failed = RunnerOutcome(error="runner exited with code 1: boom")
+    retryable = RunnerOutcome(error="runner exited with code -9: ", retryable=True)
+    platform.add_scan(ScanStatus.QUEUED)
+    if path == "succeeded":
+        _child(monkeypatch, RunnerOutcome(), platform.succeed)
+    elif path == "cancelled":
+        _child(monkeypatch, RunnerOutcome(cancelled=True), platform.cancel)
+    elif path == "reclaimed-by-newer-attempt":
+        _child(monkeypatch, failed, platform.reclaim)
+    else:
+        _child(monkeypatch, retryable if path in {"requeued", "cancel-beats-requeue"} else failed)
+    if path.startswith("cancel-beats"):
+        _cancel_before_the_worker_writes(platform, monkeypatch)
+
+    _work(platform)
+
+    finished = records.only("scan_finished")
+    assert finished["status"] == platform.scan_status() == status
+    assert finished.get("cancelled") is (True if path == "cancelled" else None)
+
+
+@pytest.mark.parametrize("retryable", [False, True], ids=["failure", "requeue"])
+def test_worker_carries_on_when_the_status_read_for_its_log_fails(
+    platform: _Platform, monkeypatch: pytest.MonkeyPatch, records: _Records, retryable: bool
+) -> None:
+    platform.add_scan(ScanStatus.QUEUED)
+    _child(monkeypatch, RunnerOutcome(error="runner exited", retryable=retryable))
+    _cancel_before_the_worker_writes(platform, monkeypatch)
+    _fail_status_reads_after_a_refused_transition(monkeypatch, worker_module)
+
+    handled = worker_module.run_worker_once(platform.factory, platform.dsn, WorkerSettings())
+
+    assert handled == "scan"
+    assert "status" not in records.only("scan_finished")
+    assert platform.scan_status() == "cancelled"
+
+
+def test_worker_finish_omits_the_status_of_a_scan_that_no_longer_exists(
+    platform: _Platform, monkeypatch: pytest.MonkeyPatch, records: _Records
+) -> None:
+    platform.add_scan(ScanStatus.QUEUED)
+    _child(monkeypatch, RunnerOutcome(), platform.remove_scan)
+
+    _work(platform)
+
+    assert "status" not in records.only("scan_finished")
+
+
+@pytest.mark.parametrize(
+    ("drive", "event"), [(_claim, "scan_finished"), (_runner, "scan_completed")], ids=["worker", "runner"]
+)
+def test_completion_duration_comes_from_the_monotonic_clock(
+    platform: _Platform,
+    monkeypatch: pytest.MonkeyPatch,
+    records: _Records,
+    drive: Callable[[_Platform, pytest.MonkeyPatch], None],
+    event: str,
+) -> None:
+    monkeypatch.setattr(platform_logging, "time", SimpleNamespace(monotonic=iter((100.0, 100.25)).__next__))
+
+    drive(platform, monkeypatch)
+
+    assert records.only(event)["duration_ms"] == 250.0
+
+
+def _assert_no_secret(records: _Records, stderr: str = "") -> None:
+    assert records.lines, "the path under test logged nothing"
+    logged = "\n".join(records.lines)
+    for secret in (_DSN_PASSWORD, _BEARER, _ERROR_CREDENTIAL, _SOURCE_LITERAL):
+        assert secret not in logged, secret
+        assert secret not in stderr, secret
+
+
+def test_http_records_hide_the_token_dsn_and_error_secrets(platform: _Platform, records: _Records) -> None:
+    app = create_app(platform.factory, PlatformSettings(dsn=_SECRET_DSN, admin_token=_BEARER))
+    client = as_httpx(TestClient(app, raise_server_exceptions=False))
+    headers = {"Authorization": f"Bearer {_BEARER}"}
+    assert client.post("/api/v1/scans/missing/cancel", headers=headers).status_code == 404
+
+    app.state.session_factory = lambda: _raise(_ECHOED_ERROR)
+    assert client.get("/api/v1/repos", headers=headers).status_code == 500
+
+    assert "[REDACTED]" in cast("str", records.only("unhandled_exception")["error"])
+    _assert_no_secret(records)
+
+
+@pytest.mark.parametrize(
+    ("path", "status"), [("succeeded", "succeeded"), ("incomplete", "failed"), ("failed", "failed")]
+)
+def test_runner_records_hide_source_dsn_and_error_secrets(
+    platform: _Platform,
+    monkeypatch: pytest.MonkeyPatch,
+    records: _Records,
+    capsys: pytest.CaptureFixture[str],
+    path: str,
+    status: str,
+) -> None:
+    platform.add_to_dag(f'\nWAREHOUSE = "{_SOURCE_LITERAL}"\n' + ("def broken(:\n" if path == "incomplete" else ""))
+    platform.add_scan(ScanStatus.RUNNING, attempts=1)
+
+    def bind(_dsn: str) -> sessionmaker[Session]:
+        return platform.factory
+
+    monkeypatch.setattr(runner_module, "create_session_factory", bind)
+    if path == "failed":
+        _during_application(monkeypatch, lambda: _raise(_ECHOED_ERROR))
+
+    runner_module.execute_scan("scan", _SECRET_DSN, claim_attempt=1)
+
+    assert records.only("scan_completed")["status"] == status
+    _assert_no_secret(records, capsys.readouterr().err)
+
+
+def test_worker_records_and_stderr_relay_hide_secrets_the_child_printed(
+    platform: _Platform,
+    monkeypatch: pytest.MonkeyPatch,
+    records: _Records,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    platform.add_scan(ScanStatus.QUEUED)
+    _spawn(monkeypatch, _ExitedProcess(returncode=1, stderr=_ECHOED_ERROR))
+
+    worker_module.run_worker_once(platform.factory, _SECRET_DSN, WorkerSettings())
+
+    assert "[REDACTED]" in cast("str", records.only("scan_finished")["error"])
+    stderr = capsys.readouterr().err
+    assert "[REDACTED]" in stderr
+    _assert_no_secret(records, stderr)
+
+
+def test_real_runner_subprocess_logs_its_outcome_without_dag_source(
+    platform: _Platform, records: _Records, capsys: pytest.CaptureFixture[str]
+) -> None:
+    platform.add_to_dag(f'\nWAREHOUSE = "{_SOURCE_LITERAL}"\ndef broken(:\n')
+    platform.add_scan(ScanStatus.QUEUED)
+
+    _work(platform, _NO_HEARTBEAT)
+
+    stderr = capsys.readouterr().err
+    child = [json.loads(line) for line in stderr.splitlines() if line.startswith("{")]
+    assert [(line["event"], line["repository_id"]) for line in child] == [
+        ("scan_started", "repo"),
+        ("scan_completed", "repo"),
+    ]
+    assert child[1]["status"] == platform.scan_status() == "failed"
+    _assert_no_secret(records, stderr)
