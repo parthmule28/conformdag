@@ -69,6 +69,10 @@ CONFORMDAG_TEST_POSTGRES_DSN=postgresql+psycopg://c26_test_admin:throwaway@127.0
 docker rm -f conformdag-test-pg
 ```
 
+`tests/fixtures/airflow_values` holds small DAG files and what Airflow sees in them. After
+adding or changing one, run `mise exec -- uv run python scripts/airflow_values.py` to record it
+again; `--check` compares without writing. Both need Docker.
+
 [tests/README.md](../tests/README.md) says which directory owns which behavior. The
 [stress scenarios](../tests/stress/README.md) use the same database and take about a minute.
 
