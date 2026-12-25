@@ -16,9 +16,6 @@ def test_missing_project_config_uses_safe_defaults(tmp_path: Path) -> None:
 def test_semantic_key_is_resolved_only_from_environment(
     monkeypatch: MonkeyPatch,
 ) -> None:
-    from conformdag.models import ProjectConfig
+    monkeypatch.setenv("CONFORMDAG_MODEL_API_KEY", "test-key")
 
-    config = ProjectConfig()
-    monkeypatch.setenv(config.semantic.api_key_env, "test-key")
-
-    assert semantic_api_key(config) == "test-key"
+    assert semantic_api_key() == "test-key"

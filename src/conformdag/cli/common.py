@@ -44,12 +44,12 @@ PREVIEW_MODEL_CONTEXT_OPTION = typer.Option(
 SEMANTIC_OPTION = typer.Option(
     None,
     "--semantic/--no-semantic",
-    help="Enable or disable BYOK semantic evaluation (defaults to project configuration).",
+    help="Enable or disable BYOK semantic evaluation; it is off without --semantic.",
 )
 SEMANTIC_BASE_URL_OPTION = typer.Option(
     None,
     "--semantic-base-url",
-    help="Override the configured OpenAI-compatible API base URL.",
+    help="OpenAI-compatible API base URL; required with --semantic.",
 )
 SEMANTIC_MODEL_OPTION = typer.Option(
     None,

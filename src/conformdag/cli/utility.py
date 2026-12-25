@@ -30,10 +30,6 @@ def init(path: Path = Path("."), force: bool = False) -> None:
             '    - "**/.git/**"\n'
             '    - "**/vendor/**"\n'
             '    - "**/generated/**"\n'
-            "semantic:\n"
-            "  enabled: false\n"
-            "runtime:\n"
-            "  enabled: false\n"
         ),
         root / "conformdag-workspace.yaml": (
             "# ConformDAG platform workspace (optional - only the platform reads this).\n"

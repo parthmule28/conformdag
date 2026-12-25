@@ -50,6 +50,8 @@ _PRECEDENCE_CASES: list[tuple[str, object, object, object, object]] = [
     ("semantic_model", "project-model", "platform-model", "invocation-model", None),
     ("semantic_structured_output", True, True, False, False),
 ]
+# The project file cannot start a phase or say where one connects or what it runs.
+_CALLER_ONLY_FIELDS = {"runtime_image", "semantic_enabled", "semantic_base_url"}
 
 
 def _write_project_config(root: Path, payload: dict[str, Any]) -> None:
@@ -150,7 +152,7 @@ def test_resolver_applies_precedence_for_each_field(
     selected = {
         "invocation": invocation_value,
         "platform": platform_value,
-        "project": project_value,
+        "project": default_value if field in _CALLER_ONLY_FIELDS else project_value,
         "default": default_value,
     }[winner]
     if field == "policy_pack":
@@ -227,7 +229,7 @@ def test_invocation_image_enables_runtime_and_clears_project_profile(tmp_path: P
     assert configuration.runtime.airflow_version is None
 
 
-def test_platform_profile_does_not_enable_runtime_or_clear_project_image(tmp_path: Path) -> None:
+def test_platform_profile_does_not_enable_runtime_and_the_project_image_does_not_count(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     root.mkdir()
     _write_project_config(root, {"config_version": "1", "runtime": {"image": _PROJECT_IMAGE}})
@@ -239,7 +241,7 @@ def test_platform_profile_does_not_enable_runtime_or_clear_project_image(tmp_pat
 
     assert configuration.runtime.enabled is False
     assert configuration.runtime.airflow_version is _PROFILE
-    assert configuration.runtime.image == _PROJECT_IMAGE
+    assert configuration.runtime.image is None
 
 
 def test_policy_pack_path_origins_are_preserved(tmp_path: Path) -> None:
