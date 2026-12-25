@@ -60,9 +60,9 @@ receives the redacted diff at `CONFORMDAG_AGENT_BASE_URL`, which is not required
 - `pack pull` stores the source URL, with any password in it, in plain text under
   `.conformdag/packs/`. Use a Git credential helper instead.
 - One redactor, `conformdag.security.redaction`, covers finding evidence and explanations, CLI
-  errors, platform logs, stored scan errors and everything sent to a model. It masks values
-  assigned to names such as `password`, `token`, `secret` or `api_key`, bearer tokens and
-  passwords in URLs. It matches patterns: a secret in another shape passes through.
+  errors, [platform logs](observability.md), stored scan errors and everything sent to a model. It
+  masks values assigned to names such as `password`, `token`, `secret` or `api_key`, bearer tokens
+  and passwords in URLs. It matches patterns: a secret in another shape passes through.
 - Evidence is cut to 240 characters.
 
 ## Platform

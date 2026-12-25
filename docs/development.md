@@ -21,10 +21,12 @@ Run `mise run setup` rather than relying on `uv run`: a plain `uv run` does not 
 | Command | What it does |
 | --- | --- |
 | `mise run check` | The local gate: format check, lint, types, tests, pack validation, dependency inventory |
-| `mise run test` | Tests, without the `runtime` and `postgres` markers |
+| `mise run test` | Tests, without the `runtime`, `postgres` and `stress` markers |
 | `mise run test:coverage` | The same tests with the 90% coverage gate |
 | `mise run test:postgres` | PostgreSQL suite |
+| `mise run test:stress` | Repeated races on PostgreSQL |
 | `mise run test:runtime` | Docker and Airflow suite |
+| `mise run architecture` | Check which layer imports which; `mise run test` covers it too |
 | `mise run schema:update` | Regenerate `schemas/`; `mise run schema` only checks them |
 | `mise run api-types` | Regenerate the OpenAPI snapshot and TypeScript types; `--check` only checks them |
 | `mise run ui-check` | Type-check and build the dashboard |
@@ -37,7 +39,7 @@ whole tree, Markdown code blocks included.
 
 CI runs `check`, and also coverage, schema and API type drift, the frontend tests and browser
 journeys, the benchmark, the runtime and PostgreSQL suites, dependency and secret audits, and a
-macOS run.
+macOS run. A separate weekly workflow repeats the stress scenarios.
 
 ## Tests
 
@@ -47,14 +49,15 @@ Run one test:
 mise exec -- uv run pytest tests/test_gates.py::test_no_new_findings_rule_compares_fingerprints_against_baseline -x --tb=short
 ```
 
-A path or `-k` on its own also selects the `postgres` tests, which fail without a database:
+A path or `-k` on its own also selects the `postgres` and `stress` tests, which fail without a
+database:
 
 ```bash
-mise exec -- uv run pytest tests/platform -k suppression -m "not postgres"
+mise exec -- uv run pytest tests/platform -k suppression -m "not postgres and not stress"
 ```
 
-Two markers exist. `runtime` needs Docker. `postgres` needs a throwaway PostgreSQL 17 on loopback,
-with a role whose name contains `c26` and `test`; the harness refuses anything else.
+Three markers exist. `runtime` needs Docker. `postgres` and `stress` need a throwaway PostgreSQL 17
+on loopback, with a role whose name contains `c26` and `test`; the harness refuses anything else.
 
 ```bash
 docker run -d --rm --name conformdag-test-pg -e POSTGRES_USER=c26_test_admin \
@@ -65,22 +68,8 @@ CONFORMDAG_TEST_POSTGRES_DSN=postgresql+psycopg://c26_test_admin:throwaway@127.0
 docker rm -f conformdag-test-pg
 ```
 
-| Directory in `tests/` | Covers |
-| --- | --- |
-| `analysis/` | Discovery, parsing, cache, source records |
-| `application/` | Configuration precedence, scan workflow, outcomes |
-| `checks/` | Check catalogue and evaluators |
-| `cli/` | Commands, exit codes, installed package |
-| `fingerprints/` | Finding and report identity |
-| `fixtures/` | Shared test data |
-| `models/` | Model imports and legacy shapes |
-| `platform/` | API, services, worker, runner, persistence, PostgreSQL |
-| `policy/` | Pack editing |
-| `reporting/` | Normalization, suppressions, SARIF, HTML |
-| `runtime/` | Manifest, Docker boundary, profiles |
-| `security/` | Redaction |
-| `semantic/` | Context, cache, provider, evaluator |
-| top level | Fix engine, gates, packaging, documentation and other cross-cutting tests |
+[tests/README.md](../tests/README.md) says which directory owns which behavior. The
+[stress scenarios](../tests/stress/README.md) use the same database and take about a minute.
 
 ## Add a deterministic check
 
@@ -145,7 +134,8 @@ An adapter is a new way to start a scan and return its result. `cli/scan.py` and
 itself.
 
 1. Put it in its own package under `src/conformdag/`. Nothing below the adapter layer may import
-   it.
+   it. Give it a layer and a rule in `scripts/verify_architecture.py`, which rejects a package it
+   does not know.
 2. Build the configuration with `resolve_effective_configuration(root,
    invocation_overrides=ScanOverrides(...))`.
 3. Call `execute_scan(ScanOptions(repository_root=root), configuration)`. Pass

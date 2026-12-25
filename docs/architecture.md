@@ -51,6 +51,7 @@ flowchart TD
 An arrow means "may import". A package imports from its own layer or from below, never from
 above. Nothing below the adapter layer imports Typer, FastAPI, SQLAlchemy, `cli`, `agent` or
 `platform`. Only the CLI imports `runtime/`: it passes the Docker executor into the workflow.
+`mise run architecture` checks these rules.
 
 ## Scan flow
 
