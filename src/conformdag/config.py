@@ -10,10 +10,19 @@ from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
 from conformdag.models import ProjectConfig
+from conformdag.security.filesystem import PathOutsideRootError, resolve_inside
 
 
 def load_project_config(path: Path = Path("conformdag.yaml")) -> ProjectConfig:
-    """Load a project config, returning defaults when the file is absent."""
+    """Load a project config, returning defaults when the file is absent.
+
+    A linked file must lead to a place inside the directory it stands in.
+    """
+    if path.is_symlink():
+        try:
+            resolve_inside(path.parent, Path(path.name))
+        except PathOutsideRootError:
+            raise ValueError(f"{path.name} leads outside the repository") from None
     if not path.exists():
         return ProjectConfig()
 

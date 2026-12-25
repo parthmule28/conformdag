@@ -34,9 +34,11 @@ from conformdag.models import (
     SemanticResponse,
     SemanticRunMetadata,
 )
-from conformdag.policy import load_suppressions, resolve_configured_policy_pack, select_policy_pack
+from conformdag.policy import load_suppressions, resolve_configured_policy_pack
+from conformdag.policy.loading import resolve_project_policy_pack, select_scan_policy_pack
 from conformdag.reporting import apply_suppressions, normalize_report
 from conformdag.ruff_adapter import ruff_binary, run_ruff
+from conformdag.security.filesystem import PathOutsideRootError, resolve_inside
 from conformdag.semantic import SemanticContext, SemanticProviderError, build_context
 from conformdag.semantic.evaluator import run_semantic_evaluation, select_semantic_policies
 
@@ -54,15 +56,20 @@ def load_pack_for_scan(
     policy_pack: Path | None,
 ) -> tuple[ProjectConfig, PolicyPack]:
     config = load_project_config(repository_root / "conformdag.yaml")
-    explicit_pack = policy_pack is not None
-    configured_pack = policy_pack or config.scan.policy_pack
-    resolved_pack = resolve_configured_policy_pack(
-        configured_pack,
-        scan_root=repository_root,
-        from_cli=explicit_pack,
-    )
-    pack = select_policy_pack(resolved_pack, repository_root)
+    if policy_pack is None:
+        resolved_pack = resolve_project_policy_pack(config.scan.policy_pack, scan_root=repository_root)
+    else:
+        resolved_pack = resolve_configured_policy_pack(policy_pack, scan_root=repository_root, from_cli=True)
+    pack = select_scan_policy_pack(resolved_pack, repository_root)
     return config, pack
+
+
+def _suppressions_path(repository_root: Path, configured: Path) -> Path:
+    """Resolve the suppression file the repository names, which must stay inside it."""
+    try:
+        return resolve_inside(repository_root, configured)
+    except PathOutsideRootError:
+        raise ValueError("scan.suppressions leads outside the repository") from None
 
 
 class _AirflowProfileUnset(Enum):
@@ -86,6 +93,8 @@ def scan_repository(
     """Run source analysis and any explicitly supplied semantic provider."""
     root = repository_root.resolve()
     config, pack = load_pack_for_scan(root, policy_pack)
+    # Refused before any phase runs, though the file is read after them.
+    suppression_path = _suppressions_path(root, config.scan.suppressions)
     files, discovery_issues = discover_python_files(
         root,
         config.scan.include,
@@ -233,9 +242,6 @@ def scan_repository(
                 )
             )
 
-    suppression_path = config.scan.suppressions
-    if not suppression_path.is_absolute():
-        suppression_path = root / suppression_path
     suppressions = load_suppressions(suppression_path)
     findings, suppression_issues = apply_suppressions(findings, suppressions)
     issues.extend(suppression_issues)

@@ -22,7 +22,7 @@ from conformdag.models import (
     ScanReport,
     Suppression,
 )
-from conformdag.policy import select_policy_pack
+from conformdag.policy.loading import select_scan_policy_pack
 from conformdag.reporting import apply_suppressions, normalize_report
 from conformdag.scan import SemanticProvider, scan_repository
 
@@ -77,7 +77,7 @@ def execute_scan(
     """Run one core scan from resolved settings and explicitly supplied phase adapters."""
     root = options.repository_root.resolve()
     config = configuration.project
-    pack = select_policy_pack(configuration.resolved_policy_pack, root)
+    pack = select_scan_policy_pack(configuration.resolved_policy_pack, root)
 
     resolved_baseline: Baseline | None = None
     if isinstance(baseline, Baseline):

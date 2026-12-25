@@ -239,7 +239,7 @@ def _install_application_pack(
         assert repository_root == root.resolve()
         return pack
 
-    monkeypatch.setattr("conformdag.application.scan.select_policy_pack", fake_select_policy_pack, raising=False)
+    monkeypatch.setattr("conformdag.application.scan.select_scan_policy_pack", fake_select_policy_pack)
     return pack
 
 

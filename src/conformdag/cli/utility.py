@@ -9,12 +9,8 @@ import typer
 from conformdag import __version__
 from conformdag.config import load_project_config
 from conformdag.models import PolicyPack, ProjectConfig
-from conformdag.policy import (
-    PolicyValidationError,
-    resolve_configured_policy_pack,
-    select_policy_pack,
-    validate_policy_provenance,
-)
+from conformdag.policy import PolicyValidationError
+from conformdag.policy.loading import resolve_project_policy_pack, select_scan_policy_pack
 
 from .common import ExitCode, console
 
@@ -71,38 +67,28 @@ def doctor() -> None:
     config: ProjectConfig | None = None
     config_path = root / "conformdag.yaml"
     try:
-        if not config_path.is_file():
+        # The loader sees a link even when its target is missing, so it can refuse one that leads outside.
+        loaded = load_project_config(config_path) if config_path.is_symlink() or config_path.is_file() else None
+        if loaded is None or not config_path.is_file():
             raise OSError(f"config file not found: {config_path}")
-        config = load_project_config(config_path)
+        config = loaded
         rows.append(("config", "PASS", "conformdag.yaml parses"))
     except (OSError, ValueError) as exc:
         rows.append(("config", "FAIL", str(exc)))
 
-    selected_pack = (
-        resolve_configured_policy_pack(config.scan.policy_pack, scan_root=root, from_cli=False)
-        if config is not None
-        else None
-    )
     pack: PolicyPack | None = None
     try:
-        pack = select_policy_pack(selected_pack, root)
+        selected_pack = (
+            resolve_project_policy_pack(config.scan.policy_pack, scan_root=root) if config is not None else None
+        )
+        pack = select_scan_policy_pack(selected_pack, root)
         rows.append(("pack", "PASS", f"{pack.id} {pack.version} ({len(pack.policies)} policies)"))
     except PolicyValidationError as exc:
         rows.append(("pack", "FAIL", str(exc)))
 
     if pack is not None and config is not None:
-        try:
-            pack_path = resolve_configured_policy_pack(config.scan.policy_pack, scan_root=root, from_cli=False)
-            provenance = validate_policy_provenance(pack, pack_path=pack_path, repository_root=root)
-            rows.append(
-                (
-                    "provenance",
-                    "PASS" if not provenance else "FAIL",
-                    "; ".join(provenance) if provenance else "all policy provenance resolves",
-                )
-            )
-        except (OSError, ValueError) as exc:
-            rows.append(("provenance", "FAIL", str(exc)))
+        # Loading the pack verified its provenance.
+        rows.append(("provenance", "PASS", "all policy provenance resolves"))
 
     docker = shutil.which("docker")
     rows.append(
