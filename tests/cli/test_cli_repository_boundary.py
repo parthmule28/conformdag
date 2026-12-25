@@ -517,3 +517,22 @@ def test_doctor_refuses_an_outside_project_file(repository: Path, monkeypatch: p
     assert result.exit_code == 1
     assert f"FAIL config: {_CONFIG_MESSAGE}" in " ".join(result.stdout.split())
     assert _OUTSIDE_TEXT not in result.stdout
+
+
+def test_doctor_does_not_count_the_packs_behind_a_linked_policies_folder(
+    repository: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Without a readable settings file, doctor looks for the pack itself.
+    (repository / "conformdag.yaml").write_text("not: [valid", encoding="utf-8")
+    _link_the_pack_outside(repository, "policies-link")
+    folder = tmp_path / "outside" / "policies"
+    monkeypatch.chdir(repository)
+
+    (folder / "second.yaml").write_text("{}", encoding="utf-8")
+    two_packs = invoke("doctor")
+    for pack in folder.iterdir():
+        pack.unlink()
+    no_pack = invoke("doctor")
+
+    assert two_packs.stdout == no_pack.stdout
+    assert f"FAIL pack: {_LINKED_PACK_MESSAGE}" in " ".join(no_pack.stdout.split())
