@@ -83,9 +83,10 @@ def test_benchmark_routes_json_before_optional_technical_report(tmp_path: Path, 
         if not write_file:
             args[-1] = str(tmp_path / "missing" / "technical.md")
             write_failure = CliRunner().invoke(app, args)
-            assert isinstance(write_failure.exception, FileNotFoundError)
+            assert write_failure.exit_code == 2
             assert write_failure.stdout_bytes == expected
-            assert write_failure.stderr == ""
+            assert write_failure.stderr.startswith("error:")
+            assert args[-1] in write_failure.stderr
 
 
 def test_fix_dry_run_with_residuals_keeps_sources_and_exits_zero(

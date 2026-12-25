@@ -92,7 +92,8 @@ def test_agent_run_reports_an_unreachable_verifier(
 ) -> None:
     result = _run_agent_with_verifier(build_repository(tmp_path / "repo"), monkeypatch, closed_url)
 
-    _assert_one_line(result, f"verifier request to {_netloc(closed_url)} failed: [Errno 111] Connection refused")
+    _assert_one_line(result, f"verifier request to {_netloc(closed_url)} failed:")
+    assert "Connection refused" in result.stderr
 
 
 def test_agent_run_reports_a_verifier_that_does_not_answer(
@@ -191,7 +192,7 @@ def test_agent_run_reports_github_it_cannot_reach(
     result = _run_agent_opening_a_pr(build_repository(tmp_path / "repo"), monkeypatch, closed_url)
 
     _assert_one_line(result, "PR creation failed after pushing conformdag/fix")
-    assert result.stderr.endswith(": [Errno 111] Connection refused\n"), result.stderr
+    assert "Connection refused" in result.stderr
 
 
 def test_agent_run_reports_github_that_does_not_answer(
@@ -209,9 +210,11 @@ def test_agent_run_reports_github_that_does_not_answer(
     ("status", "body", "expected"),
     [
         pytest.param(500, "rejected {authorization}", "PR creation failed (500)", id="server-error"),
+        pytest.param(500, f"rejected {_TOKEN}", "PR creation failed (500)", id="server-error-with-token"),
         pytest.param(201, "<html>{authorization}</html>", "without a pull request URL", id="not-json"),
         pytest.param(201, "{}", "without a pull request URL", id="no-url"),
         pytest.param(201, "[]", "without a pull request URL", id="not-an-object"),
+        pytest.param(201, '{"html_url": null}', "without a pull request URL", id="null-url"),
     ],
 )
 def test_agent_run_reports_a_github_answer_it_cannot_use(

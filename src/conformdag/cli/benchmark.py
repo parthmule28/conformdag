@@ -31,22 +31,18 @@ def benchmark(
 ) -> None:
     """Verify and run the local deterministic benchmark without provider or network access."""
     root = Path.cwd().resolve()
-    manifest_path = path / "manifest.yaml" if path.is_dir() else path
-    selected_pack = resolve_policy_pack_path(policy_pack)
     try:
+        manifest_path = path / "manifest.yaml" if path.is_dir() else path
+        selected_pack = resolve_policy_pack_path(policy_pack)
         result = run_deterministic_benchmark(manifest_path, selected_pack, root)
     except (BenchmarkValidationError, ValueError, OSError) as exc:
         _fail(exc)
     payload = json.dumps(result.as_dict(), indent=2, sort_keys=True) + "\n"
     try:
         emit_text(payload, output)
-    except (FileNotFoundError, IsADirectoryError, NotADirectoryError, PermissionError) as exc:
-        _fail(exc)
-    if technical_report is not None:
-        try:
+        if technical_report is not None:
             technical_report.write_text(render_benchmark_report(result), encoding="utf-8")
-        # FileNotFoundError propagates here: an existing test expects it.
-        except (IsADirectoryError, NotADirectoryError, PermissionError) as exc:
-            _fail(exc)
+    except OSError as exc:
+        _fail(exc)
     if not result.passed:
         raise typer.Exit(code=ExitCode.COMMAND_FAILURE)

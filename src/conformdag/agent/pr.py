@@ -249,8 +249,12 @@ class PrClient:
         except httpx.HTTPError as exc:
             raise PrError(f"{failed}: {exc}") from exc
         if response.status_code != 201:
-            raise PrError(f"PR creation failed ({response.status_code}): {response.text}")
+            raise PrError(f"PR creation failed ({response.status_code}) after pushing {head_branch}")
+        missing_url = f"PR creation returned 201 without a pull request URL on {head_branch}"
         try:
-            return str(response.json()["html_url"])
+            url: object = response.json()["html_url"]
         except (ValueError, KeyError, TypeError) as exc:
-            raise PrError(f"PR creation returned 201 without a pull request URL on {head_branch}") from exc
+            raise PrError(missing_url) from exc
+        if not isinstance(url, str) or not url.strip():
+            raise PrError(missing_url)
+        return url

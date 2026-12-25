@@ -49,6 +49,7 @@ def test_the_database_url_is_required(monkeypatch: pytest.MonkeyPatch, command: 
         (_SERVE, "CONFORMDAG_PLATFORM_CORS_ORIGINS", "*", "wildcard CORS origins are not supported"),
         (_SERVE, "CONFORMDAG_WORKSPACE", "gone.yaml", "workspace file not found: "),
         (_WORKER, "CONFORMDAG_WORKER_POLL_SECONDS", "soon", "could not convert string to float"),
+        (_WORKER, "CONFORMDAG_WORKER_POLL_SECONDS", "nan", "CONFORMDAG_WORKER_POLL_SECONDS must be finite"),
         (_WORKER, "CONFORMDAG_WORKER_MAX_ATTEMPTS", "0", "CONFORMDAG_WORKER_MAX_ATTEMPTS must be at least one"),
     ],
 )
