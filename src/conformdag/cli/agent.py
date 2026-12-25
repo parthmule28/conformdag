@@ -80,4 +80,7 @@ def agent_policy_review(
         _fail(exc)
     aggregate = aggregate_reports(loaded)
     rendered = proposal_json(aggregate) if format == "json" else draft_proposal(aggregate, pack_id)
-    emit_text(rendered, output)
+    try:
+        emit_text(rendered, output)
+    except (FileNotFoundError, IsADirectoryError, NotADirectoryError, PermissionError) as exc:
+        _fail(exc)

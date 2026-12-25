@@ -38,8 +38,15 @@ def benchmark(
     except (BenchmarkValidationError, ValueError, OSError) as exc:
         _fail(exc)
     payload = json.dumps(result.as_dict(), indent=2, sort_keys=True) + "\n"
-    emit_text(payload, output)
+    try:
+        emit_text(payload, output)
+    except (FileNotFoundError, IsADirectoryError, NotADirectoryError, PermissionError) as exc:
+        _fail(exc)
     if technical_report is not None:
-        technical_report.write_text(render_benchmark_report(result), encoding="utf-8")
+        try:
+            technical_report.write_text(render_benchmark_report(result), encoding="utf-8")
+        # FileNotFoundError propagates here: an existing test expects it.
+        except (IsADirectoryError, NotADirectoryError, PermissionError) as exc:
+            _fail(exc)
     if not result.passed:
         raise typer.Exit(code=ExitCode.COMMAND_FAILURE)

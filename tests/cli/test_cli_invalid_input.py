@@ -6,9 +6,11 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from cli_test_support import application_report
 from invalid_input_support import assert_one_error
 from typer.testing import CliRunner
 
+from conformdag.benchmark import BenchmarkRunResult
 from conformdag.cli import app
 
 
@@ -70,3 +72,41 @@ def test_policy_hash_reports_a_document_that_is_not_utf8(tmp_path: Path) -> None
     result = CliRunner().invoke(app, ["policy", "hash", str(document)])
 
     assert_one_error(result, f"cannot read document {document}", "utf-8")
+
+
+@pytest.mark.parametrize("output", [".", "missing/out.md", "file/out.md"])
+def test_policy_review_reports_an_output_it_cannot_write(tmp_path: Path, output: str) -> None:
+    (tmp_path / "file").write_text("", encoding="utf-8")
+    report = tmp_path / "scan.json"
+    report.write_text(application_report().model_dump_json(), encoding="utf-8")
+
+    result = CliRunner().invoke(app, ["agent", "policy-review", str(report), "--output", str(tmp_path / output)])
+
+    assert_one_error(result, str(tmp_path / output))
+
+
+@pytest.mark.parametrize(
+    ("option", "output"),
+    [
+        ("--output", "."),
+        ("--output", "missing/out"),
+        ("--output", "file/out"),
+        ("--technical-report", "."),
+        ("--technical-report", "file/out"),
+    ],
+)
+def test_benchmark_reports_an_output_it_cannot_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, option: str, output: str
+) -> None:
+    (tmp_path / "file").write_text("", encoding="utf-8")
+    run = BenchmarkRunResult("fixture", "1", "fixture-id", 1, 1, 0, [], {}, [], [])
+
+    def finished(*_: object) -> BenchmarkRunResult:
+        return run
+
+    monkeypatch.setattr("conformdag.cli.benchmark.run_deterministic_benchmark", finished)
+    arguments = ["benchmark", option, str(tmp_path / output)]
+    if option != "--output":
+        arguments += ["--output", str(tmp_path / "result.json")]
+
+    assert_one_error(CliRunner().invoke(app, arguments), str(tmp_path / output))
