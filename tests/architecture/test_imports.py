@@ -97,7 +97,7 @@ class _Probe(importlib.abc.MetaPathFinder):
             if not isinstance(path, int) and cast("int", flags) & _WRITE_FLAGS:
                 self.record("open for writing", repr(path))
         elif event.startswith(_EVENTS):
-            self.record(event, repr(args)[:100])
+            self.record(event)
 
     def compare(self) -> None:
         now = _state()
@@ -259,7 +259,7 @@ psycopg.AsyncConnection.connect("not_an_option=1").close()  # a coroutine that n
 httpx.Client().close()
 httpx.AsyncClient()
 sqlalchemy.create_engine("sqlite://")
-os.environ["ADDED_BY_INNER"] = "1"
+os.environ["ADDED_BY_INNER"] = "fixture-secret-value"
 os.environ.get("CONFORMDAG_MODEL_API_KEY")
 os.chdir(".")
 signal.signal(signal.SIGTERM, lambda *_: None)
@@ -278,6 +278,7 @@ def test_the_probe_reports_each_effect_under_the_module_that_caused_it(tmp_path:
 
     assert result.returncode == 0, result.stderr
     effects = cast("list[list[str]]", report["effects"])
+    assert not any("fixture-secret-value" in detail for _, _, detail in effects)
     assert {(module.removeprefix("conformdag."), effect) for module, effect, _ in effects} == {
         ("outer", "read of environment variable"),
         ("outer", "sys.path changed"),
