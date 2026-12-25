@@ -4,18 +4,21 @@
 policy packs, with deterministic verification, verified fixes, and a
 self-hosted governance server.
 
-Every scan is offline and non-executing by default. One scan engine produces
-one versioned JSON report; terminal, SARIF, and self-contained HTML are
-projections of it.
+A scan runs no repository code and needs no network unless semantic or runtime
+analysis is on, by an option or by the repository's `conformdag.yaml`
+([security](docs/security.md)). One scan engine produces one versioned JSON
+report; terminal, SARIF, and self-contained HTML are projections of it.
 
 ## Run the demo
 
-See the entire enforcement loop in about a minute — no Docker, no credentials,
-no network access. The demo seeds a realistic Airflow repository landscape into
-a disposable local workspace and opens the real dashboard in your browser:
+See the entire enforcement loop with no Docker and no credentials. The demo seeds
+a realistic Airflow repository landscape into a disposable local workspace and
+opens the real dashboard in your browser. Installing and building need the
+network; the demo does not:
 
 ```bash
 mise run setup
+mise run ui-build
 mise run demo
 ```
 
@@ -25,8 +28,8 @@ time-bounded suppression, and report export. Press Ctrl-C to stop the server;
 every seeded row lives in a temporary directory and is removed on exit. To
 print the URL instead of opening a browser, run `mise run demo -- --no-open`.
 
-The demo is loopback-only and disposable — it is not a production deployment
-path. The durable team server runs under Docker Compose; see
+The demo listens on loopback by default and is disposable — it is not a
+production deployment path. The durable team server runs under Docker Compose; see
 [the governance platform](#the-governance-platform).
 
 ## How it works
@@ -151,9 +154,10 @@ mise run check
 ```
 
 See the [user guide](docs/user-guide.md) for operational usage, the
-[architecture](docs/architecture.md) for trust boundaries and data flow, the
+[policy authoring guide](docs/policy-authoring.md) to write a pack, the
 [platform deploy guide](docs/platform-deploy.md) for the team server, and the
-[release checklist](docs/release.md) for publication evidence.
+[documentation index](docs/README.md) for architecture, security and
+development.
 
 ## License
 
