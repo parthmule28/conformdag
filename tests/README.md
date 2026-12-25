@@ -19,7 +19,7 @@ Prove a behavior once, at the lowest layer that owns it. A test higher up checks
 | Gate rules, baseline values, policy loading, fix engine, agent, platform services | the matching `test_*.py` in this directory |
 | Persistence, migrations, transactions and PostgreSQL | `platform/` |
 | Repeated worker, runner and migration races on PostgreSQL | [`stress/`](stress/README.md) |
-| Which layer may import which | `architecture/` |
+| Which layer may import which, and what importing a module may do or load | `architecture/` |
 
 ## Adapters
 
