@@ -10,6 +10,9 @@ Use mise for the project toolchain and tasks:
     mise run setup
     mise run check
 
+The [development guide](docs/development.md) covers the other commands, the
+tests and how to extend ConformDAG.
+
 Run the focused checks relevant to a change before opening a pull request:
 
     mise run lint
