@@ -103,6 +103,10 @@ class DagRecord:
     unknown: tuple[str, ...] = ()
     # Where catchup is given as something that cannot be read.
     catchup_line: int | None = None
+    # default_args as read by following every name to its last assignment, and the keys that
+    # reading could not resolve. A task with a part of its own that cannot be read gets these.
+    earlier_defaults: dict[str, object] = field(default_factory=dict[str, object])
+    earlier_unresolved: tuple[str, ...] = ()
     # What finding fingerprints are made of. Both stay as they were before more could be read.
     anchor_tags: tuple[str, ...] = ()
     start_date_written: bool = False

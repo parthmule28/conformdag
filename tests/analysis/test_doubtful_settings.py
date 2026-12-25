@@ -274,3 +274,40 @@ def test_no_issue_for_a_setting_that_no_check_reads() -> None:
     )
 
     assert list(unchecked_settings(_model(source))) == []
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    ["**{'retries': load()}", "**{**BASE, 'retries': N}", "default_args={**BASE, 'retries': N}"],
+)
+def test_what_nothing_read_before_does_not_become_an_error(
+    tmp_path: Path, build_repository: Callable[[Path], Path], arguments: str
+) -> None:
+    setup = 'from shared import load\nBASE = {"retries": 2}\ncheck(BASE)\nN = 2\nif load():\n    N = 3\n'
+    task = f'with DAG("a", default_args={OWNER}, tags=["domain:data", "owner:platform"], start_date={START}):\n'
+    source = HEAD + setup + task + f'    BashOperator(task_id="t", bash_command="true", {arguments})\n'
+
+    exit_code, report = _scan(tmp_path, build_repository, source)
+
+    assert exit_code == 0, [finding.explanation for finding in report.findings if finding.status != "PASS"]
+    assert [issue.code for issue in report.issues] == ["SETTINGS_NOT_CHECKED"]
+
+
+def test_an_unread_key_of_an_unpacked_dict_in_default_args_does_not_become_an_error() -> None:
+    [dag] = _model('BASE = {"retries": 2}\ncheck(BASE)\nDAG("a", default_args={**BASE})\n').dags
+
+    assert "retries" not in dag.unresolved_defaults
+    assert dag.unread
+
+
+def test_a_task_that_may_override_its_dag_is_not_newly_failed_by_it(
+    tmp_path: Path, build_repository: Callable[[Path], Path]
+) -> None:
+    setup = 'from shared import load\nARGS = {"owner": "platform", "retries": 2}\nARGS["retries"] = 99\n'
+    task = 'with DAG("a", default_args=ARGS, tags=["domain:data", "owner:platform"], start_date=START):\n'
+    source = HEAD + setup + task.replace("START", START) + '    BashOperator(task_id="t", **load())\n'
+
+    exit_code, report = _scan(tmp_path, build_repository, source)
+
+    assert exit_code == 0
+    assert [issue.code for issue in report.issues] == ["SETTINGS_NOT_CHECKED"]

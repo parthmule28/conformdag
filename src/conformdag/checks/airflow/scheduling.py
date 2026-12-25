@@ -92,10 +92,14 @@ def _written_value(model: SourceModel, task: TaskRecord, name: str) -> StaticVal
     dag = _dag_for_task(model, task)
     if dag is None:
         return StaticValue(ValueState.ABSENT)
-    if name in dag.unresolved_defaults:
+    # What the task itself cannot be read to set may override the DAG, so nothing newer is claimed.
+    defaults, unresolved = (
+        (dag.earlier_defaults, dag.earlier_unresolved) if task.unread else (dag.defaults, dag.unresolved_defaults)
+    )
+    if name in unresolved:
         return StaticValue(ValueState.UNRESOLVED)
-    if name in dag.defaults:
-        return StaticValue(ValueState.RESOLVED, dag.defaults[name])
+    if name in defaults:
+        return StaticValue(ValueState.RESOLVED, defaults[name])
     return StaticValue(ValueState.ABSENT)
 
 

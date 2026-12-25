@@ -56,6 +56,10 @@ class _Settings:
     unread: set[int] = field(default_factory=set[int])
     # Settings that a ** argument gives, or may give.
     unwritable: tuple[str, ...] = ()
+    # Keys that a ** argument gives with a value that cannot be read.
+    hidden: set[str] = field(default_factory=set[str])
+    # default_args only: the reading that follows names to their last assignment.
+    earlier: tuple[dict[str, object], tuple[str, ...]] = ({}, ())
 
 
 class _ModelVisitor(ast.NodeVisitor):
@@ -340,9 +344,6 @@ class _ModelVisitor(ast.NodeVisitor):
             ):
                 max_active_runs = keyword.value.value
         unpacked = self._settings([keyword for keyword in node.keywords if keyword.arg is None])
-        # A dict or list given through ** is not looked into.
-        hidden = [name for name in ("default_args", "tags", "start_date") if name in unpacked.unresolved]
-        unpacked.unread.update(node.lineno for _ in hidden[:1])
         written = {keyword.arg for keyword in node.keywords}
         unpacked.unwritable = tuple(name for name in unpacked.unwritable if name not in written)
         if "catchup" in unpacked.values:
@@ -360,6 +361,8 @@ class _ModelVisitor(ast.NodeVisitor):
             unknown=(*tag_settings.unresolved, *date_settings.unresolved, *(["catchup"] if catchup_line else [])),
             catchup_line=catchup_line,
             anchor_tags=anchor_tags,
+            earlier_defaults=defaults.earlier[0],
+            earlier_unresolved=defaults.earlier[1],
             start_date_written=start_date_written,
             unread=tuple(sorted(defaults.unread | unpacked.unread)),
             unwritable=unpacked.unwritable,
@@ -425,14 +428,11 @@ class _ModelVisitor(ast.NodeVisitor):
         table = evaluate(node, self.names)
         given = table.values if isinstance(table, Table) else {}
         certain = frozenset(given) - table.doubtful if isinstance(table, Table) else frozenset[str]()
-        for key in certain:
-            value = plain(given[key])
-            if value is UNKNOWN:
-                settings.unresolved.append(key)
-            else:
-                settings.values[key] = value
+        read = {key: value for key in certain if (value := plain(given[key])) is not UNKNOWN}
+        settings.values.update(read)
+        settings.hidden.update(set(given) - set(read))
         complete = isinstance(table, Table) and not table.unread
-        if not complete or len(certain) < len(given):
+        if not complete or len(read) < len(given):
             settings.unread.add(node.lineno)
             name = next(names_in(node, self.names), None)
             if name is not None:
@@ -504,6 +504,7 @@ class _ModelVisitor(ast.NodeVisitor):
         if table is None:
             return settings
         loose, loose_unresolved = self._resolve_mapping(node)
+        settings.earlier = (loose, loose_unresolved)
         written: dict[str, ast.expr] = {}
         if isinstance(node, ast.Dict):
             for key, value_node in zip(node.keys, node.values, strict=True):
@@ -528,8 +529,15 @@ class _ModelVisitor(ast.NodeVisitor):
                 if key in loose and name is not None:
                     settings.values[key] = loose[key]
                     settings.doubts.append((key, name.id, name.lineno))
-                else:
+                elif key in loose or key in loose_unresolved:
                     settings.unresolved.append(key)
+                else:
+                    # Nothing was read from this part before, so it only counts as not read. Where
+                    # the dict is incomplete, the lines of its unread parts are added below.
+                    if complete:
+                        settings.unread.add(node.lineno)
+                    if name is not None:
+                        settings.doubts.append(("default_args", name.id, name.lineno))
         if not complete:
             settings.unread.update(table.unread if isinstance(table, Table) else [node.lineno])
             name = next(names_in(node, self.names), None)
@@ -572,7 +580,7 @@ class _ModelVisitor(ast.NodeVisitor):
             if day is not None and name is not None:
                 settings.doubts.append(("start_date", name.id, name.lineno))
                 return day, aware
-        elif not unpacked.unread and "start_date" not in unpacked.unresolved:
+        elif not unpacked.unread and "start_date" not in unpacked.hidden:
             table = evaluate(written["default_args"], self.names) if "default_args" in written else None
             if table is None:
                 return None, None
