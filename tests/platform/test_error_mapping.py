@@ -1,17 +1,25 @@
 """Platform errors reach their callers by type and typed attributes, never by message text."""
 
-from collections.abc import Callable
+import os
+import sqlite3
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, NoReturn, cast
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from platform_api_support import as_httpx, register_org_pack, write_yaml
+from postgres_harness import PostgresHarnessError, PostgresTestDatabase, postgres_admin_from_environment
 from ruamel.yaml import YAML
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 import conformdag.platform.packs as packs_module
 from conformdag.platform.packs import PackError, PackNotFoundError
+from conformdag.platform.persistence.migrations import initialize_session_factory
 from conformdag.platform.services import ConflictError, InvalidOperationError, NotFoundError
 from conformdag.platform.services import baselines as baseline_service
 from conformdag.platform.services import repositories as repository_service
@@ -142,3 +150,152 @@ def test_validate_does_not_split_a_model_message_that_contains_a_semicolon(clien
     errors = cast("list[str]", response.json()["errors"])
     assert len(errors) == 1, errors
     assert "tag 'twice' is duplicated; tags must be unique" in errors[0]
+
+
+class _PostgresError(Exception):
+    """Shaped like a psycopg error: the constraint name travels beside the message."""
+
+    def __init__(self, constraint_name: str | None, message: str) -> None:
+        super().__init__(message)
+        self.diag = SimpleNamespace(constraint_name=constraint_name)
+
+
+def _failing_flush(monkeypatch: pytest.MonkeyPatch, session: Session, driver_error: BaseException) -> IntegrityError:
+    """Make the flush of a new row fail, not the autoflush of an earlier query."""
+    error = IntegrityError("INSERT", {}, driver_error)
+
+    def flush(*_args: object, **_kwargs: object) -> None:
+        if session.new:
+            raise error
+
+    monkeypatch.setattr(session, "flush", flush)
+    return error
+
+
+@pytest.mark.parametrize(
+    ("driver_error", "duplicate"),
+    [
+        pytest.param(_PostgresError("repos_name_key", "any server text"), True, id="postgres-name"),
+        pytest.param(_PostgresError("repos_pkey", "repos_name_key repos.name"), False, id="postgres-other-key"),
+        pytest.param(_PostgresError(None, "Failing row contains (repos_name_key)"), False, id="postgres-not-null"),
+        pytest.param(sqlite3.IntegrityError("UNIQUE constraint failed: repos.name"), True, id="sqlite-name"),
+        pytest.param(sqlite3.IntegrityError("UNIQUE constraint failed: repos.id"), False, id="sqlite-other-key"),
+        pytest.param(sqlite3.IntegrityError("NOT NULL constraint failed: repos.name"), False, id="sqlite-not-null"),
+    ],
+)
+def test_only_a_duplicate_repository_name_is_a_conflict(
+    platform_env: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    driver_error: BaseException,
+    duplicate: bool,
+) -> None:
+    with initialize_session_factory(platform_env)() as session:
+        error = _failing_flush(monkeypatch, session, driver_error)
+
+        with pytest.raises(ConflictError if duplicate else IntegrityError) as raised:
+            repository_service.register_repository(
+                session, name="one", path=str(tmp_path), policy_pack=None, airflow_profile=None
+            )
+
+    assert (raised.value.__cause__ if duplicate else raised.value) is error
+
+
+_PAIR = "suppressions.policy_id, suppressions.fingerprint"
+
+
+@pytest.mark.parametrize(
+    ("driver_error", "duplicate"),
+    [
+        pytest.param(_PostgresError("uq_suppressions_policy_fingerprint", "any server text"), True, id="postgres-pair"),
+        pytest.param(
+            _PostgresError("suppressions_pkey", "uq_suppressions_policy_fingerprint"), False, id="postgres-other-key"
+        ),
+        pytest.param(
+            _PostgresError(None, "Failing row contains (uq_suppressions_policy_fingerprint)"),
+            False,
+            id="postgres-not-null",
+        ),
+        pytest.param(sqlite3.IntegrityError(f"UNIQUE constraint failed: {_PAIR}"), True, id="sqlite-pair"),
+        pytest.param(sqlite3.IntegrityError("UNIQUE constraint failed: suppressions.id"), False, id="sqlite-other-key"),
+    ],
+)
+def test_only_a_duplicate_suppression_is_a_conflict(
+    platform_env: str, monkeypatch: pytest.MonkeyPatch, driver_error: BaseException, duplicate: bool
+) -> None:
+    with initialize_session_factory(platform_env)() as session:
+        error = _failing_flush(monkeypatch, session, driver_error)
+
+        with pytest.raises(ConflictError if duplicate else IntegrityError) as raised:
+            suppression_service.create_suppression(
+                session, policy_id="p", fingerprint="f", reason="r", owner="o", expires_at=datetime.now(UTC)
+            )
+
+    assert (raised.value.__cause__ if duplicate else raised.value) is error
+
+
+@pytest.fixture(name="postgres_database")
+def postgres_database_fixture() -> Iterator[PostgresTestDatabase]:
+    """A migrated, disposable database on the guarded PostgreSQL test service."""
+    try:
+        with postgres_admin_from_environment(os.environ) as admin, admin.disposable_database() as database:
+            database.initialize()
+            yield database
+    except PostgresHarnessError as error:
+        pytest.fail(str(error), pytrace=False)
+
+
+def _suppress(session: Session, *, fingerprint: str = "f", reason: str = "r", owner: str = "o") -> None:
+    suppression_service.create_suppression(
+        session,
+        policy_id="p",
+        fingerprint=fingerprint,
+        reason=reason,
+        owner=owner,
+        expires_at=datetime.now(UTC) + timedelta(days=1),
+    )
+
+
+@pytest.mark.postgres
+def test_postgres_duplicates_are_conflicts(
+    postgres_database: PostgresTestDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def register(session: Session) -> None:
+        repository_service.register_repository(
+            session, name="one", path=str(tmp_path), policy_pack=None, airflow_profile=None
+        )
+
+    def no_existing_row(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    with postgres_database.session_factory() as session:
+        register(session)
+        _suppress(session)
+        session.commit()
+
+        with pytest.raises(ConflictError, match="suppression already exists for this policy finding"):
+            _suppress(session)
+        session.rollback()
+
+        # Skip the precheck, as a concurrent insert would, so the database reports the duplicate.
+        monkeypatch.setattr(session, "scalar", no_existing_row)
+        with pytest.raises(ConflictError, match="repository name already registered"):
+            register(session)
+
+
+@pytest.mark.postgres
+def test_postgres_other_violations_are_not_conflicts(
+    postgres_database: PostgresTestDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    constraint = "uq_suppressions_policy_fingerprint"
+    with postgres_database.session_factory() as session, pytest.raises(IntegrityError) as missing_owner:
+        _suppress(session, reason=constraint, owner=cast("str", None))
+    # PostgreSQL repeats stored values in its message, so the message cannot identify the constraint.
+    assert constraint in str(missing_owner.value.orig)
+
+    monkeypatch.setattr(suppression_service, "new_id", lambda: "same-id")
+    with postgres_database.session_factory() as session:
+        _suppress(session, fingerprint="first")
+        session.commit()
+    with postgres_database.session_factory() as session, pytest.raises(IntegrityError):
+        _suppress(session, fingerprint="second")
