@@ -100,7 +100,7 @@ def _declared_codec(data: bytes) -> str:
     head = data.removeprefix(mark).splitlines()[:2]
     masked = b"".join(line.decode("ascii", "replace").encode("ascii", "replace") + b"\n" for line in head)
     codec = tokenize.detect_encoding(io.BytesIO(mark + masked).readline)[0]
-    # Keep the byte order mark in the text, so that encoding it gives the file back.
+    # Plain utf-8 leaves a byte order mark in the decoded text, where a patch and its diff keep it.
     return "utf-8" if codec == "utf-8-sig" else codec
 
 
