@@ -692,6 +692,11 @@ def test_owner_codemod_keeps_a_trailing_comment_beside_its_value(body: str, expe
         ("from shared import ARGS\ndag = DAG('x', default_args=ARGS)", "not one plain dict literal"),
         ("ARGS = {}\nfrom shared import *\ndag = DAG('x', default_args=ARGS)", "not one plain dict literal"),
         ("ARGS = {}\ndef f(ARGS): pass\ndag = DAG('x', default_args=ARGS)", "not one plain dict literal"),
+        ("ARGS = {}\ndef f():\n    global ARGS\ndag = DAG('x', default_args=ARGS)", "not one plain dict literal"),
+        (
+            "ARGS = {}\nmatch x:\n    case {**ARGS}: pass\ndag = DAG('x', default_args=ARGS)",
+            "not one plain dict literal",
+        ),
         ("ARGS = {**BASE}\ndag = DAG('x', default_args=ARGS)", "the check cannot read its entries"),
     ],
 )
