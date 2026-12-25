@@ -1,15 +1,18 @@
 """`scan` and `fix` on sources as they are stored, through the CLI, comparing bytes."""
 
+import functools
 import json
 import os
 import subprocess
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
+import httpx
 import pytest
 from typer.testing import CliRunner, Result
 
+from conformdag.agent import PrClient
 from conformdag.cli import app
 from conformdag.fixing import engine as engine_module
 from conformdag.fixing import run_fix
@@ -375,3 +378,127 @@ def test_a_fix_that_would_push_the_coding_cookie_out_of_place_is_refused(
     assert (root / "dags/dag.py").read_bytes() == source
     assert outcome.patches == []
     assert outcome.residuals and all("Python" in residual.reason for residual in outcome.residuals)
+
+
+@dataclass(frozen=True)
+class Checkout:
+    """A committed DAG, how it sits in the work tree, and the settings that relate the two."""
+
+    committed: Stored
+    checked_out: Stored
+    config: tuple[tuple[str, str], ...] = ()
+    attributes: str = ""
+
+
+AUTOCRLF = (("core.autocrlf", "true"),)
+LF = Stored()
+CRLF = Stored(ends=("\r\n",))
+CHECKOUTS = {
+    "lf": Checkout(LF, LF),
+    "crlf committed": Checkout(CRLF, CRLF),
+    "lf committed, crlf checked out by autocrlf": Checkout(LF, CRLF, AUTOCRLF),
+    # `git add` keeps CRLF for a file that already has it, which `git hash-object` would not.
+    "crlf committed, autocrlf": Checkout(CRLF, CRLF, AUTOCRLF),
+    "lf committed, crlf checked out by attributes": Checkout(LF, CRLF, attributes="*.py text eol=crlf\n"),
+    "mixed ends": Checkout(STORED["mixed ends"], STORED["mixed ends"]),
+    "byte order mark": Checkout(STORED["byte order mark"], STORED["byte order mark"]),
+    "byte order mark, autocrlf": Checkout(STORED["byte order mark"], STORED["byte order mark and crlf"], AUTOCRLF),
+    "latin-1": Checkout(STORED["latin-1 and mixed ends"], STORED["latin-1 and mixed ends"]),
+    "lf committed, latin-1 crlf checked out by autocrlf": Checkout(
+        STORED["latin-1"],
+        replace(STORED["latin-1"], ends=("\r\n",)),
+        AUTOCRLF,
+    ),
+    "autocrlf input": Checkout(LF, CRLF, (("core.autocrlf", "input"),)),
+    "attributes keep crlf": Checkout(CRLF, CRLF, AUTOCRLF, attributes="*.py -text\n"),
+}
+
+
+def _git_bytes(root: Path, *arguments: str) -> bytes:
+    return subprocess.run(["git", *arguments], cwd=root, check=True, capture_output=True).stdout
+
+
+def _push_checkout(root: Path, checkout: Checkout) -> Path:
+    remote = root.parent / "remote.git"
+    dag = root / "dags/dag.py"
+    dag.write_bytes(checkout.committed.original)
+    if checkout.attributes:
+        (root / ".gitattributes").write_text(checkout.attributes, encoding="utf-8")
+    _git(root, "init", "-q", "--bare", str(remote))
+    _git(root, "init", "-q")
+    _git(root, "config", "user.email", "agent@example.com")
+    _git(root, "config", "user.name", "ConformDAG Agent")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "baseline")
+    _git(root, "remote", "add", "origin", str(remote))
+    _git(root, "push", "-q", "origin", "HEAD:refs/heads/main")
+    for key, value in checkout.config:
+        _git(root, "config", key, value)
+    dag.write_bytes(checkout.checked_out.original)
+    return remote
+
+
+def _open_pull_request(root: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Result, list[httpx.Request]]:
+    calls: list[httpx.Request] = []
+
+    def github(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(201, json={"html_url": "https://github.com/acme/repo/pull/1"})
+
+    monkeypatch.setenv("CONFORMDAG_GITHUB_TOKEN", "test-token")
+    monkeypatch.setenv("CONFORMDAG_GITHUB_REPO", "acme/repo")
+    monkeypatch.setattr("conformdag.agent.PrClient", functools.partial(PrClient, transport=httpx.MockTransport(github)))
+    return _cli(root, "agent", "run", "--open-pr", "--no-verifier"), calls
+
+
+@pytest.mark.parametrize("checkout", [pytest.param(checkout, id=name) for name, checkout in CHECKOUTS.items()])
+def test_agent_commits_what_git_add_would_commit_of_the_fixed_file(
+    build_repository: Callable[[Path], Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, checkout: Checkout
+) -> None:
+    root = _repository(build_repository, tmp_path, {})
+    remote = _push_checkout(root, checkout)
+    _git(root, "diff", "--quiet", "HEAD")  # the work tree starts clean as git sees it
+
+    result, calls = _open_pull_request(root, monkeypatch)
+
+    assert result.exit_code == 0, result.stderr
+    assert len(calls) == 1
+    assert (root / "dags/dag.py").read_bytes() == checkout.checked_out.expected
+    branch = json.loads(calls[0].content)["head"]
+    assert _git_bytes(remote, "show", f"{branch}:dags/dag.py") == checkout.committed.expected
+    assert _git_bytes(root, "status", "--porcelain", "--", "dags") == b""
+
+
+@pytest.mark.parametrize(
+    "checkout", [pytest.param(CHECKOUTS[name], id=name) for name in ("crlf committed, autocrlf", "latin-1")]
+)
+def test_agent_refuses_a_file_with_uncommitted_edits(
+    build_repository: Callable[[Path], Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, checkout: Checkout
+) -> None:
+    root = _repository(build_repository, tmp_path, {})
+    remote = _push_checkout(root, checkout)
+    dag = root / "dags/dag.py"
+    dag.write_bytes(dag.read_bytes() + b"# not committed\r\n")
+
+    result, calls = _open_pull_request(root, monkeypatch)
+
+    assert result.exit_code != 0
+    assert "pre-existing uncommitted changes" in result.stderr
+    assert calls == []
+    assert _git_bytes(remote, "branch", "--list", "conformdag/*") == b""
+
+
+def test_agent_follows_attributes_that_are_not_committed(
+    build_repository: Callable[[Path], Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _repository(build_repository, tmp_path, {})
+    remote = _push_checkout(root, Checkout(LF, LF))
+    (root / ".git/info").mkdir(exist_ok=True)
+    (root / "dags/.gitattributes").write_text("*.py text\n", encoding="utf-8")
+    (root / "dags/dag.py").write_bytes(CRLF.original)
+
+    result, calls = _open_pull_request(root, monkeypatch)
+
+    assert result.exit_code == 0, result.stderr
+    branch = json.loads(calls[0].content)["head"]
+    assert _git_bytes(remote, "show", f"{branch}:dags/dag.py") == LF.expected

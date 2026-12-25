@@ -293,6 +293,9 @@ credentials and opens the pull request with the token, which is meant to be a
 GitHub App installation token with `pull_requests: write`. There is no merge,
 approve, or force-push capability in the harness by construction.
 
+The commit holds what `git add` would store for each fixed file, so line end settings,
+`.gitattributes` and filters apply. A fixed file with uncommitted edits is refused.
+
 ```bash
 mise exec -- uvx --from conformdag==1.0.0b1 conformdag agent run --path .
 mise exec -- uvx --from conformdag==1.0.0b1 conformdag agent run --path . --open-pr
