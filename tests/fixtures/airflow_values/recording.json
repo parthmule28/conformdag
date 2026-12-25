@@ -1,6 +1,80 @@
 {
   "airflow_version": "3.3.0",
   "shapes": {
+    "airflow_defaults": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "none_defaults",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "none_in_defaults": {
+              "execution_timeout": null,
+              "retries": 0,
+              "retry_delay": 300.0
+            }
+          }
+        },
+        {
+          "catchup": false,
+          "id": "plain",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "delay_none": {
+              "execution_timeout": null,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "delay_only": {
+              "execution_timeout": null,
+              "retries": 0,
+              "retry_delay": 30.0
+            },
+            "nothing_set": {
+              "execution_timeout": null,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "retries_none": {
+              "execution_timeout": null,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "retries_only": {
+              "execution_timeout": null,
+              "retries": 2,
+              "retry_delay": 300.0
+            }
+          }
+        },
+        {
+          "catchup": false,
+          "id": "with_defaults",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "delay_none_over_defaults": {
+              "execution_timeout": null,
+              "retries": 3,
+              "retry_delay": 300.0
+            },
+            "retries_none_over_defaults": {
+              "execution_timeout": null,
+              "retries": 0,
+              "retry_delay": 45.0
+            }
+          }
+        }
+      ]
+    },
     "dag_catchup": {
       "dags": [
         {

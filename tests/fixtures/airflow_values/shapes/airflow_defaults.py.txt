@@ -1,0 +1,18 @@
+from datetime import timedelta
+
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG
+
+with DAG("plain"):
+    BashOperator(task_id="nothing_set", bash_command="true")
+    BashOperator(task_id="retries_only", bash_command="true", retries=2)
+    BashOperator(task_id="delay_only", bash_command="true", retry_delay=timedelta(seconds=30))
+    BashOperator(task_id="retries_none", bash_command="true", retries=None)
+    BashOperator(task_id="delay_none", bash_command="true", retry_delay=None)
+
+with DAG("with_defaults", default_args={"retries": 3, "retry_delay": timedelta(seconds=45)}):
+    BashOperator(task_id="retries_none_over_defaults", bash_command="true", retries=None)
+    BashOperator(task_id="delay_none_over_defaults", bash_command="true", retry_delay=None)
+
+with DAG("none_defaults", default_args={"retries": None, "retry_delay": None}):
+    BashOperator(task_id="none_in_defaults", bash_command="true")

@@ -24,8 +24,7 @@ FIXTURES = Path(__file__).parent.parent / "fixtures" / "airflow_values"
 RECORDING: dict[str, Any] = json.loads((FIXTURES / "recording.json").read_text(encoding="utf-8"))["shapes"]
 SHAPES = sorted(path.name.removesuffix(".py.txt") for path in (FIXTURES / "shapes").glob("*.py.txt"))
 UNKNOWN = "cannot tell"
-# What a task gets when neither the task nor its DAG sets it.
-UNSET: dict[str, object] = {"execution_timeout": None, "retries": 0, "retry_delay": 300.0}
+SETTINGS = ("execution_timeout", "retries", "retry_delay")
 
 # The settings ConformDAG is allowed not to know. Everything else must equal the recording.
 CANNOT_TELL: dict[str, set[str]] = {
@@ -109,9 +108,9 @@ def _read(source: str) -> dict[str, object]:
     model = _analyze(source)
     read: dict[str, object] = {}
     for task in model.tasks:
-        for setting, unset in UNSET.items():
+        for setting in SETTINGS:
             found = _effective_value(model, task, setting)
-            value = found.value if found.state is ValueState.RESOLVED and found.value is not None else unset
+            value = found.value if found.state is ValueState.RESOLVED else None
             unsure = found.state is ValueState.UNRESOLVED or _doubtful(model, task, setting)
             read[f"{task.task_id}.{setting}"] = UNKNOWN if unsure else value
     return read
@@ -122,7 +121,7 @@ def _airflow(shape: str) -> dict[str, object]:
         f"{task_id}.{setting}": settings[setting]
         for dag in RECORDING[shape]["dags"]
         for task_id, settings in dag["tasks"].items()
-        for setting in UNSET
+        for setting in SETTINGS
     }
 
 

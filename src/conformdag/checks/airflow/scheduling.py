@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import cast
+from typing import Final, cast
 
 from conformdag.analysis import DagRecord, SourceModel, StaticValue, TaskRecord, ValueState
 from conformdag.checks.common import EvaluationContext, finding, fix_target
@@ -65,7 +65,24 @@ def _not_writable(fix_kind: str, task: TaskRecord) -> RemediationPayload:
     )
 
 
+# What Airflow 3.3.0 gives a task when these are not set.
+_AIRFLOW_DEFAULTS: Final = {"retries": 0, "retry_delay": 300}
+
+
 def _effective_value(model: SourceModel, task: TaskRecord, name: str) -> StaticValue:
+    """Return the setting the task gets in Airflow.
+
+    A default stands only where the setting is certainly not set. Elsewhere it is read as before.
+    """
+    written = _written_value(model, task, name)
+    unset = written.state is ValueState.ABSENT or (written.state is ValueState.RESOLVED and written.value is None)
+    if unset and name in _AIRFLOW_DEFAULTS and not _doubtful(model, task, name):
+        return StaticValue(ValueState.RESOLVED, _AIRFLOW_DEFAULTS[name])
+    return written
+
+
+def _written_value(model: SourceModel, task: TaskRecord, name: str) -> StaticValue:
+    """Return the setting as the source gives it to the task."""
     if name in task.unresolved_kwargs:
         return StaticValue(ValueState.UNRESOLVED)
     if name in task.values:
@@ -189,13 +206,30 @@ class RetryEvaluator:
                     continue
                 retries = retries_value.value if retries_value.state is ValueState.RESOLVED else 0
                 delay = delay_value.value if delay_value.state is ValueState.RESOLVED else 0
+                # The anchor keeps the numbers the source writes, 0 where it has none, so that
+                # existing baselines and suppressions still match.
+                written_retries, written_delay = (
+                    written.value if written.state is ValueState.RESOLVED else 0
+                    for written in (_written_value(model, task, name) for name in ("retries", "retry_delay"))
+                )
+                # A task that is never retried never waits, so an unset delay is not held to the bounds.
+                unset_delay = _written_value(model, task, "retry_delay").value is None
+                never_waits = unset_delay and retries == 0
+                if unset_delay and _doubtful(model, task, "retries"):
+                    # It may never be retried, so it is not failed for a delay it may never wait.
+                    delay, never_waits = 0, configuration.min_delay_seconds <= 0
                 valid = (
                     isinstance(retries, (int, float))
                     and configuration.min_retries <= retries <= configuration.max_retries
                     and (configuration.allow_zero_retries or retries > 0)
                     and isinstance(delay, (int, float))
-                    and delay >= configuration.min_delay_seconds
-                    and (configuration.max_delay_seconds is None or delay <= configuration.max_delay_seconds)
+                    and (
+                        never_waits
+                        or (
+                            delay >= configuration.min_delay_seconds
+                            and (configuration.max_delay_seconds is None or delay <= configuration.max_delay_seconds)
+                        )
+                    )
                 )
                 status = FindingStatus.PASS if valid else FindingStatus.FAIL
                 detail = (
@@ -221,7 +255,7 @@ class RetryEvaluator:
                         task.line,
                         status,
                         detail,
-                        f"task:{task.task_id or task.line}:retry:{retries!r}:{delay!r}",
+                        f"task:{task.task_id or task.line}:retry:{written_retries!r}:{written_delay!r}",
                         fix_payload=payload,
                     )
                 )
