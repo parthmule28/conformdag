@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, Final, Literal, cast
 
 import httpx
 from pydantic import BaseModel, Field
@@ -23,6 +23,7 @@ VERDICT_SYSTEM_PROMPT = (
 
 UNTRUSTED_OPEN = "<<<UNTRUSTED_EVIDENCE>>>"
 UNTRUSTED_CLOSE = "<<<END_UNTRUSTED_EVIDENCE>>>"
+REQUEST_TIMEOUT: Final[float] = 120.0
 
 
 class VerdictError(RuntimeError):
@@ -106,12 +107,16 @@ class Verifier:
         cache_path: Path | None = None,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
-        self._client = httpx.Client(
-            base_url=base_url,
-            headers={"Authorization": f"Bearer {api_key}"},
-            timeout=120.0,
-            transport=transport,
-        )
+        try:
+            self._client = httpx.Client(
+                base_url=base_url,
+                headers={"Authorization": f"Bearer {api_key}"},
+                timeout=REQUEST_TIMEOUT,
+                transport=transport,
+            )
+        except (httpx.InvalidURL, UnicodeError):
+            # Not chained: the library's message can quote part of the URL's password.
+            raise VerdictError("the verifier base URL or API key is not usable") from None
         self._limits = request_limits
         self._cache_path = cache_path
 
@@ -139,18 +144,7 @@ class Verifier:
             {"role": "user", "content": evidence},
         ]
         for _ in range(self._limits.max_attempts):
-            response = self._client.post(
-                "/chat/completions",
-                json={
-                    "model": self._limits.model,
-                    "messages": messages,
-                    "temperature": self._limits.temperature,
-                    "max_tokens": self._limits.max_output_tokens,
-                    "response_format": {"type": "json_object"},
-                },
-            )
-            response.raise_for_status()
-            payload = response.json()
+            payload = self._complete(messages)
             try:
                 content = payload["choices"][0]["message"]["content"]
             except (KeyError, IndexError, TypeError) as exc:
@@ -162,6 +156,36 @@ class Verifier:
             self._cache_write(cache_key, verdict)
             return verdict
         raise VerdictError("verifier did not return a schema-valid verdict")
+
+    def _complete(self, messages: list[dict[str, str]]) -> Any:
+        """Send one chat request and return the decoded answer."""
+        # Host and port only: the rest of the base URL can carry credentials.
+        server = self._client.base_url.netloc.decode("ascii") or "the base URL"
+        try:
+            response = self._client.post(
+                "/chat/completions",
+                json={
+                    "model": self._limits.model,
+                    "messages": messages,
+                    "temperature": self._limits.temperature,
+                    "max_tokens": self._limits.max_output_tokens,
+                    "response_format": {"type": "json_object"},
+                },
+            )
+            response.raise_for_status()
+        except httpx.LocalProtocolError:
+            # Not chained: the library's message quotes the header, and with it the API key.
+            raise VerdictError(
+                f"verifier request to {server} could not be sent; check the API key for spaces or line breaks"
+            ) from None
+        except httpx.HTTPStatusError as exc:
+            raise VerdictError(f"verifier request to {server} failed: HTTP {exc.response.status_code}") from exc
+        except (httpx.HTTPError, ValueError) as exc:
+            raise VerdictError(f"verifier request to {server} failed: {exc}") from exc
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise VerdictError("verifier response is not JSON") from exc
 
     def _cache_key(self, diff: str, before_report: ScanReport, after_report: ScanReport) -> str:
         identity = json.dumps(
