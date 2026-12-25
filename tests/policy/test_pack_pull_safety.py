@@ -77,6 +77,7 @@ def test_a_pull_accepts_a_pack_at_the_repository_root(tmp_path: Path) -> None:
         ("git_is_not_installed", "git clone could not run"),
         ("git_times_out", "git clone timed out"),
         ("update_has_no_pack", "no pack.yaml found"),
+        ("update_has_invalid_pack", "failed validation"),
     ],
 )
 def test_a_failed_repull_leaves_the_cached_pack_alone(
@@ -97,9 +98,12 @@ def test_a_failed_repull_leaves_the_cached_pack_alone(
             raise subprocess.TimeoutExpired(command, timeout=120)
 
         monkeypatch.setattr(packpull.subprocess, "run", time_out)
-    else:
+    elif failure == "update_has_no_pack":
         (remote / "policies/pack.yaml").unlink()
         _commit(remote, "delete the pack")
+    else:
+        (remote / "policies/pack.yaml").write_text("policies: []\n", encoding="utf-8")
+        _commit(remote, "replace the pack with an invalid one")
 
     with pytest.raises(PackPullError, match=message):
         pull_pack(str(remote), cache_root=cache)

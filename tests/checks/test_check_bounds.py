@@ -102,8 +102,8 @@ def test_the_suggested_retry_setting_is_inside_the_policy_bounds(
 @pytest.mark.parametrize(
     ("years_old", "timezone", "require_timezone", "problems"),
     [
-        pytest.param(2, ", tz='UTC'", True, [], id="as_old_as_allowed"),
-        pytest.param(3, ", tz='UTC'", True, ["older than"], id="stale"),
+        pytest.param(2, ", tzinfo=UTC", True, [], id="as_old_as_allowed"),
+        pytest.param(3, ", tzinfo=UTC", True, ["older than"], id="stale"),
         pytest.param(0, "", True, ["no timezone"], id="naive"),
         pytest.param(0, "", False, [], id="naive_when_allowed"),
         pytest.param(3, "", True, ["older than", "no timezone"], id="stale_and_naive"),
@@ -115,7 +115,7 @@ def test_a_start_date_is_reported_for_age_and_for_a_missing_timezone(
 ) -> None:
     year = datetime.now(UTC).year - years_old
     configuration = StartDateFreshnessConfig(max_age_years=2, require_timezone=require_timezone)
-    source = f"DAG(dag_id='a', start_date=pendulum.datetime({year}, 1, 1{timezone}))\n"
+    source = f"from datetime import UTC, datetime\nDAG(dag_id='a', start_date=datetime({year}, 1, 1{timezone}))\n"
 
     findings, _ = evaluate(configuration, "start-date-freshness", source)
 

@@ -53,6 +53,16 @@ def test_no_ruff_binary_is_no_result(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert run_ruff(tmp_path, ["AIR002"], [_source(tmp_path)]) is None
 
 
+def test_a_ruff_invocation_error_is_not_a_clean_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def failed(arguments: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(arguments, 2, stdout="[]", stderr="Ruff could not run the check")
+
+    monkeypatch.setattr("conformdag.ruff_adapter.ruff_binary", lambda: "/usr/bin/ruff")
+    monkeypatch.setattr("conformdag.ruff_adapter.subprocess.run", failed)
+
+    assert run_ruff(tmp_path, ["AIR002"], [_source(tmp_path)]) is None
+
+
 def test_a_source_that_is_not_a_file_is_no_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _fake_ruff(monkeypatch, "[]")
 
