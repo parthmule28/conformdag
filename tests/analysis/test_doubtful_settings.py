@@ -11,6 +11,7 @@ import pytest
 from typer.testing import CliRunner
 
 from conformdag.analysis import SourceFile, SourceModel, analyze_source
+from conformdag.analysis.airflow import unchecked_settings
 from conformdag.cli import app
 from conformdag.fixing import run_fix
 from conformdag.models import RemediationAction, ScanReport
@@ -262,3 +263,14 @@ def test_nothing_is_written_where_an_unreadable_part_may_give_the_setting(
     assert [issue.code for issue in report.issues] == ["SETTINGS_NOT_CHECKED"]
     run_fix(tmp_path, apply=True)
     assert (tmp_path / "dags" / "violations.py").read_text(encoding="utf-8") == source
+
+
+def test_no_issue_for_a_setting_that_no_check_reads() -> None:
+    source = (
+        "from shared import load\n"
+        "N = 1\nif load():\n    N = 2\n"
+        'DAG("a", default_args={"depends_on_past": N})\n'
+        'BashOperator(task_id="t", pool=N, env=load())\n'
+    )
+
+    assert list(unchecked_settings(_model(source))) == []

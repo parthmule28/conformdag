@@ -40,6 +40,9 @@ from conformdag.analysis.values import (
 
 # The settings a fix writes into a DAG or task call.
 _FIXABLE: Final = ("catchup", "execution_timeout", "retries", "retry_delay", "tags")
+# The settings a check judges, and what may give them. Doubt about any other is of no consequence.
+_CHECKED: Final = frozenset({"execution_timeout", "owner", "retries", "retry_delay", "start_date", "tags"})
+_CARRIERS: Final = {"default_args": "default_args", "**": "a ** argument"}
 
 
 @dataclass
@@ -761,8 +764,9 @@ def unchecked_settings(model: SourceModel) -> Iterator[str]:
         reasons: list[str] = []
         if catchup_line is not None:
             reasons.append(f"catchup at line {catchup_line} cannot be read")
+        doubts = tuple(doubt for doubt in doubts if doubt[0] in _CHECKED or doubt[0] in _CARRIERS)
         if doubts:
-            settings = ", ".join(dict.fromkeys(setting for setting, _, _ in doubts))
+            settings = ", ".join(dict.fromkeys(_CARRIERS.get(setting, setting) for setting, _, _ in doubts))
             sources = ", ".join(dict.fromkeys(f"{name} (line {line})" for _, name, line in doubts))
             reasons.append(f"{settings} depends on {sources}, which may have another value when Airflow runs")
         if unread:
