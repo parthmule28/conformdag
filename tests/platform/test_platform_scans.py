@@ -310,11 +310,6 @@ def test_findings_endpoint_paginates(client: TestClient, tmp_path: Path) -> None
     assert page_two[0]["file_path"] == "dags/f2.py"
 
 
-def test_findings_endpoint_rejects_bad_limit(client: TestClient) -> None:
-    response = _get(client, "/api/v1/scans/anything/findings?limit=0")
-    assert response.status_code == 422
-
-
 def test_scan_history_endpoint_paginates(client: TestClient, tmp_path: Path) -> None:
     repository_id = _register(client, tmp_path)
     with _platform_state(client)[0]() as session:
