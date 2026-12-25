@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import codecs
 import hashlib
+import io
 import re
+import tokenize
 from functools import lru_cache
 from pathlib import Path
 
@@ -89,6 +92,43 @@ def _append_discovery_issue(
     issues.append(ParseIssue(path, message, code=code))
 
 
+def _declared_codec(data: bytes) -> str:
+    """Return the codec Python reads these bytes with: byte order mark, coding cookie, then UTF-8."""
+    # tokenize ends lines at \n only and wants the first two to be UTF-8, the parser does neither,
+    # so it gets the two lines that can carry a cookie with their other bytes masked.
+    mark = codecs.BOM_UTF8 if data.startswith(codecs.BOM_UTF8) else b""
+    head = data.removeprefix(mark).splitlines()[:2]
+    masked = b"".join(line.decode("ascii", "replace").encode("ascii", "replace") + b"\n" for line in head)
+    codec = tokenize.detect_encoding(io.BytesIO(mark + masked).readline)[0]
+    # Keep the byte order mark in the text, so that encoding it gives the file back.
+    return "utf-8" if codec == "utf-8-sig" else codec
+
+
+def decode_source(data: bytes) -> tuple[str, str]:
+    """Decode a source file as Python does.
+
+    Returns:
+        The codec and the whole file as text, byte order mark and line ends included,
+        so that ``text.encode(codec)`` gives the file back.
+
+    Raises:
+        ValueError: Python cannot decode these bytes.
+    """
+    try:
+        codec = _declared_codec(data)
+        text = data.decode(codec)
+        # Codecs such as raw_unicode_escape can yield lone surrogates, which Python refuses.
+        text.encode("utf-8")
+    except (SyntaxError, LookupError) as exc:
+        raise ValueError(str(exc)) from exc
+    return codec, text
+
+
+def parser_text(text: str) -> str:
+    """Return decoded source as the parser reads it: no byte order mark, ``\\n`` line ends."""
+    return text.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+
+
 def discover_python_files(
     repository_root: Path,
     include: list[str],
@@ -159,9 +199,14 @@ def discover_python_files(
     files: list[SourceFile] = []
     for relative, candidate in sorted(selected.items()):
         try:
-            content = candidate.read_text(encoding="utf-8")
+            data = candidate.read_bytes()
         except OSError as exc:
             issues.append(ParseIssue(relative, f"unreadable source: {exc}", code=ParseIssueCode.READ_ERROR))
+            continue
+        try:
+            content = parser_text(decode_source(data)[1])
+        except ValueError as exc:
+            issues.append(ParseIssue(relative, f"cannot decode source: {exc}", code=ParseIssueCode.INVALID_SOURCE))
             continue
         files.append(
             SourceFile(

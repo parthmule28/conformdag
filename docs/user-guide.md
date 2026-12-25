@@ -131,6 +131,12 @@ Use `--no-evidence` when a rendered artifact must exclude source excerpts. Gener
 reports should be treated as potentially sensitive even though credential-like values
 are redacted.
 
+Source files are decoded as Python decodes them: a byte order mark, a coding cookie, or
+UTF-8. A file that cannot be decoded is reported like a syntax error and the other files
+are still scanned. A file's content hash covers its text without the byte order mark,
+with `\n` line ends, encoded as UTF-8. Ruff reads only UTF-8, so `ruff-air` policies do
+not check files in another encoding, and the report does not say so.
+
 Exit codes are `0` for a complete successful run, `1` for a complete blocking policy
 failure, `2` for invalid input/configuration, and `3` for an incomplete or failed phase.
 
@@ -151,7 +157,9 @@ mise exec -- uvx --from conformdag==1.0.0b1 conformdag fix --path .
 mise exec -- uvx --from conformdag==1.0.0b1 conformdag fix --path . --apply
 ```
 
-Dry run prints a unified diff identical to what `--apply` would write. Generation is
+Dry run prints a unified diff identical to what `--apply` would write, in each file's own
+encoding, so `git apply` of the verified diffs writes the same bytes. Proposed-only diffs
+are part of the same output, so remove them before applying it. Generation is
 deterministic: identical inputs produce byte-identical diffs. Every finding carries a
 machine-readable remediation payload (action, target anchor, concrete configured value),
 so agents and other tools can act on the report JSON without re-reading the repository.
@@ -169,6 +177,11 @@ The fixability matrix is explicit per fix kind:
 `--apply` writes only verified patches. A fixable finding that still fails after the
 bounded verification loop is reported as a residual, blocks the apply exit code, and
 leaves that file untouched.
+
+A patch keeps the file's encoding, byte order mark and line ends; an added line takes the
+end of the line above it. A fix that the file's encoding cannot hold is a residual. So is
+a file that no longer holds the scanned bytes just before it is written. That check does
+not lock the file, so do not edit sources while `--apply` runs.
 
 ## Semantic review
 
