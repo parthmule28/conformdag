@@ -33,6 +33,7 @@ from conformdag.platform.contracts import SuppressionUpdate as SuppressionUpdate
 from conformdag.platform.contracts import WorkspaceLoadRequest as WorkspaceLoadRequest
 from conformdag.platform.logging import install_json_logging
 from conformdag.platform.packs import PackService
+from conformdag.platform.services.repositories import repository_paths
 from conformdag.platform.workspace import WorkspaceError, WorkspaceFile, load_workspace
 
 API_PREFIX = "/api/v1"
@@ -132,12 +133,14 @@ def session_factory_for(request: Request) -> sessionmaker[Session]:
 
 
 def _register_workspace_packs(service: PackService, workspace: WorkspaceFile) -> None:
-    """Register every workspace pack (and per-repo pack) with the pack service."""
+    """Register every workspace pack (and per-repo pack) with the pack service, and where repositories lie."""
     for pack in workspace.policy_packs:
-        service.register(pack.name, pack.path)
+        service.register(pack.name, pack.path, written=pack.written_pack)
     for repository in workspace.repositories:
+        service.register_repository(repository.path)
         if repository.policy_pack is not None:
-            service.register(f"repo/{repository.name}", repository.policy_pack)
+            name = f"repo/{repository.name}"
+            service.register(name, repository.policy_pack, written=repository.written_pack)
 
 
 def _health() -> HealthResponse:
@@ -170,7 +173,12 @@ def create_app(
         allow_headers=["*"],
         expose_headers=["X-Total-Count"],
     )
-    app.state.pack_service = PackService()
+
+    def stored_repositories() -> list[Path]:
+        with session_factory() as session:
+            return repository_paths(session)
+
+    app.state.pack_service = PackService(stored_repositories=stored_repositories)
     configured_workspace = workspace_path if workspace_path is not None else settings.workspace
     if configured_workspace is not None:
         workspace, _ = load_workspace(configured_workspace)

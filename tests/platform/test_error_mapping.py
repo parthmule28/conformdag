@@ -132,7 +132,7 @@ def test_validate_returns_each_issue_of_the_validator_whole(
 ) -> None:
     register_org_pack(client, tmp_path)
     issues = ["first; still the first issue", "second"]
-    monkeypatch.setattr(packs_module, "load_policy_pack", _raiser(PolicyValidationError(issues)))
+    monkeypatch.setattr(packs_module, "load_confined_policy_pack", _raiser(PolicyValidationError(issues)))
 
     response = as_httpx(client).post("/api/v1/packs/org/validate", headers=_ADMIN)
 

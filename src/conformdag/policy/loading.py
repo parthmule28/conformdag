@@ -11,7 +11,12 @@ from ruamel.yaml import YAML
 
 from conformdag.bundled import is_bundled_pack_reference, resolve_bundled_pack_path
 from conformdag.models import PolicyPack, Suppression
-from conformdag.policy.provenance import locate_confined_document, provenance_issues, validate_policy_provenance
+from conformdag.policy.provenance import (
+    locate_confined_document,
+    provenance_issues,
+    resolve_source_document,
+    validate_policy_provenance,
+)
 from conformdag.policy.validation import validate_policy_pack
 from conformdag.security.filesystem import PathOutsideRootError, passes_through, resolve_inside
 
@@ -119,34 +124,54 @@ def load_policy_pack(path: Path, repository_root: Path | None = None) -> PolicyP
     return _require_valid(pack, validate_policy_provenance(pack, pack_path=pack_path, repository_root=root))
 
 
-def _confine(path: Path, *, search_root: Path, repositories: Sequence[Path]) -> tuple[PolicyPack, dict[Path, Path]]:
+def pack_leads_outside(path: Path, repositories: Sequence[Path]) -> bool:
+    """Say whether what one of the ``repositories`` holds leads this pack path out of that repository."""
+    written = Path.cwd() / path
+    for root in repositories:
+        if passes_through(root, written):
+            try:
+                resolve_inside(root, written)
+            except PathOutsideRootError:
+                return True
+    return False
+
+
+def require_pack_inside(path: Path, repositories: Sequence[Path]) -> None:
+    """Refuse a pack path that what a repository holds leads out of that repository."""
+    if pack_leads_outside(path, repositories):
+        raise PolicyValidationError([_LINKED_PACK])
+
+
+def _confine(
+    path: Path, *, search_root: Path, repositories: Sequence[Path], new_documents: Sequence[tuple[str, Path]] = ()
+) -> tuple[PolicyPack, dict[Path, Path]]:
     """Return the pack and the file behind each source document, refusing one that leads outside.
 
     A pack that lies in one of the ``repositories`` must stay inside it, and so must its documents.
-    Every document is located before any is read.
+    ``new_documents`` are policy IDs with documents an edit is about to name. Every document is located
+    before any is read.
     """
     path = Path.cwd() / path
+    require_pack_inside(path, repositories)
     lying_in = [root for root in repositories if passes_through(root, path)]
-    try:
-        for root in lying_in:
-            resolve_inside(root, path)
-    except PathOutsideRootError:
-        raise PolicyValidationError([_LINKED_PACK]) from None
     pack = _parse_pack(path)
     pack_path = path.resolve()
+    search_root = search_root.resolve()
+    declared = [(policy.id, policy.source.document, False) for policy in pack.policies]
+    declared += [(policy_id, document, True) for policy_id, document in new_documents]
     documents: dict[Path, Path] = {}
-    for policy in pack.policies:
+    for policy_id, document, new in declared:
         found = locate_confined_document(
-            policy.source.document,
-            pack_path=pack_path,
-            search_root=search_root.resolve(),
-            inside=lying_in,
-            guarded=repositories,
+            document, pack_path=pack_path, search_root=search_root, inside=lying_in, guarded=repositories
         )
+        # The editor resolves a new document itself, so it must not find a file the confined search leaves out.
+        if found is not None and new and not found.is_file():
+            edited = resolve_source_document(document, pack_path=pack_path, repository_root=search_root)
+            found = None if edited.is_file() else found
         if found is None:
             hint = _LINKED_DOCUMENT_HINT if lying_in else ""
-            raise PolicyValidationError([f"{policy.id}: {_LINKED_DOCUMENT}{hint}"])
-        documents[policy.source.document] = found
+            raise PolicyValidationError([f"{policy_id}: {_LINKED_DOCUMENT}{hint}"])
+        documents[document] = found
     return pack, documents
 
 
@@ -155,9 +180,11 @@ def require_confined_pack(path: Path, *, search_root: Path, repositories: Sequen
     _confine(path, search_root=search_root, repositories=repositories)
 
 
-def load_confined_policy_pack(path: Path, *, search_root: Path, repositories: Sequence[Path]) -> PolicyPack:
+def load_confined_policy_pack(
+    path: Path, *, search_root: Path, repositories: Sequence[Path], new_documents: Sequence[tuple[str, Path]] = ()
+) -> PolicyPack:
     """``load_policy_pack``, with what a repository holds kept inside it."""
-    pack, documents = _confine(path, search_root=search_root, repositories=repositories)
+    pack, documents = _confine(path, search_root=search_root, repositories=repositories, new_documents=new_documents)
     return _require_valid(pack, provenance_issues(pack, documents.__getitem__))
 
 
