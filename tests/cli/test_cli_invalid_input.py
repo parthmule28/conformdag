@@ -1,11 +1,50 @@
 """Invalid input is reported as one error with exit code 2."""
 
+import json
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
 from invalid_input_support import assert_one_error
 from typer.testing import CliRunner
 
 from conformdag.cli import app
+
+
+def _scan(root: Path) -> tuple[int, dict[str, Any]]:
+    result = CliRunner().invoke(app, ["scan", "--path", str(root)])
+    assert result.exception is None or isinstance(result.exception, SystemExit), repr(result.exception)
+    return result.exit_code, cast("dict[str, Any]", json.loads(result.stdout))
+
+
+def _write_suppression(root: Path, finding: dict[str, Any], expires_at: str) -> None:
+    (root / ".conformdag").mkdir(exist_ok=True)
+    (root / ".conformdag" / "suppressions.yaml").write_text(
+        f"suppressions:\n  - policy_id: {finding['policy_id']}\n    fingerprint: {finding['fingerprint']}\n"
+        f"    reason: r\n    owner: o\n    created_at: 2026-01-01T00:00:00\n    expires_at: {expires_at}\n",
+        encoding="utf-8",
+    )
+
+
+def test_scan_reads_suppression_times_without_an_offset_as_utc(
+    build_repository: Callable[[Path], Path], tmp_path: Path
+) -> None:
+    root = build_repository(tmp_path / "repo")
+    finding = next(item for item in _scan(root)[1]["findings"] if item["status"] == "FAIL")
+    reports: list[dict[str, Any]] = []
+    for expires_at in ("2999-01-01T00:00:00", "2999-01-01T00:00:00Z"):
+        _write_suppression(root, finding, expires_at)
+        exit_code, report = _scan(root)
+        assert exit_code == 1, "the other findings still fail the scan"
+        reports.append(report)
+
+    assert [item["suppressed"] for item in reports[0]["findings"]].count(True) == 1
+    assert reports[0]["result_fingerprint"] == reports[1]["result_fingerprint"]
+
+    _write_suppression(root, finding, "2020-01-01T00:00:00")
+    expired = _scan(root)[1]
+    assert [item["suppressed"] for item in expired["findings"]].count(True) == 0
+    assert "SUPPRESSION_EXPIRED" in [issue["code"] for issue in expired["issues"]]
 
 
 def test_policy_hash_reports_a_document_that_is_not_utf8(tmp_path: Path) -> None:
