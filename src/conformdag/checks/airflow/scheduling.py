@@ -34,6 +34,8 @@ def _doubtful(model: SourceModel, task: TaskRecord, name: str) -> bool:
     """Whether the value of this setting depends on a name that is not certain."""
     if name in task.values:
         return task.doubtful(name)
+    if name in task.unwritable:
+        return True
     if task.defaults and name in task.defaults:
         return False
     # A part of the task's own settings that cannot be read may give this one.
@@ -87,7 +89,8 @@ def _written_value(model: SourceModel, task: TaskRecord, name: str) -> StaticVal
         return StaticValue(ValueState.UNRESOLVED)
     if name in task.values:
         return StaticValue(ValueState.RESOLVED, task.values[name])
-    if task.defaults and name in task.defaults:
+    # A ** argument comes before any default, so one that may give the setting leaves none certain.
+    if task.defaults and name in task.defaults and name not in task.unwritable:
         return StaticValue(ValueState.RESOLVED, task.defaults[name])
     dag = _dag_for_task(model, task)
     if dag is None:

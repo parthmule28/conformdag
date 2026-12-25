@@ -311,3 +311,23 @@ def test_a_task_that_may_override_its_dag_is_not_newly_failed_by_it(
 
     assert exit_code == 0
     assert [issue.code for issue in report.issues] == ["SETTINGS_NOT_CHECKED"]
+
+
+@pytest.mark.parametrize("unpacked", ["**load()", "**ARGS", "**{'retries': load()}"])
+@pytest.mark.parametrize(
+    ("group", "arguments"),
+    [("default_args={'retries': 99}", ""), ("", "default_args={'retries': 99}, ")],
+    ids=["group", "task"],
+)
+def test_a_default_that_an_unread_argument_may_replace_is_not_certain(
+    tmp_path: Path, build_repository: Callable[[Path], Path], unpacked: str, group: str, arguments: str
+) -> None:
+    setup = "from shared import load\nARGS = {'retries': 2}\nload(ARGS)\n"
+    dag = f'with DAG("a", default_args={OWNER}, tags=["domain:data", "owner:platform"], start_date={START}):\n'
+    task = f'        BashOperator(task_id="t", bash_command="true", {arguments}{unpacked})\n'
+    source = HEAD + setup + dag + f'    with TaskGroup("g", {group}):\n' + task
+
+    exit_code, report = _scan(tmp_path, build_repository, source)
+
+    assert exit_code == 0, [finding.explanation for finding in report.findings if finding.status != "PASS"]
+    assert [issue.code for issue in report.issues] == ["SETTINGS_NOT_CHECKED"]
