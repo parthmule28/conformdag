@@ -772,3 +772,20 @@ def test_real_runner_subprocess_logs_its_outcome_without_dag_source(
     ]
     assert child[1]["status"] == platform.scan_status() == "failed"
     _assert_no_secret(records, stderr)
+
+
+def test_runner_does_not_quote_dag_source_in_a_parser_warning(
+    platform: _Platform, monkeypatch: pytest.MonkeyPatch, records: _Records, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Python warns about an invalid escape and quotes the line if the path resolves from the working directory."""
+    platform.add_to_dag(f'\nWAREHOUSE = "{_SOURCE_LITERAL} \\d"\n')
+    platform.add_scan(ScanStatus.QUEUED)
+    # Under coverage, the runner child looks for settings in its working directory; without them the combine fails.
+    monkeypatch.setenv("COVERAGE_RCFILE", str(Path(__file__).resolve().parents[2] / "pyproject.toml"))
+    monkeypatch.chdir(platform.root)
+
+    _work(platform, _NO_HEARTBEAT)
+
+    stderr = capsys.readouterr().err
+    assert '"event": "scan_completed"' in stderr
+    _assert_no_secret(records, stderr)

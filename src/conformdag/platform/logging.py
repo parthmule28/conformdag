@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+import warnings
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, cast
@@ -100,7 +101,9 @@ def stopwatch() -> Callable[[], float]:
 
 
 def install_json_logging() -> None:
-    """Attach the JSON formatter to ConformDAG's logger namespace exactly once, and redact server tracebacks."""
+    """Attach the JSON formatter once, and keep secrets and source out of the rest of the process output."""
+    # Parsing a DAG can raise a SyntaxWarning, which Python prints together with the offending source line.
+    warnings.filterwarnings("ignore", category=SyntaxWarning)
     # The server logs an unhandled request exception again, with its traceback, on its own logger.
     logging.getLogger("uvicorn.error").addFilter(_SERVER_TRACEBACK_FILTER)
     logger = logging.getLogger("conformdag")
