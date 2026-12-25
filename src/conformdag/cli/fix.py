@@ -45,8 +45,10 @@ def fix(
             err=True,
         )
     for item in outcome.residuals:
+        reason = " ".join(item.reason.split())
         typer.echo(
-            f"residual: {item.policy_id} {item.path} [{item.fix_kind}] unresolved after {item.iterations} iteration(s)",
+            f"residual: {item.policy_id} {item.path} [{item.fix_kind}] unresolved after {item.iterations} iteration(s)"
+            + (f": {reason}" if reason else ""),
             err=True,
         )
     if apply and outcome.applied_files:

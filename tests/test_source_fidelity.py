@@ -212,6 +212,21 @@ def test_scan_reports_an_undecodable_file_and_scans_the_rest(
     assert (root / "dags/bad.py").read_bytes() == bad
 
 
+def test_a_residual_line_names_the_issue_without_quoting_the_file(
+    build_repository: Callable[[Path], Path], tmp_path: Path
+) -> None:
+    bad = b"# coding: quarterly_numbers\n"
+    root = _repository(build_repository, tmp_path, {"bad.py": bad, "good.py": Stored().original})
+
+    result = _cli(root, "fix")
+
+    assert (
+        "residual: AIR-DET-004 dags/good.py [retry-bounds] unresolved after 1 iteration(s): "
+        "the patched copy's scan is incomplete: INVALID_SOURCE in dags/bad.py\n"
+    ) in result.stderr
+    assert "quarterly_numbers" not in result.stderr
+
+
 def test_columns_are_counted_in_bytes_as_the_parser_counts_them(
     build_repository: Callable[[Path], Path], tmp_path: Path
 ) -> None:
@@ -307,7 +322,10 @@ def test_a_file_changed_since_the_scan_is_not_overwritten(
     assert changed.read_bytes() == edit(original)
     assert (root / "dags/kept.py").read_bytes() == Stored().expected
     assert "applied: dags/kept.py\n" in result.stderr
-    assert "residual: AIR-DET-004 dags/changed.py" in result.stderr
+    assert (
+        "residual: AIR-DET-004 dags/changed.py [retry-bounds] unresolved after 1 iteration(s): "
+        "the file changed on disk after the scan; it was not overwritten\n"
+    ) in result.stderr
     assert "a/dags/changed.py" not in result.stdout
 
 
@@ -329,7 +347,12 @@ def test_a_file_removed_since_the_scan_is_not_created_again(
 @pytest.mark.parametrize(
     ("header", "codec", "reason"),
     [
-        pytest.param("# coding: latin-1", "latin-1", "cannot represent 'дата'", id="character outside the encoding"),
+        pytest.param(
+            "# coding: latin-1",
+            "latin-1",
+            "the file's encoding (iso-8859-1) cannot represent 'д'",
+            id="character outside the encoding",
+        ),
         pytest.param(
             "# coding: raw_unicode_escape\n# \\u0041",
             "ascii",
@@ -350,13 +373,14 @@ def test_a_file_that_cannot_be_written_faithfully_is_refused_with_a_reason(
     )
     compile(refused, "refused.py", "exec")
 
-    outcome = run_fix(root, apply=True)
+    result = _cli(root, "fix", "--apply")
 
+    assert result.exit_code == 1, result.stderr
     assert (root / "dags/refused.py").read_bytes() == refused
-    assert outcome.applied_files == ["dags/plain.py"]
-    assert [patch.path for patch in outcome.patches] == ["dags/plain.py"]
-    assert {residual.path for residual in outcome.residuals} == {"dags/refused.py"}
-    assert all(reason in residual.reason for residual in outcome.residuals)
+    assert "applied: dags/plain.py\n" in result.stderr
+    residuals = [line for line in result.stderr.split("\n") if line.startswith("residual: ")]
+    assert residuals and all(line.startswith("residual: AIR-DET-") for line in residuals)
+    assert all(" dags/refused.py [" in line and line.endswith(reason) for line in residuals)
     assert "tags=['domain:дата', 'owner']".encode() in (root / "dags/plain.py").read_bytes()
 
 

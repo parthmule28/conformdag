@@ -254,7 +254,9 @@ def _patch_candidates(
             try:
                 result = generate_spans(content, payload) if payload is not None else None
             except SyntaxError as exc:
-                parse_error = f"codemod could not parse the current source: {exc}"
+                # The parser's message can quote the source.
+                line = f" (line {exc.lineno})" if exc.lineno else ""
+                parse_error = f"codemod could not parse the current source{line}"
             if result is None:
                 residuals.append(
                     ResidualFailure(
@@ -298,11 +300,11 @@ def _write_problem(source: _Source, updated: str) -> str | None:
             return f"the {source.codec} codec does not write this file back byte for byte"
         data = updated.encode(source.codec)
     except UnicodeEncodeError as exc:
-        return f"the file's encoding ({source.codec}) cannot represent {exc.object[exc.start : exc.end]!r}"
+        return f"the file's encoding ({source.codec}) cannot represent {exc.object[exc.start]!r}"
     try:
         reread = decode_source(data)
-    except ValueError as exc:
-        return f"Python could not read the patched file: {exc}"
+    except ValueError:
+        return "Python could not read the patched file in its declared encoding"
     if reread != (source.codec, updated):
         return "Python would read the patched file in another encoding"
     return None
@@ -436,10 +438,11 @@ def _residuals(relative: str, findings: list[Finding], iteration: int, reason: s
 
 
 def _incomplete_reason(report: ScanReport) -> str:
-    """Return the first fatal issue message from an incomplete verification scan."""
+    """Name the first fatal issue of an incomplete verification scan, without its message, which can quote a file."""
     for issue in report.issues:
         if issue.fatal:
-            return issue.message
+            where = f" in {issue.path.as_posix()}" if issue.path else ""
+            return f"the patched copy's scan is incomplete: {issue.code}{where}"
     return "scan of the patched copy is incomplete"  # pragma: no cover - scan marks fatal issues
 
 
