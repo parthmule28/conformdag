@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -291,7 +292,8 @@ def test_the_help_says_what_starts_semantic_review() -> None:
     result = invoke("scan", "--help")
 
     assert result.exit_code == 0
-    help_text = " ".join(result.stdout.replace("\u2502", " ").split())
+    # Typer colors the help on GitHub Actions.
+    help_text = " ".join(re.sub(r"\x1b\[[0-9;]*m", "", result.stdout).replace("\u2502", " ").split())
     assert "it is off without --semantic" in help_text
     assert "API base URL; required with --semantic" in help_text
     assert "defaults to project configuration" not in help_text
