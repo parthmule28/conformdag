@@ -89,8 +89,6 @@ class PackService:
             pack_path = self._require_pack(pack_name)
             try:
                 policy_editing.upsert_policy(pack_path, policy_id, mutation)
-            except PolicyMemberNotFoundError as exc:
-                raise PackNotFoundError(str(exc)) from exc
             except PolicyEditingError as exc:
                 raise PackError(str(exc)) from exc
 
@@ -115,8 +113,6 @@ class PackService:
             pack_path = self._require_pack(pack_name)
             try:
                 policy_editing.upsert_gate(pack_path, gate_id, mutation)
-            except PolicyMemberNotFoundError as exc:
-                raise PackNotFoundError(str(exc)) from exc
             except PolicyEditingError as exc:
                 raise PackError(str(exc)) from exc
 
