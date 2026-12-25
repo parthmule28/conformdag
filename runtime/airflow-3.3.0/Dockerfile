@@ -2,7 +2,11 @@ FROM apache/airflow:3.3.0-python3.12@sha256:2e43c8d61ebbad0ef6df6d6559bd3f3ddbc4
 
 USER root
 COPY runtime/airflow-3.3.0/constraints.txt /opt/conformdag/constraints.txt
+# MariaDB's package server redirects to mirrors, and the base image's certificate list is too old for some of them.
+# Update the list first, then read the package indexes again.
 RUN apt-get update \
+    && apt-get install -y --only-upgrade ca-certificates \
+    && apt-get update \
     && ACCEPT_EULA=Y apt-get upgrade -y \
     && rm -rf /var/lib/apt/lists/* \
     && sed -E '/^(apache-airflow|apache-airflow-providers-google|google-cloud-aiplatform|GitPython|litellm|pyasn1|aiohttp|cryptography|snowflake-connector-python|snowflake-sqlalchemy|sqlparse|tornado)==/d' /opt/conformdag/constraints.txt > /tmp/conformdag-base-constraints.txt \
