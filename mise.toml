@@ -109,6 +109,10 @@ run = "uv run python scripts/verify_artifact_privacy.py"
 description = "Verify dependency inventory and lockfile consistency"
 run = "uv run python scripts/verify_dependency_inventory.py"
 
+[tasks.architecture]
+description = "Verify import layering between conformdag packages"
+run = "uv run python scripts/verify_architecture.py"
+
 [tasks."image-scan"]
 description = "Scan a runtime image with Docker Scout"
 run = "docker scout cves $CONFORMDAG_IMAGE"
