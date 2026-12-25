@@ -33,9 +33,14 @@ def _model_from_before_a_field_was_added() -> SourceModel:
     ],
 )
 def test_an_entry_that_is_not_a_current_source_model_is_a_miss(tmp_path: Path, stored: object) -> None:
-    (tmp_path / "abc.pkl").write_bytes(pickle.dumps(stored))
+    cache = ParseCache(tmp_path)
+    cache.put("abc", _model())
+    assert cache.get("abc") is not None
+    (entry,) = tmp_path.iterdir()
 
-    assert ParseCache(tmp_path).get("abc") is None
+    entry.write_bytes(pickle.dumps(stored))
+
+    assert cache.get("abc") is None
 
 
 def _skip_sync(_descriptor: int) -> None:
@@ -52,13 +57,14 @@ def test_the_cache_keeps_the_newest_entries_up_to_its_limit(tmp_path: Path, monk
 
     for index in range(500):
         cache.put(f"entry-{index}", model)
-        os.utime(tmp_path / f"entry-{index}.pkl", (index, index))
+        (entry,) = tmp_path.glob(f"entry-{index}.*")
+        os.utime(entry, (index, index))
 
-    assert sorted(entry.name for entry in tmp_path.iterdir()) == [
-        "entry-497.pkl",
-        "entry-498.pkl",
-        "entry-499.pkl",
-        "undeletable.pkl",
+    assert sorted(entry.name.partition(".")[0] for entry in tmp_path.iterdir()) == [
+        "entry-497",
+        "entry-498",
+        "entry-499",
+        "undeletable",
     ]
 
 
