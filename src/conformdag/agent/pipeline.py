@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from conformdag.agent.pr import PrClient
-from conformdag.agent.triage import summary_lines, triage_report
+from conformdag.agent.triage import Triage, summary_lines, triage_report
 from conformdag.agent.verifier import Verdict, Verifier
-from conformdag.fixing import run_fix
-from conformdag.models import ScanReport
+from conformdag.fixing import FixOutcome, run_fix
+from conformdag.models import Finding, ScanReport
 
 BRANCH_PREFIX = "conformdag/fix"
 BRANCH_MAX_LENGTH = 240
@@ -90,13 +91,13 @@ def run_agent_pipeline(
         The complete agent outcome including the verdict and PR URL.
     """
     outcome = run_fix(root, policy_pack, apply=True)
-    triage = triage_report(outcome.initial_report)
+    fixed_findings, manual_findings = _finding_lines(outcome)
     pipeline = AgentOutcome(
         changed=bool(outcome.patches),
         diff="".join(patch.diff for patch in outcome.patches),
         applied_files=list(outcome.applied_files),
-        fixed_findings=summary_lines(triage.fixable),
-        manual_findings=summary_lines(triage.manual),
+        fixed_findings=fixed_findings,
+        manual_findings=manual_findings,
     )
     if not outcome.patches:
         return pipeline
@@ -111,14 +112,37 @@ def run_agent_pipeline(
         pipeline.pull_request_url = pull_requests.open_pull_request(
             root,
             branch,
-            _title(outcome.initial_report),
+            _title(outcome.fixed),
             pipeline.pr_body(pull_requests.repo),
             verified_patches=outcome.patches,
         )
     return pipeline
 
 
-def _title(report: ScanReport) -> str:
-    policies = sorted({finding.policy_id for finding in report.findings if finding.fix is not None})
+def _finding_lines(outcome: FixOutcome) -> tuple[list[str], list[str]]:
+    """Return the ``fixed`` lines and the ``manual`` lines of a run.
+
+    A finding that a codemod can fix but that is in no patch is listed with the manual ones, with the reason.
+    """
+    report = outcome.initial_report
+    fixed = {id(finding) for finding in outcome.fixed}
+    reasons = {id(item.finding): " ".join(item.reason.split()) for item in outcome.residuals}
+    manual = summary_lines(triage_report(report).manual)
+    for finding in report.findings:
+        if id(finding) in fixed:
+            continue
+        reason = reasons.get(id(finding))
+        for line in summary_lines(_triage(report, [finding]).fixable):
+            manual.append(f"{line} — not fixed: {reason}" if reason else line)
+    return summary_lines(_triage(report, outcome.fixed).fixable), manual
+
+
+def _triage(report: ScanReport, findings: Sequence[Finding]) -> Triage:
+    """Triage some of a report's findings."""
+    return triage_report(report.model_copy(update={"findings": list(findings)}))
+
+
+def _title(fixed: Sequence[Finding]) -> str:
+    policies = sorted({finding.policy_id for finding in fixed})
     label = policies[0] if len(policies) == 1 else f"{len(policies)} policies"
     return f"conformdag: fix policy findings ({label})"

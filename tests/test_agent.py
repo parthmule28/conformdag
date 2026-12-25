@@ -558,6 +558,85 @@ def test_pr_body_carries_evidence(build_repository: Callable[[Path], Path], tmp_
     assert "Merging is a human action" in body
 
 
+# One finding of this file is refused and one is fixed.
+PARTLY_REFUSED = """from datetime import timedelta
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG
+
+TAGS = ["domain:data"]
+with DAG("partial", default_args={"owner": "platform"}, tags=TAGS):
+    BashOperator(task_id="t", bash_command="true", execution_timeout=timedelta(seconds=60), retries=50)
+"""
+# The second pass refuses the delay, so this file stays as it is.
+HELD_BACK = """from datetime import timedelta
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG
+
+with DAG("held", default_args={"owner": "platform"}, tags=["domain:data", "owner:platform"], catchup=True):
+    BashOperator(task_id="u", bash_command="true", execution_timeout=timedelta(seconds=60), retries=50,
+                 retry_delay=timedelta(
+                     seconds=99999,  # long on purpose
+                 ))
+"""
+
+
+def _partly_fixable(build_repository: Callable[[Path], Path], tmp_path: Path) -> Path:
+    root = build_repository(tmp_path / "repository")
+    (root / "dags/violations.py").unlink()
+    (root / "dags/partial.py").write_text(PARTLY_REFUSED, encoding="utf-8")
+    (root / "dags/held.py").write_text(HELD_BACK, encoding="utf-8")
+    return root
+
+
+def _where(lines: list[str]) -> list[str]:
+    return [line.split(" — ")[0] for line in lines]
+
+
+def test_the_agent_lists_as_fixed_only_what_a_verified_patch_holds(
+    build_repository: Callable[[Path], Path], tmp_path: Path
+) -> None:
+    root = _git_repo(_partly_fixable(build_repository, tmp_path))
+    calls: list[httpx.Request] = []
+    pull_requests = PrClient(token="t", repo="acme/repo", transport=_pr_transport_plain(calls))
+
+    outcome = run_agent_pipeline(root, root / "policies/pack.yaml", pull_requests=pull_requests)
+
+    assert outcome.applied_files == ["dags/partial.py"]
+    assert _where(outcome.fixed_findings) == ["AIR-DET-004 dags/partial.py:7"]
+    held = dict(line.split(" — not fixed: ") for line in outcome.manual_findings if " — not fixed: " in line)
+    assert {_where([line])[0]: reason.split(";")[0] for line, reason in held.items()} == {
+        "AIR-DET-002 dags/partial.py:6": "tags is not a list literal",
+        "AIR-DET-004 dags/held.py:6": "the value of retry_delay holds a comment, so set "
+        "retry_delay=timedelta(seconds=3600) by hand",
+        "AIR-DET-008 dags/held.py:5": "the AIR-DET-004 fix was refused, so this file was not changed",
+    }
+    manual = [line for line in outcome.manual_findings if " — not fixed: " not in line]
+    assert _where(manual) == ["AIR-DET-007 dags/held.py:5", "AIR-DET-007 dags/partial.py:6"]
+    sent = json.loads(calls[0].content.decode("utf-8"))
+    assert sent["title"] == "conformdag: fix policy findings (AIR-DET-004)"
+    fixed_section = sent["body"].split("## Findings fixed\n")[1].split("\n\n## Verification")[0]
+    assert fixed_section == f"- {outcome.fixed_findings[0]}"
+    assert "held.py" not in sent["body"]
+
+
+def test_agent_run_prints_a_held_back_finding_with_its_reason(
+    build_repository: Callable[[Path], Path], tmp_path: Path
+) -> None:
+    root = _partly_fixable(build_repository, tmp_path)
+
+    result = CliRunner().invoke(_cli_app(), ["agent", "run", "--path", str(root), "--no-verifier"])
+
+    assert result.exit_code == 0, result.stderr
+    lines = result.stderr.splitlines()
+    assert _where([line for line in lines if line.startswith("fixed: ")]) == ["fixed: AIR-DET-004 dags/partial.py:7"]
+    held = [line for line in lines if line.startswith("manual: ") and " — not fixed: " in line]
+    assert sorted(_where(held)) == [
+        "manual: AIR-DET-002 dags/partial.py:6",
+        "manual: AIR-DET-004 dags/held.py:6",
+        "manual: AIR-DET-008 dags/held.py:5",
+    ]
+
+
 def test_policy_review_aggregates_reports(tmp_path: Path) -> None:
     first = tmp_path / "one.json"
     second = tmp_path / "two.json"

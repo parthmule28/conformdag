@@ -329,6 +329,10 @@ Configure through namespaced environment variables:
 | `CONFORMDAG_GITHUB_TOKEN` | GitHub App installation token used to open PRs |
 | `CONFORMDAG_GITHUB_REPO` | `owner/name` slug for PR creation |
 
+`agent run` prints a `fixed` line for each finding whose fix is in a verified patch, and the pull
+request lists the same findings. A finding that could be fixed but was refused or held back is
+printed with the `manual` lines, with the reason.
+
 The pull request targets `main`. `--open-pr` pushes the branch with your own Git
 credentials and opens the pull request with the token, which is meant to be a
 GitHub App installation token with `pull_requests: write`. There is no merge,

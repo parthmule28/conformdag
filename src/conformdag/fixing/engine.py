@@ -57,6 +57,10 @@ def _empty_strings() -> list[str]:
     return []
 
 
+def _empty_findings() -> list[Finding]:
+    return []
+
+
 def _empty_proposed_moves() -> list[ProposedMove]:
     return []
 
@@ -133,6 +137,7 @@ class ResidualFailure:
     iterations: int
     reason: str = ""
     line: int | None = None
+    finding: Finding | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass
@@ -147,6 +152,8 @@ class FixOutcome:
     not_fixable: list[NotFixable] = field(default_factory=_empty_not_fixable)
     residuals: list[ResidualFailure] = field(default_factory=_empty_residuals)
     verification_report: ScanReport | None = None
+    # The findings of the first scan whose fix is in one of the patches.
+    fixed: list[Finding] = field(default_factory=_empty_findings)
 
     @property
     def clean(self) -> bool:
@@ -237,6 +244,8 @@ def run_fix(
         _finalize_patches(outcome, sources, verified)
         if apply and outcome.patches:
             _write_patches(root, outcome, sources, fixing)
+        fixed = {id(finding) for patch in outcome.patches for finding in fixing[patch.path]}
+        outcome.fixed = [finding for finding in initial_report.findings if id(finding) in fixed]
     return outcome
 
 
@@ -585,6 +594,7 @@ def _residuals(relative: str, findings: list[Finding], iteration: int, reason: s
             iterations=iteration,
             reason=reason,
             line=finding.location.start_line,
+            finding=finding,
         )
         for finding in findings
     ]
