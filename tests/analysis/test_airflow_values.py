@@ -1,0 +1,170 @@
+"""ConformDAG reads a setting as Airflow does, or says that it cannot tell.
+
+Each shape in tests/fixtures/airflow_values is a DAG file, and recording.json holds what Airflow sees
+in it. scripts/airflow_values.py makes the recording inside the Airflow image.
+"""
+
+import json
+from pathlib import Path
+from shutil import copyfile
+from typing import Any, cast
+
+import pytest
+from ruamel.yaml import YAML
+
+from conformdag.analysis import SourceFile, SourceModel, analyze_source
+from conformdag.fixing import run_fix
+
+FIXTURES = Path(__file__).parent.parent / "fixtures" / "airflow_values"
+RECORDING: dict[str, Any] = json.loads((FIXTURES / "recording.json").read_text(encoding="utf-8"))["shapes"]
+SHAPES = sorted(path.name.removesuffix(".py.txt") for path in (FIXTURES / "shapes").glob("*.py.txt"))
+UNKNOWN = "cannot tell"
+
+# The settings ConformDAG is allowed not to know. Everything else must equal the recording.
+CANNOT_TELL: dict[str, set[str]] = {
+    "duration_calendar_units": {"month.execution_timeout", "year.execution_timeout"},
+    "duration_unknown_argument": {
+        "added.execution_timeout",
+        "keyword.execution_timeout",
+        "positional.execution_timeout",
+        "unpacked.execution_timeout",
+    },
+}
+
+
+def _source(shape: str) -> str:
+    return (FIXTURES / "shapes" / f"{shape}.py.txt").read_text(encoding="utf-8")
+
+
+def _analyze(source: str) -> SourceModel:
+    model, issue = analyze_source(SourceFile(Path("dags/shape.py"), "dags/shape.py", source, "h" * 64))
+    assert issue is None and model is not None
+    return model
+
+
+def _read(source: str) -> dict[str, object]:
+    """Return the timeout and retry delay of each task as ConformDAG reads them."""
+    model = _analyze(source)
+    [dag] = model.dags
+    read: dict[str, object] = {}
+    for task in model.tasks:
+        for setting, unset in (("execution_timeout", None), ("retry_delay", 300.0)):
+            key = f"{task.task_id}.{setting}"
+            if setting in task.unresolved_kwargs or (setting not in task.values and setting in dag.unresolved_defaults):
+                read[key] = UNKNOWN
+            else:
+                read[key] = task.values.get(setting, dag.defaults.get(setting, unset))
+    return read
+
+
+def _airflow(shape: str) -> dict[str, object]:
+    [dag] = RECORDING[shape]["dags"]
+    return {
+        f"{task_id}.{setting}": settings[setting]
+        for task_id, settings in dag["tasks"].items()
+        for setting in ("execution_timeout", "retry_delay")
+    }
+
+
+def test_the_recording_covers_every_shape() -> None:
+    assert sorted(RECORDING) == SHAPES
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_settings_are_read_as_airflow_reads_them(shape: str) -> None:
+    expected = _airflow(shape) | dict.fromkeys(CANNOT_TELL.get(shape, set()), UNKNOWN)
+
+    assert _read(_source(shape)) == expected
+
+
+# Bounds that most shapes do not meet, so that there is something to fix.
+FIX_BOUNDS: dict[str, dict[str, object]] = {
+    "AIR-DET-003": {"min_seconds": 120, "max_seconds": 1800, "approved_default_seconds": 600},
+}
+
+
+def _repository(root: Path, shape: str, bounds: dict[str, dict[str, object]] = FIX_BOUNDS) -> Path:
+    yaml = YAML(typ="safe")
+    pack = cast(dict[str, Any], yaml.load(Path("policies/pack.yaml")))  # pyright: ignore[reportUnknownMemberType]
+    pack["policies"] = [policy for policy in pack["policies"] if policy["id"] in bounds]
+    for policy in pack["policies"]:
+        policy["configuration"].update(bounds[policy["id"]])
+    (root / "policies").mkdir(parents=True)
+    with (root / "policies" / "pack.yaml").open("w", encoding="utf-8") as stream:
+        yaml.dump(pack, stream)  # pyright: ignore[reportUnknownMemberType]
+    (root / "standards").mkdir()
+    copyfile("standards/dag-authoring.md", root / "standards" / "dag-authoring.md")
+    (root / "conformdag.yaml").write_text(
+        'config_version: "1"\nscan:\n  policy_pack: policies/pack.yaml\n', encoding="utf-8"
+    )
+    (root / "dags").mkdir()
+    (root / "dags" / "shape.py").write_text(_source(shape), encoding="utf-8")
+    return root / "dags" / "shape.py"
+
+
+def _fixed(setting: str, value: object) -> object:
+    """Return what a fix must leave behind: the value itself, or the nearer bound."""
+    if setting.endswith("execution_timeout") and isinstance(value, (int, float)):
+        return min(max(value, 120), 1800)
+    return value
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_a_fix_brings_settings_within_policy_and_changes_no_other(tmp_path: Path, shape: str) -> None:
+    dag_file = _repository(tmp_path, shape)
+
+    run_fix(tmp_path, apply=True)
+
+    fixed = dag_file.read_text(encoding="utf-8")
+    if shape in CANNOT_TELL:
+        # A value that cannot be read leaves the scan incomplete, so nothing is applied.
+        assert fixed == _source(shape)
+    else:
+        assert _read(fixed) == {key: _fixed(key, value) for key, value in _airflow(shape).items()}
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "timedelta(*PARTS)",
+        "timedelta(1, 2, 3, 4, 5, 6, 7, 8)",
+        "timedelta(1, days=1)",
+        "timedelta(fortnights=1)",
+        "timedelta(days=True)",
+        "timedelta(days=timedelta(1))",
+        "timedelta(days=1000000000)",
+        "timedelta(seconds=10**3)",
+        "timedelta(seconds=60 * UNDEFINED)",
+        "timedelta(hours=1 / 0)",
+        "timedelta(hours=1) + 5",
+        "timedelta(hours=1) * timedelta(hours=1)",
+        "1 / timedelta(hours=1)",
+        "timedelta(seconds=1000000000 * 1000000000)",
+        "helpers.timedelta(hours=1)",
+        "datetime.datetime.timedelta(hours=1)",
+    ],
+)
+def test_an_expression_that_is_not_understood_is_unknown(expression: str) -> None:
+    source = (
+        "from datetime import datetime, timedelta\n"
+        f'BashOperator(task_id="t", bash_command="true", execution_timeout={expression})\n'
+    )
+
+    [task] = _analyze(source).tasks
+
+    assert task.unresolved_kwargs == ("execution_timeout",)
+
+
+def test_a_timedelta_from_another_library_is_unknown() -> None:
+    [task] = _analyze("from mylib import timedelta\nEmptyOperator(execution_timeout=timedelta(hours=1))\n").tasks
+
+    assert task.unresolved_kwargs == ("execution_timeout",)
+
+
+def test_a_fix_leaves_a_one_day_timeout_alone(tmp_path: Path) -> None:
+    """``timedelta(1)`` is one day, which the shipped bounds allow."""
+    dag_file = _repository(tmp_path, "duration_positional", {"AIR-DET-003": {}})
+
+    run_fix(tmp_path, apply=True)
+
+    assert "execution_timeout=timedelta(1))" in dag_file.read_text(encoding="utf-8")

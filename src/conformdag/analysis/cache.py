@@ -12,7 +12,7 @@ from conformdag.analysis.models import SourceModel
 
 # Raise this whenever the same file content can give a different SourceModel, for example when a field is added or
 # the analysis reads a construct differently. Entries written by another version are then never read.
-ANALYSIS_VERSION = 2
+ANALYSIS_VERSION = 3
 
 
 class ParseCache:

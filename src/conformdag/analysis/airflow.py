@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Iterator
-from typing import cast
+from typing import Final, cast
 
 from conformdag.analysis.cache import ParseCache
 from conformdag.analysis.models import (
@@ -22,6 +22,10 @@ from conformdag.analysis.models import (
     ValueState,
     secret_like,
 )
+from conformdag.analysis.values import DURATION_CALLS, UNKNOWN, arithmetic, duration, negate, plain
+
+# What these names mean in a DAG file that does not import them.
+_CONVENTIONAL_NAMES: Final = {"timedelta": "datetime.timedelta"}
 
 
 def _qualified_name(node: ast.AST) -> str | None:
@@ -38,16 +42,22 @@ class _ModelVisitor(ast.NodeVisitor):
         self.model = SourceModel(source)
         self._function_depth = 0
         self._with_dag_stack: list[tuple[str | None, int | None]] = []
+        self._imported: dict[str, str] = {}
+        # Names keep the evaluated types, so that a named duration still rounds as a duration.
+        self._names: dict[str, object] = {}
 
     def visit_Import(self, node: ast.Import) -> None:
         for item in node.names:
             self.model.imports.append(ImportRecord(item.name, item.asname, node.lineno))
+            bound = item.asname or item.name.partition(".")[0]
+            self._imported[bound] = item.name if item.asname else bound
         self.generic_visit(node)
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         module = "." * node.level + (node.module or "")
         for item in node.names:
             self.model.imports.append(ImportRecord(f"{module}.{item.name}", item.asname, node.lineno))
+            self._imported[item.asname or item.name] = f"{module}.{item.name}"
         self.generic_visit(node)
 
     def visit_Assign(self, node: ast.Assign) -> None:
@@ -58,8 +68,10 @@ class _ModelVisitor(ast.NodeVisitor):
             mapped_value, unresolved = self._resolve_mapping(node.value)
             if unresolved or isinstance(value, dict):
                 value = mapped_value
-        if len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) and value is not _UNRESOLVED_VALUE:
+        if len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) and value is not UNKNOWN:
             name = node.targets[0].id
+            self._names[name] = value
+            value = plain(value)
             self.model.assignments[name] = value
             if unresolved:
                 self.model.unresolved_assignments[name] = unresolved
@@ -139,10 +151,10 @@ class _ModelVisitor(ast.NodeVisitor):
                     if not keyword.arg:
                         continue
                     value = self._resolve_value(keyword.value)
-                    if value is _UNRESOLVED_VALUE:
+                    if value is UNKNOWN:
                         unresolved.append(keyword.arg)
                     else:
-                        values[keyword.arg] = value
+                        values[keyword.arg] = plain(value)
             task_id = values.get("task_id")
             dag_name: str | None = None
             dag_line: int | None = None
@@ -203,7 +215,8 @@ class _ModelVisitor(ast.NodeVisitor):
                 else:
                     owner_argument = StaticValue(ValueState.UNRESOLVED)
             if keyword.arg == "default_args":
-                defaults, unresolved = self._resolve_mapping(keyword.value)
+                mapping, unresolved = self._resolve_mapping(keyword.value)
+                defaults = {key: plain(value) for key, value in mapping.items()}
                 unresolved_defaults.extend(unresolved)
                 default_owner = defaults.get("owner")
                 if isinstance(default_owner, str):
@@ -255,10 +268,10 @@ class _ModelVisitor(ast.NodeVisitor):
                     dag_line = bound_line
                     continue
             value = self._resolve_value(keyword.value)
-            if value is _UNRESOLVED_VALUE:
+            if value is UNKNOWN:
                 unresolved.append(keyword.arg)
             else:
-                values[keyword.arg] = value
+                values[keyword.arg] = plain(value)
         if dag_name is None:
             raw_dag = values.get("dag")
             if isinstance(raw_dag, str):
@@ -292,45 +305,42 @@ class _ModelVisitor(ast.NodeVisitor):
             resolved_items: list[object] = []
             for item in node.elts:
                 value = self._resolve_value(item)
-                if value is _UNRESOLVED_VALUE:
-                    return _UNRESOLVED_VALUE
+                if value is UNKNOWN:
+                    return UNKNOWN
                 resolved_items.append(value)
             return resolved_items
         if isinstance(node, ast.Dict):
             values: dict[str, object] = {}
             for key, value_node in zip(node.keys, node.values, strict=True):
                 if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
-                    return _UNRESOLVED_VALUE
+                    return UNKNOWN
                 value = self._resolve_value(value_node)
-                if value is _UNRESOLVED_VALUE:
-                    return _UNRESOLVED_VALUE
+                if value is UNKNOWN:
+                    return UNKNOWN
                 values[key.value] = value
             return values
-        if isinstance(node, ast.Call) and _qualified_name(node.func) == "timedelta":
-            units: dict[str, object] = {}
-            for keyword in node.keywords:
-                if not keyword.arg:
-                    return _UNRESOLVED_VALUE
-                value = self._resolve_value(keyword.value)
-                if value is _UNRESOLVED_VALUE:
-                    return _UNRESOLVED_VALUE
-                units[keyword.arg] = value
-            total = 0.0
-            for unit, multiplier in (
-                ("weeks", 604800),
-                ("days", 86400),
-                ("hours", 3600),
-                ("minutes", 60),
-                ("seconds", 1),
-            ):
-                value = units.get(unit, 0)
-                if not isinstance(value, (int, float)) or isinstance(value, bool):
-                    return _UNRESOLVED_VALUE
-                total += float(value) * multiplier
-            return total
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+            return negate(self._resolve_value(node.operand))
+        if isinstance(node, ast.BinOp):
+            return arithmetic(node.op, self._resolve_value(node.left), self._resolve_value(node.right))
+        if isinstance(node, ast.Call) and self._refers_to(node.func) in DURATION_CALLS:
+            if any(keyword.arg is None for keyword in node.keywords):
+                return UNKNOWN
+            return duration(
+                [self._resolve_value(argument) for argument in node.args],
+                {keyword.arg: self._resolve_value(keyword.value) for keyword in node.keywords if keyword.arg},
+            )
         if isinstance(node, ast.Name):
-            return self.model.assignments.get(node.id, _UNRESOLVED_VALUE)
-        return _UNRESOLVED_VALUE
+            return self._names.get(node.id, UNKNOWN)
+        return UNKNOWN
+
+    def _refers_to(self, node: ast.expr) -> str | None:
+        """Return the dotted name that a called expression stands for, following imports."""
+        name = _qualified_name(node)
+        if name is None:
+            return None
+        head, dot, rest = name.partition(".")
+        return self._imported.get(head, _CONVENTIONAL_NAMES.get(head, head)) + dot + rest
 
     def _resolve_mapping(self, node: ast.AST) -> tuple[dict[str, object], tuple[str, ...]]:
         value = self._resolve_value(node)
@@ -344,7 +354,7 @@ class _ModelVisitor(ast.NodeVisitor):
                 if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
                     continue
                 value = self._resolve_value(value_node)
-                if value is _UNRESOLVED_VALUE:
+                if value is UNKNOWN:
                     unresolved.append(key.value)
                 else:
                     resolved[key.value] = value
@@ -363,25 +373,7 @@ def _literal_value(node: ast.AST) -> object:
             if isinstance(key, ast.Constant) and isinstance(key.value, str):
                 result[key.value] = _literal_value(value)
         return result
-    if isinstance(node, ast.Call) and _qualified_name(node.func) == "timedelta":
-        units = {keyword.arg: _literal_value(keyword.value) for keyword in node.keywords if keyword.arg}
-        total = 0.0
-        for unit, multiplier in (
-            ("weeks", 604800),
-            ("days", 86400),
-            ("hours", 3600),
-            ("minutes", 60),
-            ("seconds", 1),
-        ):
-            value = units.get(unit, 0)
-            if not isinstance(value, (int, float)):
-                return None
-            total += float(value) * multiplier
-        return total
     return None
-
-
-_UNRESOLVED_VALUE = object()
 
 
 def datetime_parts(node: ast.AST) -> tuple[tuple[int, int, int] | None, bool | None]:

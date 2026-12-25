@@ -1,0 +1,13 @@
+import datetime
+import datetime as dt
+from datetime import timedelta
+from datetime import timedelta as TD
+
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG
+
+with DAG("a"):
+    BashOperator(task_id="imported", bash_command="true", execution_timeout=timedelta(hours=1))
+    BashOperator(task_id="imported_alias", bash_command="true", execution_timeout=TD(hours=2))
+    BashOperator(task_id="module", bash_command="true", execution_timeout=datetime.timedelta(hours=3))
+    BashOperator(task_id="module_alias", bash_command="true", execution_timeout=dt.timedelta(hours=4))

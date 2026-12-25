@@ -1,0 +1,9 @@
+from datetime import timedelta
+
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG
+
+with DAG("a"):
+    BashOperator(task_id="one_day", bash_command="true", execution_timeout=timedelta(1))
+    BashOperator(task_id="seconds", bash_command="true", execution_timeout=timedelta(0, 3600))
+    BashOperator(task_id="every_unit", bash_command="true", execution_timeout=timedelta(1, 2, 3000000, 4000, 5, 6, 1))

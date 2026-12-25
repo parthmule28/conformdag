@@ -1,0 +1,12 @@
+from datetime import timedelta
+
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG
+
+with DAG("a"):
+    BashOperator(task_id="milliseconds", bash_command="true", execution_timeout=timedelta(milliseconds=90000))
+    BashOperator(task_id="microseconds", bash_command="true", execution_timeout=timedelta(minutes=1, microseconds=5))
+    BashOperator(task_id="float_hours", bash_command="true", execution_timeout=timedelta(hours=1.5))
+    BashOperator(task_id="weeks", bash_command="true", execution_timeout=timedelta(weeks=1, days=1))
+    BashOperator(task_id="negative_part", bash_command="true", execution_timeout=timedelta(hours=2, minutes=-30))
+    BashOperator(task_id="minus_sign", bash_command="true", execution_timeout=-timedelta(hours=-1))

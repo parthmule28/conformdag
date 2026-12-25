@@ -1,0 +1,13 @@
+import os
+from datetime import timedelta
+
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG
+
+EXTRA = int(os.environ.get("EXTRA", "0"))
+
+with DAG("a"):
+    BashOperator(task_id="keyword", bash_command="true", execution_timeout=timedelta(hours=1, seconds=EXTRA))
+    BashOperator(task_id="positional", bash_command="true", execution_timeout=timedelta(EXTRA, 3600))
+    BashOperator(task_id="unpacked", bash_command="true", execution_timeout=timedelta(**{"hours": 1 + EXTRA}))
+    BashOperator(task_id="added", bash_command="true", execution_timeout=timedelta(hours=1) * (1 + EXTRA))
