@@ -29,20 +29,20 @@ def test_owner_evaluator_handles_valid_and_invalid_values() -> None:
     findings = evaluator.evaluate(
         EvaluationContext(
             policy,
-            [_model("from airflow import DAG\ndag = DAG(owner='platform')\n")],
+            [_model("from airflow import DAG\ndag = DAG(default_args={'owner': 'platform'})\n")],
         )
     )
     invalid = evaluator.evaluate(
         EvaluationContext(
             policy,
-            [_model("from airflow.sdk import DAG\ndag = DAG(owner='unknown')\n")],
+            [_model("from airflow.sdk import DAG\ndag = DAG(default_args={'owner': 'unknown'})\n")],
         )
     )
 
     assert findings[0].status is FindingStatus.PASS
     assert invalid[0].status is FindingStatus.FAIL
     assert invalid[0].evidence is not None
-    assert "DAG.owner" in invalid[0].evidence.text
+    assert "DAG.default_args.owner" in invalid[0].evidence.text
     assert isinstance(policy.configuration, RequiredOwnerConfig)
 
 
@@ -103,7 +103,7 @@ def test_deterministic_policy_suite_evaluates_tags_defaults_io_and_operators() -
         "from airflow.operators.python import PythonOperator\n"
         "from datetime import timedelta\n"
         "import requests\n"
-        "dag = DAG(owner='platform', tags=['domain:data', 'owner:platform'])\n"
+        "dag = DAG(default_args={'owner': 'platform'}, tags=['domain:data', 'owner:platform'])\n"
         "task = PythonOperator(task_id='task', dag=dag, execution_timeout=timedelta(hours=2), "
         "retries=2, retry_delay=timedelta(minutes=5))\n"
         "requests.get('https://example.invalid')\n"

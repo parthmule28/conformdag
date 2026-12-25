@@ -50,7 +50,9 @@ def test_generic_deterministic_finding_redacts_explanation_without_changing_fing
 def test_owner_finding_redacts_source_controlled_explanation_text() -> None:
     pack = load_policy_pack(Path("policies/pack.yaml"), Path.cwd())
     policy = next(item for item in pack.policies if item.id == "AIR-DET-001")
-    model = _model("from airflow import DAG\ndag = DAG(dag_id='x', owner='password=c15-test-password-value')\n")
+    model = _model(
+        "from airflow import DAG\ndag = DAG(dag_id='x', default_args={'owner': 'password=c15-test-password-value'})\n"
+    )
 
     findings = OwnerEvaluator().evaluate(EvaluationContext(policy, [model]))
 

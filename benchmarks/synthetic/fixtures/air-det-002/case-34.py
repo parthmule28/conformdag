@@ -1,2 +1,2 @@
 from airflow import DAG
-dag = DAG("benchmark_air_det_002_34", owner="platform", tags=["domain:data", "owner:platform"])
+dag = DAG("benchmark_air_det_002_34", default_args={"owner": "platform"}, tags=["domain:data", "owner:platform"])

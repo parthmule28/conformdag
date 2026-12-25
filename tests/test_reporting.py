@@ -19,7 +19,9 @@ from conformdag.reporting import (
 def _finding():
     pack = load_policy_pack(Path("policies/pack.yaml"), Path.cwd())
     policy = next(item for item in pack.policies if item.id == "AIR-DET-001")
-    source = SourceFile(Path("dag.py"), "dag.py", "from airflow import DAG\nDAG(owner='bad')\n", "hash")
+    source = SourceFile(
+        Path("dag.py"), "dag.py", "from airflow import DAG\nDAG(default_args={'owner': 'bad'})\n", "hash"
+    )
     model, issue = analyze_source(source)
     assert issue is None
     assert model is not None
