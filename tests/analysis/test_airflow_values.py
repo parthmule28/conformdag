@@ -12,13 +12,19 @@ from typing import Any, cast
 import pytest
 from ruamel.yaml import YAML
 
-from conformdag.analysis import SourceFile, SourceModel, analyze_source
+from conformdag.analysis import SourceFile, SourceModel, ValueState, analyze_source
+from conformdag.checks.airflow.scheduling import (
+    _doubtful,  # pyright: ignore[reportPrivateUsage]
+    _effective_value,  # pyright: ignore[reportPrivateUsage]
+)
 from conformdag.fixing import run_fix
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "airflow_values"
 RECORDING: dict[str, Any] = json.loads((FIXTURES / "recording.json").read_text(encoding="utf-8"))["shapes"]
 SHAPES = sorted(path.name.removesuffix(".py.txt") for path in (FIXTURES / "shapes").glob("*.py.txt"))
 UNKNOWN = "cannot tell"
+# What a task gets when neither the task nor its DAG sets it.
+UNSET: dict[str, object] = {"execution_timeout": None, "retries": 0, "retry_delay": 300.0}
 
 # The settings ConformDAG is allowed not to know. Everything else must equal the recording.
 CANNOT_TELL: dict[str, set[str]] = {
@@ -29,6 +35,25 @@ CANNOT_TELL: dict[str, set[str]] = {
         "positional.execution_timeout",
         "unpacked.execution_timeout",
     },
+    "names_branches": {
+        f"{task_id}.retries"
+        for task_id in (
+            "augmented",
+            "branch",
+            "deleted_then_set",
+            "global_statement",
+            "looped",
+            "same_in_every_branch",
+            "suppressed",
+            "tried",
+            "unpacked",
+            "walrus",
+        )
+    },
+    "names_changed_dicts": {
+        f"{task_id}.retries" for task_id in ("changed_by_function", "only_read", "popped", "set_in_loop")
+    },
+    "names_scopes": {"parameter.retries", "rebound_later.retries"},
 }
 
 
@@ -43,26 +68,24 @@ def _analyze(source: str) -> SourceModel:
 
 
 def _read(source: str) -> dict[str, object]:
-    """Return the timeout and retry delay of each task as ConformDAG reads them."""
+    """Return the settings of each task as the checks read them."""
     model = _analyze(source)
-    [dag] = model.dags
     read: dict[str, object] = {}
     for task in model.tasks:
-        for setting, unset in (("execution_timeout", None), ("retry_delay", 300.0)):
-            key = f"{task.task_id}.{setting}"
-            if setting in task.unresolved_kwargs or (setting not in task.values and setting in dag.unresolved_defaults):
-                read[key] = UNKNOWN
-            else:
-                read[key] = task.values.get(setting, dag.defaults.get(setting, unset))
+        for setting, unset in UNSET.items():
+            found = _effective_value(model, task, setting)
+            value = found.value if found.state is ValueState.RESOLVED and found.value is not None else unset
+            unsure = found.state is ValueState.UNRESOLVED or _doubtful(model, task, setting)
+            read[f"{task.task_id}.{setting}"] = UNKNOWN if unsure else value
     return read
 
 
 def _airflow(shape: str) -> dict[str, object]:
-    [dag] = RECORDING[shape]["dags"]
     return {
         f"{task_id}.{setting}": settings[setting]
+        for dag in RECORDING[shape]["dags"]
         for task_id, settings in dag["tasks"].items()
-        for setting in ("execution_timeout", "retry_delay")
+        for setting in UNSET
     }
 
 
@@ -126,7 +149,6 @@ def test_a_fix_brings_settings_within_policy_and_changes_no_other(tmp_path: Path
 @pytest.mark.parametrize(
     "expression",
     [
-        "timedelta(*PARTS)",
         "timedelta(1, 2, 3, 4, 5, 6, 7, 8)",
         "timedelta(1, days=1)",
         "timedelta(fortnights=1)",
@@ -155,10 +177,18 @@ def test_an_expression_that_is_not_understood_is_unknown(expression: str) -> Non
     assert task.unresolved_kwargs == ("execution_timeout",)
 
 
-def test_a_timedelta_from_another_library_is_unknown() -> None:
-    [task] = _analyze("from mylib import timedelta\nEmptyOperator(execution_timeout=timedelta(hours=1))\n").tasks
+@pytest.mark.parametrize(
+    ("source", "seconds"),
+    [
+        ("from datetime import timedelta\nEmptyOperator(execution_timeout=timedelta(*PARTS))\n", 0),
+        ("from mylib import timedelta\nEmptyOperator(execution_timeout=timedelta(hours=1))\n", 3600),
+    ],
+)
+def test_a_value_behind_a_name_that_cannot_be_followed_is_doubtful(source: str, seconds: int) -> None:
+    [task] = _analyze(source).tasks
 
-    assert task.unresolved_kwargs == ("execution_timeout",)
+    assert task.values["execution_timeout"] == seconds
+    assert task.doubtful("execution_timeout")
 
 
 def test_a_fix_leaves_a_one_day_timeout_alone(tmp_path: Path) -> None:

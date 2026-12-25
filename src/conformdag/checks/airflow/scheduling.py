@@ -30,6 +30,24 @@ def _dag_for_task(model: SourceModel, task: TaskRecord) -> DagRecord | None:
     return None
 
 
+def _doubtful(model: SourceModel, task: TaskRecord, name: str) -> bool:
+    """Whether the value of this setting depends on a name that is not certain."""
+    if name in task.values:
+        return task.doubtful(name)
+    dag = _dag_for_task(model, task)
+    return dag is not None and dag.doubtful(name)
+
+
+def _by_hand(fix_kind: str, task: TaskRecord) -> RemediationPayload:
+    """The remediation where a value is doubtful: nothing is written over it."""
+    return RemediationPayload(
+        fix_kind=fix_kind,
+        action=RemediationAction.MANUAL,
+        target=fix_target(task.line, task.task_id or task.qualified_name, "task-call"),
+        hint="the value may differ when Airflow runs; check it and change it by hand",
+    )
+
+
 def _effective_value(model: SourceModel, task: TaskRecord, name: str) -> StaticValue:
     if name in task.unresolved_kwargs:
         return StaticValue(ValueState.UNRESOLVED)
@@ -88,6 +106,8 @@ class TimeoutEvaluator:
                             target=fix_target(task.line, task.task_id or task.qualified_name, "task-call"),
                             hint="policy sets no approved default or bounds; configure approved_default_seconds",
                         )
+                    elif _doubtful(model, task, "execution_timeout"):
+                        payload = _by_hand("execution-timeout", task)
                     else:
                         present = "execution_timeout" in task.values
                         payload = RemediationPayload(
@@ -163,7 +183,12 @@ class RetryEvaluator:
                 )
                 payload: RemediationPayload | None = None
                 if status is FindingStatus.FAIL:
-                    payload = self._payload(configuration, task, retries, delay)
+                    doubtful = any(_doubtful(model, task, name) for name in ("retries", "retry_delay"))
+                    payload = (
+                        _by_hand("retry-bounds", task)
+                        if doubtful
+                        else self._payload(configuration, task, retries, delay)
+                    )
                 findings.append(
                     finding(
                         context.policy,

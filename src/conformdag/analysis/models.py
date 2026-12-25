@@ -91,6 +91,13 @@ class DagRecord:
     factory_function: str | None = None
     # ``owner=`` written on the DAG call. Airflow does not accept it, so it never sets ``owner``.
     owner_argument: StaticValue = StaticValue(ValueState.ABSENT)
+    # (setting, name, line) for each value that depends on a name that is not certain.
+    doubts: tuple[tuple[str, str, int], ...] = ()
+    # Lines of parts of default_args that cannot be read.
+    unread: tuple[int, ...] = ()
+
+    def doubtful(self, setting: str) -> bool:
+        return any(setting == name for name, _, _ in self.doubts)
 
 
 @dataclass
@@ -103,6 +110,12 @@ class TaskRecord:
     taskflow: bool = False
     dag_line: int | None = None
     unresolved_kwargs: tuple[str, ...] = ()
+    # As on DagRecord.
+    doubts: tuple[tuple[str, str, int], ...] = ()
+    unread: tuple[int, ...] = ()
+
+    def doubtful(self, setting: str) -> bool:
+        return any(setting == name for name, _, _ in self.doubts)
 
 
 def _empty_secrets() -> list[SecretAssignment]:

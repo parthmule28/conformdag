@@ -5,11 +5,37 @@ from __future__ import annotations
 import ast
 import operator
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any, Final, cast
+from enum import Enum
+from typing import Any, Final, Protocol, cast
 
-# The value of an expression that cannot be followed with certainty.
-UNKNOWN: Final = object()
+
+class Unknown(Enum):
+    """The value of an expression that cannot be followed with certainty."""
+
+    UNKNOWN = "unknown"
+
+
+UNKNOWN: Final = Unknown.UNKNOWN
+
+
+@dataclass(eq=False)
+class Table:
+    """A dict with string keys. A dict or list inside it is held as UNKNOWN."""
+
+    values: dict[str, object]
+    # Lines of the parts that could not be read. They may hold keys that are not in ``values``.
+    unread: tuple[int, ...] = ()
+
+
+@dataclass(eq=False)
+class Items:
+    """A list, tuple or set. ``known`` holds the entries that are certainly in it."""
+
+    known: list[object]
+    complete: bool = True
+
 
 # timedelta and pendulum.duration take these in this order. pendulum also takes years and months,
 # whose length depends on the calendar, so a call that uses them is unknown.
@@ -22,23 +48,88 @@ _OPERATORS: Final[Mapping[type[ast.operator], Callable[[Any, Any], Any]]] = {
     ast.Mult: operator.mul,
     ast.Div: operator.truediv,
 }
-# Larger than any number of seconds a timedelta holds. It stops arithmetic from growing without limit.
-_LARGEST: Final = 1e15
+# A larger result, or an expression nested deeper, is unknown. This bounds what an expression can cost.
+_LARGEST_NUMBER: Final = 1e15
+_DEEPEST: Final = 40
 
 
 class Duration(float):
     """A timedelta, in seconds. Its own type keeps it apart from a plain number in arithmetic."""
 
 
+class Names(Protocol):
+    """The names an expression can use."""
+
+    def value(self, name: str) -> object: ...
+
+    def origin(self, node: ast.expr) -> str | None:
+        """Return the dotted name that a called expression stands for."""
+        ...
+
+
 def plain(value: object) -> object:
-    """Return ``value`` without the types that are only used while evaluating."""
+    """Return ``value`` as records hold it, or UNKNOWN when any part of it is not known."""
     if isinstance(value, Duration):
         return float(value)
-    if isinstance(value, list):
-        return [plain(item) for item in cast("list[object]", value)]
-    if isinstance(value, dict):
-        return {key: plain(item) for key, item in cast("dict[str, object]", value).items()}
+    if isinstance(value, Items):
+        entries = [plain(item) for item in value.known]
+        return entries if value.complete and UNKNOWN not in entries else UNKNOWN
+    if isinstance(value, Table):
+        known = {key: plain(item) for key, item in value.values.items()}
+        return known if not value.unread and UNKNOWN not in known.values() else UNKNOWN
     return value
+
+
+def evaluate(node: ast.expr, names: Names, depth: int = 0) -> object:
+    """Return the value of an expression, following only what is certain."""
+    if depth > _DEEPEST:
+        return UNKNOWN
+    if isinstance(node, ast.Constant):
+        value = node.value
+        return value if isinstance(value, (str, int, float, bool, type(None))) else UNKNOWN
+    if isinstance(node, ast.Name):
+        return names.value(node.id)
+    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        return _items(node, names, depth + 1)
+    if isinstance(node, ast.Dict):
+        return _table(node, names, depth + 1)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        return negate(evaluate(node.operand, names, depth + 1))
+    if isinstance(node, ast.BinOp):
+        return arithmetic(node.op, evaluate(node.left, names, depth + 1), evaluate(node.right, names, depth + 1))
+    if isinstance(node, ast.Call):
+        return _call(node, names, depth + 1)
+    return UNKNOWN
+
+
+def _element(node: ast.expr, names: Names, depth: int) -> object:
+    """Return an entry of a dict or list. One that is itself a dict or list is not looked into."""
+    value = evaluate(node, names, depth)
+    return UNKNOWN if isinstance(value, (Table, Items)) else value
+
+
+def _items(node: ast.List | ast.Tuple | ast.Set, names: Names, depth: int) -> Items:
+    entries = [_element(element, names, depth) for element in node.elts]
+    return Items([entry for entry in entries if entry is not UNKNOWN], UNKNOWN not in entries)
+
+
+def _table(node: ast.Dict, names: Names, depth: int) -> Table:
+    table = Table({})
+    for key, value in zip(node.keys, node.values, strict=True):
+        if isinstance(key, ast.Constant) and isinstance(key.value, str):
+            table.values[key.value] = _element(value, names, depth)
+        else:
+            table.unread += (node.lineno if key is None else key.lineno,)
+    return table
+
+
+def _call(node: ast.Call, names: Names, depth: int) -> object:
+    if names.origin(node.func) not in DURATION_CALLS or any(keyword.arg is None for keyword in node.keywords):
+        return UNKNOWN
+    return duration(
+        [evaluate(argument, names, depth) for argument in node.args],
+        {keyword.arg: evaluate(keyword.value, names, depth) for keyword in node.keywords if keyword.arg},
+    )
 
 
 def _is_number(value: object) -> bool:
@@ -73,10 +164,11 @@ def arithmetic(node: ast.operator, left: object, right: object) -> object:
     apply = _OPERATORS.get(type(node))
     if apply is None or not all(isinstance(side, Duration) or _is_number(side) for side in (left, right)):
         return UNKNOWN
+    first, second = (timedelta(seconds=side) if isinstance(side, Duration) else side for side in (left, right))
     try:
-        result = apply(*(timedelta(seconds=side) if isinstance(side, Duration) else side for side in (left, right)))
+        result = apply(first, second)
     except (ArithmeticError, TypeError, ValueError):
         return UNKNOWN
     if isinstance(result, timedelta):
         return Duration(result.total_seconds())
-    return result if abs(result) <= _LARGEST else UNKNOWN
+    return result if abs(result) <= _LARGEST_NUMBER else UNKNOWN

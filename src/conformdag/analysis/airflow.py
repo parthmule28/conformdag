@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Iterator
-from typing import Final, cast
+from dataclasses import dataclass, field
+from typing import cast
 
 from conformdag.analysis.cache import ParseCache
 from conformdag.analysis.models import (
@@ -22,56 +23,58 @@ from conformdag.analysis.models import (
     ValueState,
     secret_like,
 )
-from conformdag.analysis.values import DURATION_CALLS, UNKNOWN, arithmetic, duration, negate, plain
+from conformdag.analysis.scope import Names, names_in
+from conformdag.analysis.scope import qualified_name as _qualified_name
+from conformdag.analysis.values import UNKNOWN, Table, evaluate, plain
 
-# What these names mean in a DAG file that does not import them.
-_CONVENTIONAL_NAMES: Final = {"timedelta": "datetime.timedelta"}
 
+@dataclass
+class _Settings:
+    """The settings of one call, as far as they can be read."""
 
-def _qualified_name(node: ast.AST) -> str | None:
-    if isinstance(node, ast.Name):
-        return node.id
-    if isinstance(node, ast.Attribute):
-        parent = _qualified_name(node.value)
-        return f"{parent}.{node.attr}" if parent else node.attr
-    return None
+    values: dict[str, object] = field(default_factory=dict[str, object])
+    unresolved: list[str] = field(default_factory=list[str])
+    # (setting, name, line) for each value that depends on a name that is not certain.
+    doubts: list[tuple[str, str, int]] = field(default_factory=list[tuple[str, str, int]])
+    unread: set[int] = field(default_factory=set[int])
 
 
 class _ModelVisitor(ast.NodeVisitor):
-    def __init__(self, source: SourceFile) -> None:
+    """Read one file.
+
+    A setting is read strictly, by ``evaluate``. Where a name makes that uncertain, the setting is
+    what ``_resolve_value`` reads, which follows every name to its last assignment, and it is
+    marked as doubtful.
+    """
+
+    def __init__(self, source: SourceFile, names: Names) -> None:
         self.model = SourceModel(source)
+        self.names = names
         self._function_depth = 0
         self._with_dag_stack: list[tuple[str | None, int | None]] = []
-        self._imported: dict[str, str] = {}
-        # Names keep the evaluated types, so that a named duration still rounds as a duration.
-        self._names: dict[str, object] = {}
 
     def visit_Import(self, node: ast.Import) -> None:
         for item in node.names:
             self.model.imports.append(ImportRecord(item.name, item.asname, node.lineno))
-            bound = item.asname or item.name.partition(".")[0]
-            self._imported[bound] = item.name if item.asname else bound
         self.generic_visit(node)
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         module = "." * node.level + (node.module or "")
         for item in node.names:
             self.model.imports.append(ImportRecord(f"{module}.{item.name}", item.asname, node.lineno))
-            self._imported[item.asname or item.name] = f"{module}.{item.name}"
         self.generic_visit(node)
 
     def visit_Assign(self, node: ast.Assign) -> None:
         self.generic_visit(node)
+        self._bind(node.targets, node.value)
         value = self._resolve_value(node.value)
         unresolved: tuple[str, ...] = ()
         if isinstance(node.value, (ast.Dict, ast.Name)):
             mapped_value, unresolved = self._resolve_mapping(node.value)
             if unresolved or isinstance(value, dict):
                 value = mapped_value
-        if len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) and value is not UNKNOWN:
+        if len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) and value is not _UNRESOLVED_VALUE:
             name = node.targets[0].id
-            self._names[name] = value
-            value = plain(value)
             self.model.assignments[name] = value
             if unresolved:
                 self.model.unresolved_assignments[name] = unresolved
@@ -87,6 +90,21 @@ class _ModelVisitor(ast.NodeVisitor):
                 if dag.line == node.value.lineno:
                     dag.variable_name = variable_name
                     break
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
+        self.generic_visit(node)
+        if node.value is not None:
+            self._bind([node.target], node.value)
+
+    def _bind(self, targets: list[ast.expr], node: ast.expr) -> None:
+        """Keep what each target name certainly holds."""
+        value = evaluate(node, self.names)
+        for target in targets:
+            for name in (e for e in ast.walk(target) if isinstance(e, ast.Name) and isinstance(e.ctx, ast.Store)):
+                # A dict or list under a second name, or under two at once, is not followed.
+                shared = isinstance(node, ast.Name) or len(targets) > 1
+                certain = name is target and not (shared and not isinstance(plain(value), (str, int, float)))
+                self.names.bind(name.id, value if certain else UNKNOWN)
 
     def visit_With(self, node: ast.With) -> None:
         entered: list[str | None] = []
@@ -115,13 +133,36 @@ class _ModelVisitor(ast.NodeVisitor):
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         self._enter_decorated_function(node)
-        self.generic_visit(node)
+        self._visit_scope(node)
         self._function_depth -= 1
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
         self._enter_decorated_function(node)
-        self.generic_visit(node)
+        self._visit_scope(node)
         self._function_depth -= 1
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        self._visit_scope(node)
+
+    def visit_Lambda(self, node: ast.Lambda) -> None:
+        self._visit_scope(node)
+
+    def visit_ListComp(self, node: ast.ListComp) -> None:
+        self._visit_scope(node)
+
+    def visit_SetComp(self, node: ast.SetComp) -> None:
+        self._visit_scope(node)
+
+    def visit_DictComp(self, node: ast.DictComp) -> None:
+        self._visit_scope(node)
+
+    def visit_GeneratorExp(self, node: ast.GeneratorExp) -> None:
+        self._visit_scope(node)
+
+    def _visit_scope(self, node: ast.AST) -> None:
+        self.names.enter(node)
+        self.generic_visit(node)
+        self.names.leave()
 
     def visit_For(self, node: ast.For) -> None:
         if self._function_depth == 0:
@@ -144,18 +185,8 @@ class _ModelVisitor(ast.NodeVisitor):
             leaf = qualified_name.rsplit(".", 1)[-1]
             if leaf != "task":
                 continue
-            values: dict[str, object] = {}
-            unresolved: list[str] = []
-            if isinstance(decorator, ast.Call):
-                for keyword in decorator.keywords:
-                    if not keyword.arg:
-                        continue
-                    value = self._resolve_value(keyword.value)
-                    if value is UNKNOWN:
-                        unresolved.append(keyword.arg)
-                    else:
-                        values[keyword.arg] = plain(value)
-            task_id = values.get("task_id")
+            settings = self._settings(decorator.keywords if isinstance(decorator, ast.Call) else [])
+            task_id = settings.values.get("task_id")
             dag_name: str | None = None
             dag_line: int | None = None
             if self._with_dag_stack:
@@ -166,10 +197,12 @@ class _ModelVisitor(ast.NodeVisitor):
                     qualified_name=node.name + " (taskflow)",
                     task_id=task_id if isinstance(task_id, str) else node.name,
                     dag_name=dag_name,
-                    values=values,
+                    values=settings.values,
                     taskflow=True,
                     dag_line=dag_line,
-                    unresolved_kwargs=tuple(unresolved),
+                    unresolved_kwargs=tuple(settings.unresolved),
+                    doubts=tuple(settings.doubts),
+                    unread=tuple(sorted(settings.unread)),
                 )
             )
 
@@ -201,13 +234,13 @@ class _ModelVisitor(ast.NodeVisitor):
         owner_source: str | None = None
         owner_argument = StaticValue(ValueState.ABSENT)
         tags: tuple[str, ...] = ()
-        defaults: dict[str, object] = {}
-        unresolved_defaults: list[str] = []
+        defaults = _Settings()
         start_date: tuple[int, int, int] | None = None
         start_date_tz: bool | None = None
         catchup: bool | None = None
         schedule: str | None = None
         max_active_runs: int | None = None
+        tag_settings = _Settings()
         for keyword in node.keywords:
             if keyword.arg == "owner":
                 if isinstance(keyword.value, ast.Constant) and isinstance(keyword.value.value, str):
@@ -215,15 +248,14 @@ class _ModelVisitor(ast.NodeVisitor):
                 else:
                     owner_argument = StaticValue(ValueState.UNRESOLVED)
             if keyword.arg == "default_args":
-                mapping, unresolved = self._resolve_mapping(keyword.value)
-                defaults = {key: plain(value) for key, value in mapping.items()}
-                unresolved_defaults.extend(unresolved)
-                default_owner = defaults.get("owner")
+                defaults = self._default_args(keyword.value)
+                default_owner = defaults.values.get("owner")
                 if isinstance(default_owner, str):
                     owner = default_owner
                     owner_source = "DAG.default_args.owner"
             if keyword.arg == "tags":
-                resolved_tags = self._resolve_value(keyword.value)
+                tag_settings = self._settings([keyword])
+                resolved_tags = tag_settings.values.get("tags")
                 if isinstance(resolved_tags, list):
                     tags = tuple(item for item in cast(list[object], resolved_tags) if isinstance(item, str))
             if keyword.arg == "start_date":
@@ -243,8 +275,10 @@ class _ModelVisitor(ast.NodeVisitor):
             owner,
             owner_source,
             tags,
-            defaults=defaults,
-            unresolved_defaults=tuple(unresolved_defaults),
+            defaults=defaults.values,
+            unresolved_defaults=tuple(defaults.unresolved),
+            doubts=(*defaults.doubts, *tag_settings.doubts),
+            unread=tuple(sorted(defaults.unread)),
             start_date=start_date,
             start_date_tz=start_date_tz,
             catchup=catchup,
@@ -254,24 +288,19 @@ class _ModelVisitor(ast.NodeVisitor):
         )
 
     def _task_record(self, node: ast.Call, qualified_name: str) -> TaskRecord:
-        values: dict[str, object] = {}
-        unresolved: list[str] = []
         dag_name: str | None = None
         dag_line: int | None = None
+        keywords: list[ast.keyword] = []
         for keyword in node.keywords:
-            if not keyword.arg:
-                continue
             if keyword.arg == "dag" and isinstance(keyword.value, ast.Name):
                 bound_line = self._resolve_dag_binding(keyword.value)
                 if bound_line is not None:
                     dag_name = keyword.value.id
                     dag_line = bound_line
                     continue
-            value = self._resolve_value(keyword.value)
-            if value is UNKNOWN:
-                unresolved.append(keyword.arg)
-            else:
-                values[keyword.arg] = plain(value)
+            keywords.append(keyword)
+        settings = self._settings(keywords)
+        values = settings.values
         if dag_name is None:
             raw_dag = values.get("dag")
             if isinstance(raw_dag, str):
@@ -286,8 +315,57 @@ class _ModelVisitor(ast.NodeVisitor):
             dag_name=dag_name,
             values=values,
             dag_line=dag_line,
-            unresolved_kwargs=tuple(unresolved),
+            unresolved_kwargs=tuple(settings.unresolved),
+            doubts=tuple(settings.doubts),
+            unread=tuple(sorted(settings.unread)),
         )
+
+    def _settings(self, keywords: list[ast.keyword]) -> _Settings:
+        settings = _Settings()
+        for keyword in keywords:
+            if keyword.arg:
+                self._read(settings, keyword.arg, keyword.value)
+        return settings
+
+    def _read(self, settings: _Settings, setting: str, node: ast.expr) -> None:
+        value = plain(evaluate(node, self.names))
+        if value is UNKNOWN:
+            # A name makes it uncertain. Without one, the expression is simply not understood.
+            name = next(names_in(node, self.names), None)
+            value = _UNRESOLVED_VALUE if name is None else self._resolve_value(node)
+            if value is _UNRESOLVED_VALUE:
+                settings.unresolved.append(setting)
+                return
+            assert name is not None  # noqa: S101 - a value was read only for an expression with a name
+            settings.doubts.append((setting, name.id, name.lineno))
+        settings.values[setting] = value
+
+    def _default_args(self, node: ast.expr) -> _Settings:
+        """Read default_args key by key."""
+        settings = _Settings()
+        table = evaluate(node, self.names)
+        loose, loose_unresolved = self._resolve_mapping(node)
+        written: dict[str, ast.expr] = {}
+        if isinstance(node, ast.Dict):
+            for key, value_node in zip(node.keys, node.values, strict=True):
+                if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                    written[key.value] = value_node
+        certain = table.values if isinstance(table, Table) else {}
+        complete = isinstance(table, Table) and not table.unread
+        for key in dict.fromkeys([*certain, *loose, *loose_unresolved]):
+            value = plain(certain[key]) if key in certain else UNKNOWN
+            if value is not UNKNOWN:
+                settings.values[key] = value
+            elif key in certain or not complete:
+                name = next(names_in(written.get(key, node), self.names), None)
+                if key in loose and name is not None:
+                    settings.values[key] = loose[key]
+                    settings.doubts.append((key, name.id, name.lineno))
+                else:
+                    settings.unresolved.append(key)
+        if not complete:
+            settings.unread.update(table.unread if isinstance(table, Table) else [node.lineno])
+        return settings
 
     def _resolve_dag_binding(self, node: ast.AST) -> int | None:
         """Return the concrete DagRecord line when the node names a known DAG variable."""
@@ -305,42 +383,45 @@ class _ModelVisitor(ast.NodeVisitor):
             resolved_items: list[object] = []
             for item in node.elts:
                 value = self._resolve_value(item)
-                if value is UNKNOWN:
-                    return UNKNOWN
+                if value is _UNRESOLVED_VALUE:
+                    return _UNRESOLVED_VALUE
                 resolved_items.append(value)
             return resolved_items
         if isinstance(node, ast.Dict):
             values: dict[str, object] = {}
             for key, value_node in zip(node.keys, node.values, strict=True):
                 if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
-                    return UNKNOWN
+                    return _UNRESOLVED_VALUE
                 value = self._resolve_value(value_node)
-                if value is UNKNOWN:
-                    return UNKNOWN
+                if value is _UNRESOLVED_VALUE:
+                    return _UNRESOLVED_VALUE
                 values[key.value] = value
             return values
-        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
-            return negate(self._resolve_value(node.operand))
-        if isinstance(node, ast.BinOp):
-            return arithmetic(node.op, self._resolve_value(node.left), self._resolve_value(node.right))
-        if isinstance(node, ast.Call) and self._refers_to(node.func) in DURATION_CALLS:
-            if any(keyword.arg is None for keyword in node.keywords):
-                return UNKNOWN
-            return duration(
-                [self._resolve_value(argument) for argument in node.args],
-                {keyword.arg: self._resolve_value(keyword.value) for keyword in node.keywords if keyword.arg},
-            )
+        if isinstance(node, ast.Call) and _qualified_name(node.func) == "timedelta":
+            units: dict[str, object] = {}
+            for keyword in node.keywords:
+                if not keyword.arg:
+                    return _UNRESOLVED_VALUE
+                value = self._resolve_value(keyword.value)
+                if value is _UNRESOLVED_VALUE:
+                    return _UNRESOLVED_VALUE
+                units[keyword.arg] = value
+            total = 0.0
+            for unit, multiplier in (
+                ("weeks", 604800),
+                ("days", 86400),
+                ("hours", 3600),
+                ("minutes", 60),
+                ("seconds", 1),
+            ):
+                value = units.get(unit, 0)
+                if not isinstance(value, (int, float)) or isinstance(value, bool):
+                    return _UNRESOLVED_VALUE
+                total += float(value) * multiplier
+            return total
         if isinstance(node, ast.Name):
-            return self._names.get(node.id, UNKNOWN)
-        return UNKNOWN
-
-    def _refers_to(self, node: ast.expr) -> str | None:
-        """Return the dotted name that a called expression stands for, following imports."""
-        name = _qualified_name(node)
-        if name is None:
-            return None
-        head, dot, rest = name.partition(".")
-        return self._imported.get(head, _CONVENTIONAL_NAMES.get(head, head)) + dot + rest
+            return self.model.assignments.get(node.id, _UNRESOLVED_VALUE)
+        return _UNRESOLVED_VALUE
 
     def _resolve_mapping(self, node: ast.AST) -> tuple[dict[str, object], tuple[str, ...]]:
         value = self._resolve_value(node)
@@ -354,7 +435,7 @@ class _ModelVisitor(ast.NodeVisitor):
                 if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
                     continue
                 value = self._resolve_value(value_node)
-                if value is UNKNOWN:
+                if value is _UNRESOLVED_VALUE:
                     unresolved.append(key.value)
                 else:
                     resolved[key.value] = value
@@ -373,7 +454,25 @@ def _literal_value(node: ast.AST) -> object:
             if isinstance(key, ast.Constant) and isinstance(key.value, str):
                 result[key.value] = _literal_value(value)
         return result
+    if isinstance(node, ast.Call) and _qualified_name(node.func) == "timedelta":
+        units = {keyword.arg: _literal_value(keyword.value) for keyword in node.keywords if keyword.arg}
+        total = 0.0
+        for unit, multiplier in (
+            ("weeks", 604800),
+            ("days", 86400),
+            ("hours", 3600),
+            ("minutes", 60),
+            ("seconds", 1),
+        ):
+            value = units.get(unit, 0)
+            if not isinstance(value, (int, float)):
+                return None
+            total += float(value) * multiplier
+        return total
     return None
+
+
+_UNRESOLVED_VALUE = object()
 
 
 def datetime_parts(node: ast.AST) -> tuple[tuple[int, int, int] | None, bool | None]:
@@ -412,12 +511,32 @@ def analyze_source(source: SourceFile, cache: ParseCache | None = None) -> tuple
         tree = ast.parse(source.content, filename=source.relative_path)
     except SyntaxError as exc:
         return None, ParseIssue(source.relative_path, exc.msg, exc.lineno, ParseIssueCode.INVALID_SOURCE)
-    visitor = _ModelVisitor(source)
+    visitor = _ModelVisitor(source, Names(tree))
     visitor.visit(tree)
     model = visitor.model
     if cache is not None:
         cache.put(source.content_hash, model)
     return model, None
+
+
+def unchecked_settings(model: SourceModel) -> Iterator[str]:
+    """Say, for each DAG and task, which settings are not certain."""
+    records = [(f"DAG at line {dag.line}", dag.doubts, dag.unread) for dag in model.dags]
+    records += [
+        (f"task {task.task_id or task.qualified_name} at line {task.line}", task.doubts, task.unread)
+        for task in model.tasks
+    ]
+    for subject, doubts, unread in records:
+        reasons: list[str] = []
+        if doubts:
+            settings = ", ".join(dict.fromkeys(setting for setting, _, _ in doubts))
+            sources = ", ".join(dict.fromkeys(f"{name} (line {line})" for _, name, line in doubts))
+            reasons.append(f"{settings} comes from {sources}, which may have another value when Airflow runs")
+        if unread:
+            where = ("line " if len(unread) == 1 else "lines ") + ", ".join(map(str, unread))
+            reasons.append(f"part of the settings from {where} cannot be read")
+        if reasons:
+            yield f"check the {subject} by hand: " + "; ".join(reasons)
 
 
 def iter_module_scope_calls(model: SourceModel) -> Iterator[CallRecord]:

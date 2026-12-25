@@ -81,7 +81,14 @@ class OwnerEvaluator:
         if status is FindingStatus.FAIL:
             target = fix_target(dag.line, dag.variable_name or f"dag@{dag.line}", "dag-call")
             value = _replacement_owner(configuration, dag)
-            if value is not None:
+            if dag.doubtful("owner"):
+                payload = RemediationPayload(
+                    fix_kind="required-owner",
+                    action=RemediationAction.MANUAL,
+                    target=target,
+                    hint="default_args may differ when Airflow runs; check the owner and set it by hand",
+                )
+            elif value is not None:
                 removal = " and removes DAG(owner=...)" if on_call else ""
                 payload = RemediationPayload(
                     fix_kind="required-owner",
@@ -159,6 +166,13 @@ class TagEvaluator:
                             action=RemediationAction.MANUAL,
                             target=fix_target(dag.line, enclosing, "dag-call"),
                             hint="tags carry disallowed values; choose compliant values from policy",
+                        )
+                    elif missing and dag.doubtful("tags"):
+                        payload = RemediationPayload(
+                            fix_kind="required-tags",
+                            action=RemediationAction.MANUAL,
+                            target=fix_target(dag.line, enclosing, "dag-call"),
+                            hint="the tags may differ when Airflow runs; check them and add the missing ones by hand",
                         )
                     elif missing:
                         additions = [

@@ -1,0 +1,61 @@
+import contextlib
+import sys
+
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG
+
+if sys.maxsize > 1:
+    BRANCH = 3
+    SAME = 4
+else:
+    BRANCH = 50
+    SAME = 4
+
+try:
+    TRIED = 3
+    int("no")
+except ValueError:
+    TRIED = 5
+
+AUGMENTED = 3
+AUGMENTED += 1
+
+LOOPED = 1
+for _ in range(2):
+    LOOPED = 6
+
+WALRUS = 3
+print(WALRUS := 7)
+
+SUPPRESSED = 1
+with contextlib.suppress(ValueError):
+    int("no")
+    SUPPRESSED = 8
+
+DELETED = 3
+del DELETED
+DELETED = 4
+
+GLOBAL_STATEMENT = 2
+
+
+def bump():
+    global GLOBAL_STATEMENT
+    GLOBAL_STATEMENT = 9
+
+
+bump()
+
+UNPACKED, OTHER = 1, 2
+
+with DAG("a"):
+    BashOperator(task_id="branch", bash_command="true", retries=BRANCH)
+    BashOperator(task_id="same_in_every_branch", bash_command="true", retries=SAME)
+    BashOperator(task_id="tried", bash_command="true", retries=TRIED)
+    BashOperator(task_id="augmented", bash_command="true", retries=AUGMENTED)
+    BashOperator(task_id="looped", bash_command="true", retries=LOOPED)
+    BashOperator(task_id="walrus", bash_command="true", retries=WALRUS)
+    BashOperator(task_id="suppressed", bash_command="true", retries=SUPPRESSED)
+    BashOperator(task_id="deleted_then_set", bash_command="true", retries=DELETED)
+    BashOperator(task_id="global_statement", bash_command="true", retries=GLOBAL_STATEMENT)
+    BashOperator(task_id="unpacked", bash_command="true", retries=UNPACKED)
