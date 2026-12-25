@@ -1,13 +1,16 @@
 """Platform errors reach their callers by type and typed attributes, never by message text."""
 
 from collections.abc import Callable
-from typing import NoReturn, cast
+from pathlib import Path
+from typing import Any, NoReturn, cast
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from platform_api_support import as_httpx
+from platform_api_support import as_httpx, register_org_pack, write_yaml
+from ruamel.yaml import YAML
 
+import conformdag.platform.packs as packs_module
 from conformdag.platform.packs import PackError, PackNotFoundError
 from conformdag.platform.services import ConflictError, InvalidOperationError, NotFoundError
 from conformdag.platform.services import baselines as baseline_service
@@ -114,3 +117,28 @@ def test_each_error_type_maps_to_its_status_and_detail(
         response = as_httpx(client).request(method, f"/api/v1{path}", json=body, headers=_ADMIN)
 
         assert (response.status_code, response.json()) == (status, {"detail": str(error)})
+
+
+def test_validate_returns_each_issue_of_the_validator_whole(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    register_org_pack(client, tmp_path)
+    issues = ["first; still the first issue", "second"]
+    monkeypatch.setattr(packs_module, "load_policy_pack", _raiser(PolicyValidationError(issues)))
+
+    response = as_httpx(client).post("/api/v1/packs/org/validate", headers=_ADMIN)
+
+    assert response.json() == {"valid": False, "errors": issues}
+
+
+def test_validate_does_not_split_a_model_message_that_contains_a_semicolon(client: TestClient, tmp_path: Path) -> None:
+    pack_path = register_org_pack(client, tmp_path)
+    pack = cast("dict[str, Any]", YAML(typ="safe").load(pack_path))  # pyright: ignore[reportUnknownMemberType]
+    pack["policies"][0]["tags"] = ["twice", "twice"]
+    write_yaml(pack_path, pack)
+
+    response = as_httpx(client).post("/api/v1/packs/org/validate", headers=_ADMIN)
+
+    errors = cast("list[str]", response.json()["errors"])
+    assert len(errors) == 1, errors
+    assert "tag 'twice' is duplicated; tags must be unique" in errors[0]

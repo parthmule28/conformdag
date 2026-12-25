@@ -136,7 +136,7 @@ class PackService:
             try:
                 load_policy_pack(pack_path, pack_path.parent)
             except PolicyValidationError as exc:
-                return PackValidationResult(valid=False, errors=str(exc).split("; "))
+                return PackValidationResult(valid=False, errors=list(exc.issues))
             return PackValidationResult(valid=True, errors=[])
 
     def _require_pack(self, pack_name: str) -> Path:
