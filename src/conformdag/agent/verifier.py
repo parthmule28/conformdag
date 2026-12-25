@@ -204,7 +204,7 @@ class Verifier:
             return None
         try:
             cached = json.loads(self._cache_path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
+        except (OSError, ValueError):
             return None
         if not isinstance(cached, dict):
             return None
@@ -226,7 +226,7 @@ class Verifier:
                 loaded = json.loads(self._cache_path.read_text(encoding="utf-8"))
                 if isinstance(loaded, dict):
                     cached = cast("dict[str, Any]", loaded)
-            except (json.JSONDecodeError, OSError):
+            except (OSError, ValueError):
                 cached = {}
         cached[cache_key] = verdict.model_dump(mode="json")
         self._cache_path.parent.mkdir(parents=True, exist_ok=True)

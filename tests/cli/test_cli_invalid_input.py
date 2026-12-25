@@ -1,15 +1,18 @@
 """Invalid input is reported as one error with exit code 2."""
 
+import functools
 import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
+import httpx
 import pytest
 from cli_test_support import application_report
 from invalid_input_support import assert_one_error
 from typer.testing import CliRunner
 
+from conformdag.agent import Verifier
 from conformdag.benchmark import BenchmarkRunResult
 from conformdag.cli import app
 
@@ -110,3 +113,26 @@ def test_benchmark_reports_an_output_it_cannot_write(
         arguments += ["--output", str(tmp_path / "result.json")]
 
     assert_one_error(CliRunner().invoke(app, arguments), str(tmp_path / output))
+
+
+def test_agent_run_ignores_a_verdict_cache_that_is_not_utf8(
+    build_repository: Callable[[Path], Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = build_repository(tmp_path / "repo")
+    cache = root / ".conformdag" / "agent-verdict-cache.json"
+    cache.parent.mkdir()
+    cache.write_bytes(b"\xff\xfe\x00")
+    verdict = {"verdict": "approve", "reason_code": "no-semantic-change", "confidence": "high"}
+    answer = {"choices": [{"message": {"content": json.dumps(verdict)}}]}
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json=answer))
+    monkeypatch.setattr("conformdag.agent.Verifier", functools.partial(Verifier, transport=transport))
+    monkeypatch.setenv("CONFORMDAG_AGENT_BASE_URL", "https://provider.invalid")
+    monkeypatch.setenv("CONFORMDAG_AGENT_MODEL", "m")
+    monkeypatch.setenv("CONFORMDAG_MODEL_API_KEY", "synthetic-key")
+    monkeypatch.delenv("CONFORMDAG_AGENT_API_KEY_ENV", raising=False)
+
+    result = CliRunner().invoke(app, ["agent", "run", "--path", str(root)])
+
+    assert result.exit_code == 0, result.stderr
+    assert "verifier: approve" in result.stderr
+    assert list(json.loads(cache.read_text(encoding="utf-8")).values())[0]["verdict"] == "approve"
