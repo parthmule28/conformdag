@@ -1,5 +1,6 @@
-"""Typed scan lifecycle and trigger values for the platform."""
+"""Typed scan lifecycle, trigger, and timestamp values for the platform."""
 
+from datetime import UTC, datetime
 from enum import StrEnum
 
 
@@ -24,3 +25,8 @@ ACTIVE_SCAN_STATUSES: frozenset[ScanStatus] = frozenset({ScanStatus.QUEUED, Scan
 TERMINAL_SCAN_STATUSES: frozenset[ScanStatus] = frozenset(
     {ScanStatus.SUCCEEDED, ScanStatus.FAILED, ScanStatus.CANCELLED}
 )
+
+
+def as_utc(value: datetime) -> datetime:
+    """Return the same instant in UTC, reading a timestamp without an offset as UTC."""
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)

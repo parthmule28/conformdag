@@ -6,7 +6,6 @@ import argparse
 import logging
 import os
 import sys
-from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import delete, select
@@ -24,7 +23,7 @@ from conformdag.application import (
 from conformdag.application import execute_scan as execute_application_scan
 from conformdag.baselines import Baseline, baseline_from_fingerprints, baseline_from_report
 from conformdag.models import ScanReport, Suppression
-from conformdag.platform.domain import ScanStatus
+from conformdag.platform.domain import ScanStatus, as_utc
 from conformdag.platform.logging import install_json_logging
 from conformdag.platform.persistence.baselines import eligible_baseline
 from conformdag.platform.persistence.migrations import create_session_factory
@@ -80,11 +79,6 @@ def _ingest(session: Session, scan: ScanRow, report: ScanReport) -> None:
         )
 
 
-def _as_utc(value: datetime) -> datetime:
-    """Interpret SQLite's naive UTC timestamps and normalize all DB times to UTC."""
-    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
-
-
 def _baseline(
     session: Session,
     repository_id: str,
@@ -113,8 +107,8 @@ def _operational_suppressions(session: Session) -> list[Suppression]:
             policy_id=row.policy_id,
             reason=row.reason,
             owner=row.owner,
-            created_at=_as_utc(row.created_at),
-            expires_at=_as_utc(row.expires_at),
+            created_at=as_utc(row.created_at),
+            expires_at=as_utc(row.expires_at),
         )
         for row in active
     ]

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 from conformdag.application import coerce_platform_airflow_profile
 from conformdag.models import (
@@ -20,7 +20,18 @@ from conformdag.models import (
     RemediationPayload,
     Severity,
 )
-from conformdag.platform.domain import ScanStatus
+from conformdag.platform.domain import ScanStatus, as_utc
+
+
+def _utc_instant(value: datetime) -> datetime:
+    try:
+        return as_utc(value)
+    except OverflowError as exc:
+        raise ValueError("timestamp is outside the supported range in UTC") from exc
+
+
+UtcInstant = Annotated[datetime, AfterValidator(_utc_instant)]
+"""A client timestamp stored as a UTC instant; one without an offset is read as UTC."""
 
 
 class PlatformResponse(BaseModel):
@@ -105,7 +116,7 @@ class SuppressionCreate(BaseModel):
     fingerprint: str
     reason: str = Field(min_length=1)
     owner: str = Field(min_length=1)
-    expires_at: datetime
+    expires_at: UtcInstant
 
 
 class SuppressionUpdate(BaseModel):
@@ -113,7 +124,7 @@ class SuppressionUpdate(BaseModel):
 
     reason: str | None = None
     owner: str | None = None
-    expires_at: datetime | None = None
+    expires_at: UtcInstant | None = None
 
 
 class BaselineSetRequest(BaseModel):

@@ -80,7 +80,8 @@ content-hash parse cache.
 - `GET /api/v1/scans/{id}/export/sarif|html|json` — exports are projections of the
   stored canonical report and remain byte-compatible with CLI exports
 - `POST/PATCH /api/v1/suppressions` — platform-owner suppressions with audit fields;
-  suppressed findings remain visible with their suppression state
+  suppressed findings remain visible with their suppression state. `expires_at` is
+  stored as a UTC instant; a timestamp without an offset is read as UTC
 
 The OpenAPI document at `GET /api/v1/docs` is the API contract; it is stable within
 a major platform version.

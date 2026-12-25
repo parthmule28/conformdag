@@ -1,10 +1,11 @@
 """Platform suppression and baseline tests."""
 
 import hashlib
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, cast
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from platform_api_support import as_httpx as _as_httpx
@@ -330,3 +331,111 @@ def test_suppression_identity_is_unique(client: TestClient) -> None:
 
     assert first.status_code == 200
     assert second.status_code == 409
+
+
+_EXPIRY_INPUTS = pytest.mark.parametrize(
+    "sent",
+    [
+        "2030-06-01T12:00:00.125000Z",
+        "2030-06-01T17:30:00.125000+05:30",
+        "2030-06-01T04:00:00.125000-08:00",
+        "2030-06-01T12:00:00.125000",
+    ],
+    ids=["utc", "positive-offset", "negative-offset", "no-offset-means-utc"],
+)
+
+
+def _stored_expiry(client: TestClient) -> datetime:
+    """Read the only stored expiry back, treating an offset-less timestamp as UTC."""
+    (row,) = _get(client, "/api/v1/suppressions").json()
+    value = datetime.fromisoformat(row["expires_at"])
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+def _create_suppression(client: TestClient, expires_at: str) -> httpx.Response:
+    return _post(
+        client,
+        "/api/v1/suppressions",
+        json={
+            "policy_id": "AIR-DET-001",
+            "fingerprint": "e" * 64,
+            "reason": "expiry normalization",
+            "owner": "platform",
+            "expires_at": expires_at,
+        },
+        headers={"Authorization": "Bearer secret-token"},
+    )
+
+
+@_EXPIRY_INPUTS
+def test_created_suppression_expiry_keeps_its_instant(client: TestClient, sent: str) -> None:
+    created = _create_suppression(client, sent)
+
+    assert created.status_code == 200
+    assert created.json()["expires_at"] == "2030-06-01T12:00:00.125000Z"
+    assert _stored_expiry(client) == datetime(2030, 6, 1, 12, 0, 0, 125000, tzinfo=UTC)
+
+
+@_EXPIRY_INPUTS
+def test_edited_suppression_expiry_keeps_its_instant(client: TestClient, sent: str) -> None:
+    created = _create_suppression(client, "2029-01-01T00:00:00Z")
+
+    updated = _patch(
+        client,
+        f"/api/v1/suppressions/{created.json()['id']}",
+        json={"expires_at": sent},
+        headers={"Authorization": "Bearer secret-token"},
+    )
+
+    assert updated.status_code == 200
+    assert _stored_expiry(client) == datetime(2030, 6, 1, 12, 0, 0, 125000, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("sent", ["9999-12-31T23:59:59-08:00", "0001-01-01T00:00:00+05:30"])
+def test_suppression_expiry_outside_the_utc_range_is_rejected(client: TestClient, sent: str) -> None:
+    rejected = _create_suppression(client, sent)
+
+    assert rejected.status_code == 422
+    assert rejected.json()["detail"][0]["loc"] == ["body", "expires_at"]
+    assert _get(client, "/api/v1/suppressions").json() == []
+
+
+@pytest.mark.parametrize(
+    ("offset_hours", "remaining_hours", "exit_code"),
+    [(5.5, -1, 1), (-8, 1, 0)],
+    ids=["expired-positive-offset-does-not-waive", "active-negative-offset-waives"],
+)
+def test_scan_honors_the_instant_of_an_offset_expiry(
+    client: TestClient,
+    platform_env: str,
+    tmp_path: Path,
+    offset_hours: float,
+    remaining_hours: int,
+    exit_code: int,
+) -> None:
+    from conformdag.platform.runner import execute_scan
+
+    scan_id = _seed_error_scan(platform_env, tmp_path)
+    assert execute_scan(scan_id, platform_env) == 1
+    with factory(platform_env)() as session:
+        finding = session.scalars(select(FindingRow).where(FindingRow.scan_id == scan_id)).one()
+        policy_id, fingerprint = finding.policy_id, finding.fingerprint
+        session.add(ScanRow(id="offset-scan", repository_id="repo-unresolved", status="running"))
+        session.commit()
+    expires_at = (utcnow() + timedelta(hours=remaining_hours)).astimezone(timezone(timedelta(hours=offset_hours)))
+
+    created = _post(
+        client,
+        "/api/v1/suppressions",
+        json={
+            "policy_id": policy_id,
+            "fingerprint": fingerprint,
+            "reason": "offset expiry",
+            "owner": "platform",
+            "expires_at": expires_at.isoformat(),
+        },
+        headers={"Authorization": "Bearer secret-token"},
+    )
+
+    assert created.status_code == 200
+    assert execute_scan("offset-scan", platform_env) == exit_code

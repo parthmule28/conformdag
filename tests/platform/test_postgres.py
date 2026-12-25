@@ -23,6 +23,8 @@ from typing import NamedTuple, cast
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi.testclient import TestClient
+from platform_api_support import patch, post
 from postgres_harness import (
     TEST_DSN_ENV,
     PostgresAdmin,
@@ -51,6 +53,7 @@ from conformdag.models import (
     Severity,
 )
 from conformdag.platform import runner as runner_module
+from conformdag.platform.app import PlatformSettings, create_app
 from conformdag.platform.domain import ScanStatus
 from conformdag.platform.persistence import migrations as persistence_migrations
 from conformdag.platform.persistence.baselines import eligible_baseline
@@ -1620,6 +1623,43 @@ def _create_competing_suppression(
             return _SuppressionWorkerOutcome(backend_pid, None, None, False, None)
     finally:
         finished.set()
+
+
+@pytest.mark.postgres
+def test_suppression_expiry_instant_ignores_the_database_session_timezone(
+    postgres_database: PostgresTestDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep the same UTC instant on create and edit, with or without an offset."""
+    monkeypatch.setenv("PGTZ", "Asia/Kolkata")
+    factory = postgres_database.new_session_factory(initialize=False)
+    with factory() as session:
+        assert session.scalar(text("SHOW TIME ZONE")) == "Asia/Kolkata"
+    settings = PlatformSettings(dsn="postgresql+psycopg://unused", admin_token="secret-token")
+    client = TestClient(create_app(factory, settings))
+    headers = {"Authorization": "Bearer secret-token"}
+    expected = datetime(2030, 6, 1, 12, tzinfo=UTC)
+    inputs = ["2030-06-01T12:00:00", "2030-06-01T12:00:00Z", "2030-06-01T04:00:00-08:00"]
+
+    for index, sent in enumerate(inputs):
+        payload = {"policy_id": "PG-EXPIRY", "fingerprint": str(index) * 64, "reason": "expiry", "owner": "platform"}
+        created = post(client, "/api/v1/suppressions", json={**payload, "expires_at": sent}, headers=headers)
+        assert created.status_code == 200
+        with factory() as session:
+            assert session.scalars(select(SuppressionRow.expires_at)).all() == [expected] * (index + 1)
+
+    for suppression_id, sent in zip(_suppression_ids(factory), inputs, strict=True):
+        url = f"/api/v1/suppressions/{suppression_id}"
+        for value, instant in (("2029-01-01T00:00:00Z", datetime(2029, 1, 1, tzinfo=UTC)), (sent, expected)):
+            assert patch(client, url, json={"expires_at": value}, headers=headers).status_code == 200
+            with factory() as session:
+                assert session.scalar(select(SuppressionRow.expires_at).where(SuppressionRow.id == suppression_id)) == (
+                    instant
+                )
+
+
+def _suppression_ids(factory: sessionmaker[Session]) -> list[str]:
+    with factory() as session:
+        return list(session.scalars(select(SuppressionRow.id).order_by(SuppressionRow.fingerprint)).all())
 
 
 @pytest.mark.postgres
