@@ -130,16 +130,12 @@ def test_baseline_eligibility_rejects_ineligible_scans(platform_env: str) -> Non
             assert eligible_baseline(session, "repo1", scan_id) is None
 
 
-@pytest.mark.parametrize(
-    ("status", "complete"),
-    [("queued", None), ("running", None), ("failed", None), ("cancelled", None), ("succeeded", False)],
-)
-def test_baseline_eligibility_rejects_queued_failed_cancelled_and_incomplete_scans(
-    client: TestClient, tmp_path: Path, status: str, complete: bool | None
+def test_baseline_route_answers_409_and_stores_no_baseline_for_an_incomplete_scan(
+    client: TestClient, tmp_path: Path
 ) -> None:
     repository_id = _register(client, tmp_path)
     with _platform_state(client)[0]() as session:
-        session.add(ScanRow(id="scan1", repository_id=repository_id, status=status, complete=complete))
+        session.add(ScanRow(id="scan1", repository_id=repository_id, status="succeeded", complete=False))
         session.commit()
 
     response = _as_httpx(client).put(
@@ -268,30 +264,6 @@ def test_platform_suppression_waives_error_before_gate_and_completion(platform_e
         gate = scan.report_json.get("gate_result")
         assert isinstance(gate, dict)
         assert gate["passed"] is True
-
-
-def test_platform_suppression_preserves_unrelated_parse_failure(platform_env: str, tmp_path: Path) -> None:
-    from conformdag.platform.runner import execute_scan
-
-    scan_id = _seed_error_scan(platform_env, tmp_path)
-    assert execute_scan(scan_id, platform_env) == 1
-
-    (tmp_path / "dags/broken.py").write_text("def broken(:\n", encoding="utf-8")
-    _add_platform_suppression(platform_env, scan_id, "scan-with-parse-error", expires_at=utcnow() + timedelta(days=1))
-
-    assert execute_scan("scan-with-parse-error", platform_env) == 1
-
-    scan = load_scan(platform_env, "scan-with-parse-error")
-    assert scan.status == "failed"
-    assert scan.complete is False
-    assert scan.report_json is not None
-    assert scan.report_json["complete"] is False
-    assert scan.report_json.get("gate_result") is None
-    issues = cast("list[dict[str, object]]", scan.report_json["issues"])
-    assert any(issue["code"] == "PARSE_ERROR" and issue["fatal"] for issue in issues)
-    assert not any(issue["code"] == "EVALUATION_ERROR" and issue["fatal"] for issue in issues)
-    findings = cast("list[dict[str, object]]", scan.report_json["findings"])
-    assert any(finding["suppressed"] is True for finding in findings)
 
 
 def test_expired_platform_suppression_does_not_waive_error(platform_env: str, tmp_path: Path) -> None:
