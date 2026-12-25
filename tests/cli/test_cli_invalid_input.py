@@ -5,6 +5,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
+import pytest
 from invalid_input_support import assert_one_error
 from typer.testing import CliRunner
 
@@ -45,6 +46,21 @@ def test_scan_reads_suppression_times_without_an_offset_as_utc(
     expired = _scan(root)[1]
     assert [item["suppressed"] for item in expired["findings"]].count(True) == 0
     assert "SUPPRESSION_EXPIRED" in [issue["code"] for issue in expired["issues"]]
+
+
+@pytest.mark.parametrize("command", ["scan", "fix"])
+def test_an_absolute_include_pattern_names_the_setting(
+    build_repository: Callable[[Path], Path], tmp_path: Path, command: str
+) -> None:
+    root = build_repository(tmp_path / "repo")
+    (root / "conformdag.yaml").write_text(
+        'config_version: "1"\nscan:\n  policy_pack: policies/pack.yaml\n  include: ["/srv/dags/*.py"]\n',
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(app, [command, "--path", str(root)])
+
+    assert_one_error(result, "scan.include", "'/srv/dags/*.py'")
 
 
 def test_policy_hash_reports_a_document_that_is_not_utf8(tmp_path: Path) -> None:
