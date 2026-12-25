@@ -169,7 +169,9 @@ def _probe(source: str, report: str, names: Sequence[str]) -> None:
         _watch_calls(probe, owner, "connect", "database connection")
     for owner in (httpx.Client, httpx.AsyncClient):
         _watch_calls(probe, owner, "__init__", "client created")
-    _watch_calls(probe, sqlalchemy, "create_engine", "client created")
+    # create_engine, engine_from_config and create_async_engine all build an Engine through Engine.__init__.
+    # A patch on sqlalchemy misses sqlalchemy.engine.create_engine, which is the same function.
+    _watch_calls(probe, sqlalchemy.engine.Engine, "__init__", "client created")
     _watch_variables(probe)
     sys.addaudithook(probe.audit)
     sys.meta_path.insert(0, probe)
@@ -241,6 +243,7 @@ import threading
 import httpx
 import psycopg
 import sqlalchemy
+from sqlalchemy.ext.asyncio import create_async_engine
 
 with open("written.txt", "w") as target:
     target.write("x")
@@ -259,6 +262,8 @@ psycopg.AsyncConnection.connect("not_an_option=1").close()  # a coroutine that n
 httpx.Client().close()
 httpx.AsyncClient()
 sqlalchemy.create_engine("sqlite://")
+sqlalchemy.engine.create_engine("sqlite://")
+create_async_engine("postgresql+psycopg_async://localhost/conformdag")  # nothing is connected
 os.environ["ADDED_BY_INNER"] = "fixture-secret-value"
 os.environ.get("CONFORMDAG_MODEL_API_KEY")
 os.chdir(".")
@@ -299,7 +304,7 @@ def test_the_probe_reports_each_effect_under_the_module_that_caused_it(tmp_path:
         ("inner", "signal handlers changed"),
         ("inner", "sys.path changed"),
     }
-    # One entry per watched call, so that dropping a watch fails here.
+    # Each watch leaves at least one entry, so that dropping a watch fails here.
     calls = ("process start", "database connection", "client created")
     assert {detail for _, effect, detail in effects if effect in calls} == {
         "_posixsubprocess.fork_exec",
@@ -308,8 +313,11 @@ def test_the_probe_reports_each_effect_under_the_module_that_caused_it(tmp_path:
         "AsyncConnection.connect",
         "Client.__init__",
         "AsyncClient.__init__",
-        "sqlalchemy.create_engine",
+        "Engine.__init__",
     }
+    # The set above cannot show that all three engine paths were reported, because they share one detail.
+    engines = [module for module, _, detail in effects if detail == "Engine.__init__"]
+    assert engines == ["conformdag.inner"] * 3
 
 
 def test_importing_any_module_has_no_side_effects(tmp_path: Path) -> None:
