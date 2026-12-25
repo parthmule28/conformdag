@@ -406,6 +406,40 @@ def test_owner_payload_sets_existing_owner() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("arguments", "value"),
+    [
+        ("owner='platform'", "platform"),
+        ("owner='nobody'", "analytics"),
+        ("owner=TEAM", "analytics"),
+        ("owner='platform', default_args={'owner': 'analytics'}", "platform"),
+        ("owner='nobody', default_args={'owner': 'platform'}", "platform"),
+    ],
+)
+def test_owner_payload_keeps_an_approved_owner_the_source_already_names(arguments: str, value: str) -> None:
+    payload = _single_finding(
+        RequiredOwnerConfig(allowed_values=["analytics", "platform"]),
+        "effective-owner",
+        f"from airflow import DAG\ndag = DAG('x', {arguments})\n",
+    )
+
+    assert payload is not None and payload.action is RemediationAction.SET_KWARG
+    assert payload.kwarg == "default_args"
+    assert payload.value == value
+    assert payload.hint == f'sets "owner": "{value}" in the default_args of this DAG and removes DAG(owner=...)'
+
+
+def test_owner_payload_keeps_an_argument_that_matches_the_pattern() -> None:
+    config = RequiredOwnerConfig(allowed_pattern="team-[a-z]+")
+
+    matching = _single_finding(config, "effective-owner", "from airflow import DAG\nDAG('x', owner='team-data')\n")
+    other = _single_finding(config, "effective-owner", "from airflow import DAG\nDAG('x', owner='nobody')\n")
+
+    assert matching is not None and matching.value == "team-data"
+    assert other is not None and other.action is RemediationAction.MANUAL
+    assert other.hint is not None and "move a compliant owner into default_args" in other.hint
+
+
 def test_tags_payload_is_manual_for_disallowed_values() -> None:
     payload = _single_finding(
         RequiredTagsConfig(required_keys=["domain"], allowed_values={"domain": ["data"]}),
@@ -1274,6 +1308,25 @@ def test_owner_refusal_does_not_repeat_an_owner_written_in_the_source(body: str)
 
     assert "team-data" not in str(refusal.value)
     assert '"owner"' in str(refusal.value)
+
+
+def test_apply_leaves_a_shared_default_args_alone_when_another_dag_passes_with_a_different_owner(
+    build_repository: Callable[[Path], Path], tmp_path: Path
+) -> None:
+    root = build_repository(tmp_path)
+    source = (
+        "from airflow import DAG\n"
+        "ARGS = {'owner': 'platform'}\n"
+        "first = DAG('a', default_args=ARGS, tags=['domain:data', 'owner:platform'])\n"
+        "second = DAG('b', default_args=ARGS, tags=['domain:data', 'owner:platform'], owner='analytics')\n"
+    )
+    (root / "dags/violations.py").write_text(source, encoding="utf-8")
+
+    outcome = run_fix(root, root / "policies/pack.yaml", apply=True)
+
+    assert (root / "dags/violations.py").read_text(encoding="utf-8") == source
+    [residual] = outcome.residuals
+    assert "do not ask for the same owner" in residual.reason
 
 
 def test_cli_fix_apply_reports_residual_with_exit_one(build_repository: Callable[[Path], Path], tmp_path: Path) -> None:

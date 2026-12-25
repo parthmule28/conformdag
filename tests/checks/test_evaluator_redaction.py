@@ -12,6 +12,7 @@ from conformdag.evaluator import (
 )
 from conformdag.models import (
     FindingStatus,
+    RequiredOwnerConfig,
 )
 from conformdag.policy import load_policy_pack
 
@@ -63,6 +64,28 @@ def test_owner_finding_redacts_source_controlled_explanation_text() -> None:
     assert finding.explanation is not None
     assert "c15-test-password-value" not in finding.explanation
     assert "[REDACTED]" in finding.explanation
+
+
+def test_owner_argument_finding_does_not_repeat_a_credential() -> None:
+    pack = load_policy_pack(Path("policies/pack.yaml"), Path.cwd())
+    policy = next(item for item in pack.policies if item.id == "AIR-DET-001")
+    model = _model("from airflow import DAG\ndag = DAG(dag_id='x', owner='password=c15-test-password-value')\n")
+
+    [finding] = OwnerEvaluator().evaluate(EvaluationContext(policy, [model]))
+
+    assert finding.status is FindingStatus.FAIL
+    assert "c15-test-password-value" not in finding.model_dump_json()
+
+
+def test_owner_payload_does_not_carry_a_credential_even_if_the_policy_would_allow_it() -> None:
+    pack = load_policy_pack(Path("policies/pack.yaml"), Path.cwd())
+    policy = next(item for item in pack.policies if item.id == "AIR-DET-001")
+    pattern = policy.model_copy(update={"configuration": RequiredOwnerConfig(allowed_pattern=".+")})
+    model = _model("from airflow import DAG\ndag = DAG(dag_id='x', owner='password=c15-test-password-value')\n")
+
+    [finding] = OwnerEvaluator().evaluate(EvaluationContext(pattern, [model]))
+
+    assert "c15-test-password-value" not in finding.model_dump_json()
 
 
 def test_ruff_finding_redacts_tool_text_in_evidence_and_explanation(tmp_path: Path) -> None:

@@ -17,7 +17,9 @@ from conformdag.analysis.models import (
     SecretAssignment,
     SourceFile,
     SourceModel,
+    StaticValue,
     TaskRecord,
+    ValueState,
     secret_like,
 )
 
@@ -185,6 +187,7 @@ class _ModelVisitor(ast.NodeVisitor):
     def _dag_record(self, node: ast.Call) -> DagRecord:
         owner: str | None = None
         owner_source: str | None = None
+        owner_argument = StaticValue(ValueState.ABSENT)
         tags: tuple[str, ...] = ()
         defaults: dict[str, object] = {}
         unresolved_defaults: list[str] = []
@@ -194,18 +197,16 @@ class _ModelVisitor(ast.NodeVisitor):
         schedule: str | None = None
         max_active_runs: int | None = None
         for keyword in node.keywords:
-            if (
-                keyword.arg == "owner"
-                and isinstance(keyword.value, ast.Constant)
-                and isinstance(keyword.value.value, str)
-            ):
-                owner = keyword.value.value
-                owner_source = "DAG.owner"
+            if keyword.arg == "owner":
+                if isinstance(keyword.value, ast.Constant) and isinstance(keyword.value.value, str):
+                    owner_argument = StaticValue(ValueState.RESOLVED, keyword.value.value)
+                else:
+                    owner_argument = StaticValue(ValueState.UNRESOLVED)
             if keyword.arg == "default_args":
                 defaults, unresolved = self._resolve_mapping(keyword.value)
                 unresolved_defaults.extend(unresolved)
                 default_owner = defaults.get("owner")
-                if owner is None and isinstance(default_owner, str):
+                if isinstance(default_owner, str):
                     owner = default_owner
                     owner_source = "DAG.default_args.owner"
             if keyword.arg == "tags":
@@ -236,6 +237,7 @@ class _ModelVisitor(ast.NodeVisitor):
             catchup=catchup,
             schedule=schedule,
             max_active_runs=max_active_runs,
+            owner_argument=owner_argument,
         )
 
     def _task_record(self, node: ast.Call, qualified_name: str) -> TaskRecord:

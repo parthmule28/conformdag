@@ -1,7 +1,7 @@
 """Every declaration shape in ``fixtures/fix_shapes`` through ``fix --apply``.
 
-The shapes are ``.py.txt`` so that Ruff and Pyright leave them as written. Each one loads in Airflow before the fix;
-``scripts/runtime_smoke.py`` loads them again, before and after, in real Airflow.
+The shapes are ``.py.txt`` so that Ruff and Pyright leave them as written. ``argument_owner*`` show ``DAG(owner=...)``,
+which Airflow does not load; every other shape loads before the fix.
 """
 
 import ast
@@ -71,6 +71,9 @@ LEFT_ALONE = {
 # The owner each fixed shape ends with, when it is not the first allowed value.
 OWNERS: dict[str, str] = dict.fromkeys(
     (
+        "argument_owner",
+        "argument_owner_beside_default",
+        "argument_owner_name_shared",
         "catchup_enabled",
         "retries_out_of_bounds",
         "retries_taskflow",

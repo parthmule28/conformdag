@@ -71,7 +71,7 @@ curl -X POST http://127.0.0.1:8642/api/v1/repos/$REPO_ID/scans \
 The worker claims the queued scan, runs it in a subprocess with the same single
 scan engine as the CLI, and ingests the canonical report. Abandoned runs are
 reclaimed within an attempt budget; repeated scans of unchanged trees reuse the
-content-hash parse cache.
+parse cache, whose entries are keyed by file content and analysis version.
 
 ## Review
 

@@ -89,6 +89,8 @@ class DagRecord:
     schedule: str | None = None
     max_active_runs: int | None = None
     factory_function: str | None = None
+    # ``owner=`` written on the DAG call. Airflow does not accept it, so it never sets ``owner``.
+    owner_argument: StaticValue = StaticValue(ValueState.ABSENT)
 
 
 @dataclass

@@ -1,0 +1,10 @@
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG
+
+with DAG(
+    "shape_argument_owner_beside_default",
+    default_args={"owner": "airflow", "retries": 1},
+    tags=["domain:data", "owner:platform"],
+    owner="platform",  # added later
+):
+    EmptyOperator(task_id="start")

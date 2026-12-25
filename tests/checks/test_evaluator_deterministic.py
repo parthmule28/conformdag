@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from conformdag.evaluator import (
     CHECK_EVALUATORS,
     EvaluationContext,
@@ -44,6 +46,41 @@ def test_owner_evaluator_handles_valid_and_invalid_values() -> None:
     assert invalid[0].evidence is not None
     assert "DAG.default_args.owner" in invalid[0].evidence.text
     assert isinstance(policy.configuration, RequiredOwnerConfig)
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        "owner='platform'",
+        "owner='platform', default_args={'owner': 'platform'}",
+        "owner=TEAM, default_args={'owner': 'platform'}",
+        "owner=None, default_args={'owner': 'platform'}",
+    ],
+)
+def test_owner_argument_on_the_dag_call_fails_whatever_it_says(arguments: str) -> None:
+    pack = load_policy_pack(Path("policies/pack.yaml"), Path.cwd())
+    policy = next(item for item in pack.policies if item.id == "AIR-DET-001")
+
+    [finding] = OwnerEvaluator().evaluate(
+        EvaluationContext(policy, [_model(f"from airflow import DAG\ndag = DAG('x', {arguments})\n")])
+    )
+
+    assert finding.status is FindingStatus.FAIL
+    assert finding.explanation is not None
+    assert "Airflow does not accept owner as a DAG() argument" in finding.explanation
+
+
+def test_owner_argument_has_its_own_fingerprint() -> None:
+    pack = load_policy_pack(Path("policies/pack.yaml"), Path.cwd())
+    policy = next(item for item in pack.policies if item.id == "AIR-DET-001")
+
+    def fingerprint(call: str) -> str:
+        model = _model(f"from airflow import DAG\ndag = {call}\n")
+        return OwnerEvaluator().evaluate(EvaluationContext(policy, [model]))[0].fingerprint
+
+    missing = fingerprint("DAG('x')")
+    assert missing == structural_fingerprint(policy, "dag.py", "dag:dag:owner:missing", FindingStatus.FAIL)
+    assert fingerprint("DAG('x', owner='platform')") != missing
 
 
 def test_structural_fingerprint_does_not_depend_on_line_number() -> None:
