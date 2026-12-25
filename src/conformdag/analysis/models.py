@@ -93,8 +93,12 @@ class DagRecord:
     owner_argument: StaticValue = StaticValue(ValueState.ABSENT)
     # (setting, name, line) for each value that depends on a name that is not certain.
     doubts: tuple[tuple[str, str, int], ...] = ()
-    # Lines of parts of default_args that cannot be read.
+    # Lines of parts of default_args or of ** arguments that cannot be read.
     unread: tuple[int, ...] = ()
+    # Settings a fix must not write into the call, because a ** argument gives them or may.
+    unwritable: tuple[str, ...] = ()
+    # A part of the default_args literal that cannot be read may set the owner.
+    owner_hidden: bool = False
 
     def doubtful(self, setting: str) -> bool:
         return any(setting == name for name, _, _ in self.doubts)
@@ -113,6 +117,11 @@ class TaskRecord:
     # As on DagRecord.
     doubts: tuple[tuple[str, str, int], ...] = ()
     unread: tuple[int, ...] = ()
+    unwritable: tuple[str, ...] = ()
+    # What the task groups around the task and its own default_args certainly give it. These come
+    # before the DAG's. The second lists the keys they give without a readable value.
+    defaults: dict[str, object] | None = None
+    unresolved_defaults: tuple[str, ...] = ()
 
     def doubtful(self, setting: str) -> bool:
         return any(setting == name for name, _, _ in self.doubts)

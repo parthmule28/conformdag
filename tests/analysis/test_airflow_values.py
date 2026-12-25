@@ -50,11 +50,36 @@ CANNOT_TELL: dict[str, set[str]] = {
             "walrus",
         )
     },
+    # Any of these dicts may hold other keys when Airflow runs, so no setting from it is certain.
     "names_changed_dicts": {
-        f"{task_id}.retries" for task_id in ("changed_by_function", "only_read", "popped", "set_in_loop")
+        f"{task_id}.{setting}"
+        for task_id in ("changed_by_function", "only_read", "popped", "set_in_loop")
+        for setting in ("execution_timeout", "retries", "retry_delay")
     },
     "names_scopes": {"parameter.retries", "rebound_later.retries"},
+    # pop, setdefault, |=, clear and a second name for a dict are not followed.
+    "defaults_built": {
+        f"{task_id}.{setting}"
+        for task_id in ("cleared", "defaulted", "merged", "popped", "shared")
+        for setting in ("execution_timeout", "retries", "retry_delay")
+    },
+    # A dict inside a dict is not looked into, so this DAG's default_args cannot be read.
+    "unpacked_arguments": {
+        "from_dag.execution_timeout",
+        "from_dag.retries",
+        "from_dag.retry_delay",
+        "literal.execution_timeout",
+        "literal.retry_delay",
+        "two_parts.retry_delay",
+        "unpacked.retry_delay",
+    },
 }
+# Shapes holding an expression that nothing reads, which leaves their scan incomplete.
+INCOMPLETE = {"duration_calendar_units", "duration_unknown_argument"}
+# Settings that come from a ** argument. A fix cannot write them into the call, so they stay.
+LEFT_TO_THE_DEVELOPER: dict[str, set[str]] = {"unpacked_arguments": {"unpacked.execution_timeout"}}
+# A timeout written as None breaks the policy, so a fix gives it the approved default.
+SET_TO_NONE: dict[str, set[str]] = {"task_groups": {"explicit_none.execution_timeout"}}
 
 
 def _source(shape: str) -> str:
@@ -139,11 +164,15 @@ def test_a_fix_brings_settings_within_policy_and_changes_no_other(tmp_path: Path
     run_fix(tmp_path, apply=True)
 
     fixed = dag_file.read_text(encoding="utf-8")
-    if shape in CANNOT_TELL:
+    if shape in INCOMPLETE:
         # A value that cannot be read leaves the scan incomplete, so nothing is applied.
         assert fixed == _source(shape)
     else:
-        assert _read(fixed) == {key: _fixed(key, value) for key, value in _airflow(shape).items()}
+        kept = LEFT_TO_THE_DEVELOPER.get(shape, set())
+        expected = {key: value if key in kept else _fixed(key, value) for key, value in _airflow(shape).items()}
+        expected |= dict.fromkeys(SET_TO_NONE.get(shape, set()), 600.0)
+        # Nothing is written where the value cannot be told, so it still cannot.
+        assert _read(fixed) == expected | dict.fromkeys(CANNOT_TELL.get(shape, set()), UNKNOWN)
 
 
 @pytest.mark.parametrize(

@@ -91,7 +91,7 @@ def test_the_issue_names_the_name_and_its_line(tmp_path: Path, build_repository:
     _, report = _scan(tmp_path, build_repository, source)
 
     [issue] = report.issues
-    assert f"retries comes from N (line {line})" in issue.message
+    assert f"retries depends on N (line {line})" in issue.message
     assert f"task t at line {line}" in issue.message
 
 
@@ -184,8 +184,6 @@ def test_a_name_that_is_not_certain(source: str, value: int) -> None:
         "EITHER = ARGS or {}\n",
         "ARGS.pop('retries')\n",
         "ARGS.setdefault('retries', 2)\n",
-        "ARGS['retries'] = 2\n",
-        "ARGS.update({'retries': 2})\n",
         "del ARGS['retries']\n",
         "ARGS |= {'retries': 2}\n",
         "def change():\n    ARGS.clear()\n",
@@ -220,3 +218,47 @@ def test_a_dict_that_is_only_read_is_certain(use: str) -> None:
 
     assert record.defaults == {"retries": 1}
     assert not record.doubts
+
+
+@pytest.mark.parametrize(
+    "change", ["ARGS['retries'] = 2\n", "ARGS.update({'retries': 2})\n", "ARGS.update(retries=2)\n"]
+)
+def test_a_change_in_straight_line_code_is_followed(change: str) -> None:
+    before = _model('ARGS = {"retries": 1}\n' + change + 'DAG("a", default_args=ARGS)\n').dags[0]
+    after = _model('ARGS = {"retries": 1}\nDAG("a", default_args=ARGS)\n' + change).dags[0]
+
+    assert (before.defaults, before.doubts) == ({"retries": 2}, ())
+    assert (after.defaults, after.doubts) == ({"retries": 1}, ())
+
+
+@pytest.mark.parametrize("decorator", ["task", "task_group"])
+def test_a_decorator_keeps_the_dict_it_is_given(decorator: str) -> None:
+    body = "    pass\n" if decorator == "task" else "    BashOperator(task_id='t')\n"
+    source = (
+        f"ARGS = {{\"retries\": 1}}\n@{decorator}(default_args=ARGS)\ndef make():\n{body}ARGS['retries'] = 9\nmake()\n"
+    )
+
+    [changed] = _model(source).tasks
+    [unchanged] = _model(source.replace("ARGS['retries'] = 9\n", "")).tasks
+
+    assert not changed.defaults and changed.unread
+    assert unchanged.defaults == {"retries": 1} and not unchanged.unread
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    ["default_args=load()", "default_args=ARGS", "**load()", "**ARGS"],
+)
+def test_nothing_is_written_where_an_unreadable_part_may_give_the_setting(
+    tmp_path: Path, build_repository: Callable[[Path], Path], arguments: str
+) -> None:
+    source = _source('ARGS = {"retries": 2}\ncheck(ARGS)\n', arguments, '{"owner": "platform", "retries": 99}')
+
+    exit_code, report = _scan(tmp_path, build_repository, source)
+
+    failed = [finding for finding in report.findings if finding.status == "FAIL"]
+    assert exit_code == 1 and failed
+    assert all(finding.fix is None or finding.fix.action is RemediationAction.MANUAL for finding in failed)
+    assert [issue.code for issue in report.issues] == ["SETTINGS_NOT_CHECKED"]
+    run_fix(tmp_path, apply=True)
+    assert (tmp_path / "dags" / "violations.py").read_text(encoding="utf-8") == source

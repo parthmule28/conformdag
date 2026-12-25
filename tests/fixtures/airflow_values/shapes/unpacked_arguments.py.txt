@@ -1,0 +1,14 @@
+from datetime import timedelta
+
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG
+
+DAG_KWARGS = {"default_args": {"retries": 3}, "tags": ["team:data"], "catchup": True}
+TASK_KWARGS = dict(retries=4, execution_timeout=timedelta(hours=2))
+SHORT = {"execution_timeout": timedelta(minutes=10)}
+
+with DAG("a", **DAG_KWARGS):
+    BashOperator(task_id="from_dag", bash_command="true")
+    BashOperator(task_id="unpacked", bash_command="true", **TASK_KWARGS)
+    BashOperator(task_id="literal", bash_command="true", **{"retries": 5})
+    BashOperator(task_id="two_parts", bash_command="true", **SHORT, **{"retries": 6})

@@ -81,7 +81,7 @@ class OwnerEvaluator:
         if status is FindingStatus.FAIL:
             target = fix_target(dag.line, dag.variable_name or f"dag@{dag.line}", "dag-call")
             value = _replacement_owner(configuration, dag)
-            if dag.doubtful("owner"):
+            if dag.doubtful("owner") or dag.owner_hidden or dag.doubtful("default_args"):
                 payload = RemediationPayload(
                     fix_kind="required-owner",
                     action=RemediationAction.MANUAL,
@@ -167,7 +167,7 @@ class TagEvaluator:
                             target=fix_target(dag.line, enclosing, "dag-call"),
                             hint="tags carry disallowed values; choose compliant values from policy",
                         )
-                    elif missing and dag.doubtful("tags"):
+                    elif missing and (dag.doubtful("tags") or "tags" in dag.unwritable):
                         payload = RemediationPayload(
                             fix_kind="required-tags",
                             action=RemediationAction.MANUAL,

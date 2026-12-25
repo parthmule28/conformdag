@@ -34,8 +34,16 @@ def _doubtful(model: SourceModel, task: TaskRecord, name: str) -> bool:
     """Whether the value of this setting depends on a name that is not certain."""
     if name in task.values:
         return task.doubtful(name)
+    if task.defaults and name in task.defaults:
+        return False
+    # A part of the task's own settings that cannot be read may give this one.
+    if task.unread or name in task.unresolved_defaults:
+        return True
     dag = _dag_for_task(model, task)
-    return dag is not None and dag.doubtful(name)
+    if dag is None:
+        return False
+    # A part of the DAG's settings that cannot be read may give one that was not found.
+    return dag.doubtful(name) or (name not in dag.defaults and bool(dag.unread))
 
 
 def _by_hand(fix_kind: str, task: TaskRecord) -> RemediationPayload:
@@ -48,11 +56,22 @@ def _by_hand(fix_kind: str, task: TaskRecord) -> RemediationPayload:
     )
 
 
+def _not_writable(fix_kind: str, task: TaskRecord) -> RemediationPayload:
+    return RemediationPayload(
+        fix_kind=fix_kind,
+        action=RemediationAction.MANUAL,
+        target=fix_target(task.line, task.task_id or task.qualified_name, "task-call"),
+        hint="a ** argument of this call gives the setting, or may; change it where it is defined",
+    )
+
+
 def _effective_value(model: SourceModel, task: TaskRecord, name: str) -> StaticValue:
     if name in task.unresolved_kwargs:
         return StaticValue(ValueState.UNRESOLVED)
     if name in task.values:
         return StaticValue(ValueState.RESOLVED, task.values[name])
+    if task.defaults and name in task.defaults:
+        return StaticValue(ValueState.RESOLVED, task.defaults[name])
     dag = _dag_for_task(model, task)
     if dag is None:
         return StaticValue(ValueState.ABSENT)
@@ -106,6 +125,8 @@ class TimeoutEvaluator:
                             target=fix_target(task.line, task.task_id or task.qualified_name, "task-call"),
                             hint="policy sets no approved default or bounds; configure approved_default_seconds",
                         )
+                    elif "execution_timeout" in task.unwritable:
+                        payload = _not_writable("execution-timeout", task)
                     elif _doubtful(model, task, "execution_timeout"):
                         payload = _by_hand("execution-timeout", task)
                     else:
@@ -183,12 +204,16 @@ class RetryEvaluator:
                 )
                 payload: RemediationPayload | None = None
                 if status is FindingStatus.FAIL:
-                    doubtful = any(_doubtful(model, task, name) for name in ("retries", "retry_delay"))
-                    payload = (
-                        _by_hand("retry-bounds", task)
-                        if doubtful
-                        else self._payload(configuration, task, retries, delay)
-                    )
+                    payload = self._payload(configuration, task, retries, delay)
+                    # The setting that is written, and any value the choice of it rests on.
+                    if any(
+                        _doubtful(model, task, name)
+                        and (name == payload.kwarg or _effective_value(model, task, name).value is not None)
+                        for name in ("retries", "retry_delay")
+                    ):
+                        payload = _by_hand("retry-bounds", task)
+                    elif payload.kwarg in task.unwritable:
+                        payload = _not_writable("retry-bounds", task)
                 findings.append(
                     finding(
                         context.policy,
@@ -363,6 +388,21 @@ class CatchupPolicyEvaluator:
                 if dag.catchup is not True or configuration.allow_catchup:
                     continue
                 anchor = f"dag:{dag.variable_name or dag.line}:catchup"
+                payload = RemediationPayload(
+                    fix_kind="catchup-policy",
+                    action=RemediationAction.SET_KWARG,
+                    kwarg="catchup",
+                    target=fix_target(dag.line, dag.variable_name, "dag-call"),
+                    value="False",
+                    hint="sets catchup=False on the DAG call",
+                )
+                if "catchup" in dag.unwritable:
+                    payload = RemediationPayload(
+                        fix_kind="catchup-policy",
+                        action=RemediationAction.MANUAL,
+                        target=fix_target(dag.line, dag.variable_name, "dag-call"),
+                        hint="a ** argument of this call gives catchup, or may; change it where it is defined",
+                    )
                 findings.append(
                     finding(
                         context.policy,
@@ -372,14 +412,7 @@ class CatchupPolicyEvaluator:
                         f"catchup is enabled for {dag.variable_name or 'dag'}; with a stale "
                         "start_date this schedules every missed interval (backfill bomb)",
                         anchor,
-                        fix_payload=RemediationPayload(
-                            fix_kind="catchup-policy",
-                            action=RemediationAction.SET_KWARG,
-                            kwarg="catchup",
-                            target=fix_target(dag.line, dag.variable_name, "dag-call"),
-                            value="False",
-                            hint="sets catchup=False on the DAG call",
-                        ),
+                        fix_payload=payload,
                     )
                 )
         return findings

@@ -72,10 +72,15 @@ class Names:
         self._escaped: set[str] = set()
         self._rebound_elsewhere: set[str] = set()
         self._star_import = False
+        # Dict names changed by a statement that stands on its own, and where.
+        self._changed: set[str] = set()
+        self._changes: dict[ast.Name, Scope] = {}
         self._module = Scope()
         self._scopes: dict[ast.AST, Scope] = {}
         self._survey(tree)
         self.scope = self._module
+        # Set while reading a decorator, which keeps its arguments until the function is called.
+        self.held = False
 
     # The survey
 
@@ -101,6 +106,11 @@ class Names:
             rebound = scope.declared & scope.bound
             self._rebound_elsewhere |= rebound
             scope.bound -= rebound
+        for node, scope in self._changes.items():
+            self._changed.add(node.id)
+            # Only the scope that binds a name may change what it holds.
+            if node.id not in scope.bound:
+                self._escaped.add(node.id)
 
     def _bind_name(self, scope: Scope, name: str, stable: bool) -> None:
         self._bindings[name] += 1
@@ -110,9 +120,12 @@ class Names:
 
     def _record(self, visit: _Visit) -> None:
         node, parent, scope = visit.node, visit.parent, visit.scope
+        if isinstance(node, (ast.Assign, ast.Expr)) and visit.straight:
+            for name in _changed_in(node):
+                self._changes[name] = scope
         if isinstance(node, ast.Name):
             if isinstance(node.ctx, ast.Load):
-                if not _leaves_unchanged(node, parent, visit.grandparent):
+                if node not in self._changes and not _leaves_unchanged(node, parent, visit.grandparent):
                     self._escaped.add(node.id)
             elif not (isinstance(parent, ast.AnnAssign) and parent.value is None):
                 once = not isinstance(parent, (ast.AugAssign, ast.NamedExpr, ast.For, ast.AsyncFor, ast.comprehension))
@@ -164,6 +177,7 @@ class Names:
             return UNKNOWN
         scope: Scope | None = self.scope
         outer = name not in self.scope.bound
+        shared = name in self._escaped or self._bindings[name] != 1 or ((outer or self.held) and name in self._changed)
         if outer:
             # From inside, only a name with one binding in the whole file is certain.
             if self._bindings[name] != 1:
@@ -174,7 +188,7 @@ class Names:
         if scope is None or name in scope.unstable:
             return UNKNOWN
         value = scope.values.get(name, UNKNOWN)
-        if isinstance(value, (Table, Items)) and (name in self._escaped or self._bindings[name] != 1):
+        if isinstance(value, (Table, Items)) and shared:
             return UNKNOWN
         return value
 
@@ -190,6 +204,23 @@ class Names:
         if len(set(paths)) != 1 or len(paths) != self._bindings[head]:
             return None
         return paths[0] + dot + rest
+
+
+def _changed_in(node: ast.Assign | ast.Expr) -> Iterator[ast.Name]:
+    """Yield the names whose dict this statement changes with ``X[k] = v`` or ``X.update(...)``."""
+    if isinstance(node, ast.Assign):
+        for target in node.targets:
+            if isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name):
+                yield target.value
+    elif (name := updated_name(node.value)) is not None:
+        yield name
+
+
+def updated_name(node: ast.expr) -> ast.Name | None:
+    """Return X where ``node`` is ``X.update(...)``."""
+    if not isinstance(node, ast.Call) or len(node.args) > 1 or not isinstance(function := node.func, ast.Attribute):
+        return None
+    return function.value if function.attr == "update" and isinstance(function.value, ast.Name) else None
 
 
 def _only_airflow_contexts(node: ast.With) -> bool:

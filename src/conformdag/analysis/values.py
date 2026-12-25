@@ -27,6 +27,8 @@ class Table:
     values: dict[str, object]
     # Lines of the parts that could not be read. They may hold keys that are not in ``values``.
     unread: tuple[int, ...] = ()
+    # Keys that a part written after them, and not read, may replace.
+    doubtful: frozenset[str] = frozenset()
 
 
 @dataclass(eq=False)
@@ -35,6 +37,13 @@ class Items:
 
     known: list[object]
     complete: bool = True
+
+
+@dataclass(frozen=True)
+class Group:
+    """A TaskGroup, with the default_args its tasks get from it and from the groups around it."""
+
+    defaults: Table
 
 
 # timedelta and pendulum.duration take these in this order. pendulum also takes years and months,
@@ -50,6 +59,7 @@ _OPERATORS: Final[Mapping[type[ast.operator], Callable[[Any, Any], Any]]] = {
 }
 # A larger result, or an expression nested deeper, is unknown. This bounds what an expression can cost.
 _LARGEST_NUMBER: Final = 1e15
+_LONGEST_LIST: Final = 1000
 _DEEPEST: Final = 40
 
 
@@ -77,7 +87,30 @@ def plain(value: object) -> object:
     if isinstance(value, Table):
         known = {key: plain(item) for key, item in value.values.items()}
         return known if not value.unread and UNKNOWN not in known.values() else UNKNOWN
-    return value
+    return UNKNOWN if isinstance(value, Group) else value
+
+
+def merge_into(target: Table, source: object, line: int) -> None:
+    """Add what ``source`` holds to ``target``, later entries winning.
+
+    A part that cannot be read may replace any entry that is there already.
+    """
+    if not isinstance(source, Table):
+        target.unread = (*target.unread, line)
+        target.doubtful = frozenset(target.values)
+        return
+    kept = frozenset(target.values) - frozenset(source.values)
+    target.doubtful = (kept if source.unread else target.doubtful & kept) | source.doubtful
+    target.values.update(source.values)
+    target.unread = (*target.unread, *source.unread)
+
+
+def set_key(target: Table, key: object, value: object, line: int) -> None:
+    """Apply ``target[key] = value``."""
+    if not isinstance(key, str):
+        merge_into(target, UNKNOWN, line)
+        return
+    merge_into(target, Table({key: UNKNOWN if isinstance(value, (Table, Items)) else value}), line)
 
 
 def evaluate(node: ast.expr, names: Names, depth: int = 0) -> object:
@@ -96,10 +129,42 @@ def evaluate(node: ast.expr, names: Names, depth: int = 0) -> object:
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
         return negate(evaluate(node.operand, names, depth + 1))
     if isinstance(node, ast.BinOp):
-        return arithmetic(node.op, evaluate(node.left, names, depth + 1), evaluate(node.right, names, depth + 1))
+        return _binary(node, names, depth + 1)
+    if isinstance(node, ast.Subscript):
+        return _key(evaluate(node.value, names, depth + 1), evaluate(node.slice, names, depth + 1), UNKNOWN)
     if isinstance(node, ast.Call):
         return _call(node, names, depth + 1)
     return UNKNOWN
+
+
+def _binary(node: ast.BinOp, names: Names, depth: int) -> object:
+    left, right = evaluate(node.left, names, depth), evaluate(node.right, names, depth)
+    if isinstance(node.op, ast.BitOr) and (isinstance(left, Table) or isinstance(right, Table)):
+        union = Table({})
+        merge_into(union, left, node.left.lineno)
+        merge_into(union, right, node.right.lineno)
+        return union
+    if isinstance(node.op, ast.Add) and (isinstance(left, Items) or isinstance(right, Items)):
+        return _join_lists([left, right])
+    return arithmetic(node.op, left, right)
+
+
+def _join_lists(sides: Sequence[object]) -> object:
+    """Join lists. A side that cannot be read may add entries that are not listed."""
+    read = [side for side in sides if isinstance(side, Items)]
+    if sum(len(side.known) for side in read) > _LONGEST_LIST:
+        return UNKNOWN
+    complete = len(read) == len(sides) and all(side.complete for side in read)
+    return Items([entry for side in read for entry in side.known], complete)
+
+
+def _key(table: object, key: object, default: object) -> object:
+    """Read one key, with ``default`` where the dict certainly has no such key."""
+    if not isinstance(table, Table) or not isinstance(key, str) or key in table.doubtful:
+        return UNKNOWN
+    if key in table.values:
+        return table.values[key]
+    return UNKNOWN if table.unread else default
 
 
 def _element(node: ast.expr, names: Names, depth: int) -> object:
@@ -108,28 +173,64 @@ def _element(node: ast.expr, names: Names, depth: int) -> object:
     return UNKNOWN if isinstance(value, (Table, Items)) else value
 
 
-def _items(node: ast.List | ast.Tuple | ast.Set, names: Names, depth: int) -> Items:
-    entries = [_element(element, names, depth) for element in node.elts]
-    return Items([entry for entry in entries if entry is not UNKNOWN], UNKNOWN not in entries)
+def _items(node: ast.List | ast.Tuple | ast.Set, names: Names, depth: int) -> object:
+    parts: list[object] = []
+    for element in node.elts:
+        if isinstance(element, ast.Starred):
+            parts.append(evaluate(element.value, names, depth))
+        else:
+            entry = _element(element, names, depth)
+            parts.append(Items([], False) if entry is UNKNOWN else Items([entry]))
+    return _join_lists(parts)
 
 
 def _table(node: ast.Dict, names: Names, depth: int) -> Table:
     table = Table({})
     for key, value in zip(node.keys, node.values, strict=True):
-        if isinstance(key, ast.Constant) and isinstance(key.value, str):
-            table.values[key.value] = _element(value, names, depth)
+        if key is None:
+            merge_into(table, evaluate(value, names, depth), value.lineno)
         else:
-            table.unread += (node.lineno if key is None else key.lineno,)
+            set_key(table, evaluate(key, names, depth), _element(value, names, depth), key.lineno)
+    return table
+
+
+def _dict_call(node: ast.Call, names: Names, depth: int) -> Table:
+    table = Table({})
+    for argument in node.args:
+        merge_into(table, evaluate(argument, names, depth), argument.lineno)
+    for keyword in node.keywords:
+        if keyword.arg is None:
+            merge_into(table, evaluate(keyword.value, names, depth), keyword.value.lineno)
+        else:
+            set_key(table, keyword.arg, _element(keyword.value, names, depth), keyword.value.lineno)
     return table
 
 
 def _call(node: ast.Call, names: Names, depth: int) -> object:
-    if names.origin(node.func) not in DURATION_CALLS or any(keyword.arg is None for keyword in node.keywords):
+    origin = names.origin(node.func)
+    if origin == "dict" and len(node.args) <= 1:
+        return _dict_call(node, names, depth)
+    if isinstance(node.func, ast.Attribute) and node.func.attr in ("copy", "get") and not node.keywords:
+        return _method(node, node.func, names, depth)
+    if origin not in DURATION_CALLS or any(keyword.arg is None for keyword in node.keywords):
         return UNKNOWN
     return duration(
         [evaluate(argument, names, depth) for argument in node.args],
         {keyword.arg: evaluate(keyword.value, names, depth) for keyword in node.keywords if keyword.arg},
     )
+
+
+def _method(node: ast.Call, function: ast.Attribute, names: Names, depth: int) -> object:
+    owner = evaluate(function.value, names, depth)
+    arguments = [evaluate(argument, names, depth) for argument in node.args]
+    if function.attr == "get" and len(arguments) in (1, 2):
+        return _key(owner, arguments[0], arguments[1] if len(arguments) > 1 else None)
+    if function.attr == "copy" and not arguments:
+        if isinstance(owner, Table):
+            return Table(dict(owner.values), owner.unread, owner.doubtful)
+        if isinstance(owner, Items):
+            return Items(list(owner.known), owner.complete)
+    return UNKNOWN
 
 
 def _is_number(value: object) -> bool:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import cast
+from typing import Final, cast
 
 from conformdag.analysis.cache import ParseCache
 from conformdag.analysis.models import (
@@ -23,9 +23,12 @@ from conformdag.analysis.models import (
     ValueState,
     secret_like,
 )
-from conformdag.analysis.scope import Names, names_in
+from conformdag.analysis.scope import Names, leaf_name, names_in, updated_name
 from conformdag.analysis.scope import qualified_name as _qualified_name
-from conformdag.analysis.values import UNKNOWN, Table, evaluate, plain
+from conformdag.analysis.values import UNKNOWN, Group, Items, Table, evaluate, merge_into, plain, set_key
+
+# The settings a fix writes into a DAG or task call.
+_FIXABLE: Final = ("catchup", "execution_timeout", "retries", "retry_delay", "tags")
 
 
 @dataclass
@@ -37,6 +40,8 @@ class _Settings:
     # (setting, name, line) for each value that depends on a name that is not certain.
     doubts: list[tuple[str, str, int]] = field(default_factory=list[tuple[str, str, int]])
     unread: set[int] = field(default_factory=set[int])
+    # Settings that a ** argument gives, or may give.
+    unwritable: tuple[str, ...] = ()
 
 
 class _ModelVisitor(ast.NodeVisitor):
@@ -50,6 +55,7 @@ class _ModelVisitor(ast.NodeVisitor):
     def __init__(self, source: SourceFile, names: Names) -> None:
         self.model = SourceModel(source)
         self.names = names
+        self._groups: list[Table] = []
         self._function_depth = 0
         self._with_dag_stack: list[tuple[str | None, int | None]] = []
 
@@ -96,22 +102,54 @@ class _ModelVisitor(ast.NodeVisitor):
         if node.value is not None:
             self._bind([node.target], node.value)
 
+    def visit_Expr(self, node: ast.Expr) -> None:
+        self.generic_visit(node)
+        name = updated_name(node.value)
+        if name is not None:
+            self._update(self.names.value(name.id), cast(ast.Call, node.value))
+
+    def _update(self, table: object, call: ast.Call) -> None:
+        if not isinstance(table, Table):
+            return
+        for argument in call.args:
+            merge_into(table, evaluate(argument, self.names), argument.lineno)
+        for keyword in call.keywords:
+            value = evaluate(keyword.value, self.names)
+            if keyword.arg is None:
+                merge_into(table, value, keyword.value.lineno)
+            else:
+                set_key(table, keyword.arg, value, keyword.value.lineno)
+
+    def _value(self, node: ast.expr) -> object:
+        if leaf_name(node) == "TaskGroup":
+            return Group(self._group_defaults(cast(ast.Call, node)))
+        return evaluate(node, self.names)
+
     def _bind(self, targets: list[ast.expr], node: ast.expr) -> None:
-        """Keep what each target name certainly holds."""
-        value = evaluate(node, self.names)
+        """Keep what each target name certainly holds, and follow ``NAME[key] = value``."""
+        value = self._value(node)
+        for target in targets:
+            if isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name):
+                table = self.names.value(target.value.id)
+                if isinstance(table, Table):
+                    set_key(table, evaluate(target.slice, self.names), value, target.lineno)
+                else:
+                    self.names.bind(target.value.id, UNKNOWN)
         for target in targets:
             for name in (e for e in ast.walk(target) if isinstance(e, ast.Name) and isinstance(e.ctx, ast.Store)):
                 # A dict or list under a second name, or under two at once, is not followed.
                 shared = isinstance(node, ast.Name) or len(targets) > 1
-                certain = name is target and not (shared and not isinstance(plain(value), (str, int, float)))
+                certain = name is target and not (shared and isinstance(value, (Table, Items)))
                 self.names.bind(name.id, value if certain else UNKNOWN)
 
     def visit_With(self, node: ast.With) -> None:
         entered: list[str | None] = []
+        groups = len(self._groups)
         for item in node.items:
             context = item.context_expr
             is_dag = isinstance(context, ast.Call) and self._is_dag_call(context)
             dag_count = len(self.model.dags)
+            group = self._value(context) if leaf_name(context) == "TaskGroup" else evaluate(context, self.names)
             self.visit(context)
             if is_dag:
                 name: str | None = None
@@ -126,20 +164,29 @@ class _ModelVisitor(ast.NodeVisitor):
                 entered.append(name)
             if item.optional_vars is not None:
                 self.visit(item.optional_vars)
+            if isinstance(group, Group):
+                self._groups.append(group.defaults)
+                if isinstance(item.optional_vars, ast.Name):
+                    self.names.bind(item.optional_vars.id, group)
         for statement in node.body:
             self.visit(statement)
+        del self._groups[groups:]
         for _ in entered:
             self._with_dag_stack.pop()
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        groups = len(self._groups)
         self._enter_decorated_function(node)
         self._visit_scope(node)
         self._function_depth -= 1
+        del self._groups[groups:]
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        groups = len(self._groups)
         self._enter_decorated_function(node)
         self._visit_scope(node)
         self._function_depth -= 1
+        del self._groups[groups:]
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         self._visit_scope(node)
@@ -173,8 +220,13 @@ class _ModelVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def _enter_decorated_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        self.names.held = True
         self._check_taskflow_decorator(node)
         self._function_depth += 1
+        for decorator in node.decorator_list:
+            if leaf_name(decorator) == "task_group":
+                self._groups.append(self._group_defaults(cast(ast.Call, decorator)))
+        self.names.held = False
 
     def _check_taskflow_decorator(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         for decorator in node.decorator_list:
@@ -185,26 +237,27 @@ class _ModelVisitor(ast.NodeVisitor):
             leaf = qualified_name.rsplit(".", 1)[-1]
             if leaf != "task":
                 continue
-            settings = self._settings(decorator.keywords if isinstance(decorator, ast.Call) else [])
+            keywords = decorator.keywords if isinstance(decorator, ast.Call) else []
+            settings = self._settings(keywords)
             task_id = settings.values.get("task_id")
             dag_name: str | None = None
             dag_line: int | None = None
             if self._with_dag_stack:
                 dag_name, dag_line = self._with_dag_stack[-1]
-            self.model.tasks.append(
-                TaskRecord(
-                    line=node.lineno,
-                    qualified_name=node.name + " (taskflow)",
-                    task_id=task_id if isinstance(task_id, str) else node.name,
-                    dag_name=dag_name,
-                    values=settings.values,
-                    taskflow=True,
-                    dag_line=dag_line,
-                    unresolved_kwargs=tuple(settings.unresolved),
-                    doubts=tuple(settings.doubts),
-                    unread=tuple(sorted(settings.unread)),
-                )
+            record = TaskRecord(
+                line=node.lineno,
+                qualified_name=node.name + " (taskflow)",
+                task_id=task_id if isinstance(task_id, str) else node.name,
+                dag_name=dag_name,
+                values=settings.values,
+                taskflow=True,
+                dag_line=dag_line,
+                unresolved_kwargs=tuple(settings.unresolved),
+                doubts=tuple(settings.doubts),
+                unwritable=settings.unwritable,
             )
+            self._add_task_defaults(record, keywords, settings.unread, node.lineno)
+            self.model.tasks.append(record)
 
     def visit_Call(self, node: ast.Call) -> None:
         qualified_name = _qualified_name(node.func)
@@ -270,6 +323,14 @@ class _ModelVisitor(ast.NodeVisitor):
                 and isinstance(keyword.value.value, int)
             ):
                 max_active_runs = keyword.value.value
+        unpacked = self._settings([keyword for keyword in node.keywords if keyword.arg is None])
+        # A dict or list given through ** is not looked into.
+        hidden = [name for name in ("default_args", "tags", "start_date") if name in unpacked.unresolved]
+        unpacked.unread.update(node.lineno for _ in hidden[:1])
+        written = {keyword.arg for keyword in node.keywords}
+        unpacked.unwritable = tuple(name for name in unpacked.unwritable if name not in written)
+        if "catchup" in unpacked.values:
+            catchup = bool(unpacked.values["catchup"])
         return DagRecord(
             node.lineno,
             owner,
@@ -277,8 +338,10 @@ class _ModelVisitor(ast.NodeVisitor):
             tags,
             defaults=defaults.values,
             unresolved_defaults=tuple(defaults.unresolved),
-            doubts=(*defaults.doubts, *tag_settings.doubts),
-            unread=tuple(sorted(defaults.unread)),
+            doubts=(*defaults.doubts, *tag_settings.doubts, *unpacked.doubts),
+            unread=tuple(sorted(defaults.unread | unpacked.unread)),
+            unwritable=unpacked.unwritable,
+            owner_hidden=self._owner_hidden(node),
             start_date=start_date,
             start_date_tz=start_date_tz,
             catchup=catchup,
@@ -308,7 +371,7 @@ class _ModelVisitor(ast.NodeVisitor):
         if dag_line is None and self._with_dag_stack:
             dag_line = self._with_dag_stack[-1][1]
         task_id = values.get("task_id")
-        return TaskRecord(
+        record = TaskRecord(
             line=node.lineno,
             qualified_name=qualified_name,
             task_id=task_id if isinstance(task_id, str) else None,
@@ -317,15 +380,87 @@ class _ModelVisitor(ast.NodeVisitor):
             dag_line=dag_line,
             unresolved_kwargs=tuple(settings.unresolved),
             doubts=tuple(settings.doubts),
-            unread=tuple(sorted(settings.unread)),
+            unwritable=settings.unwritable,
         )
+        self._add_task_defaults(record, node.keywords, settings.unread, node.lineno)
+        return record
 
     def _settings(self, keywords: list[ast.keyword]) -> _Settings:
         settings = _Settings()
         for keyword in keywords:
             if keyword.arg:
                 self._read(settings, keyword.arg, keyword.value)
+        for keyword in keywords:
+            if keyword.arg is None:
+                self._unpack(settings, keyword.value)
+        # ** cannot give what is written in the call as well.
+        written = {keyword.arg for keyword in keywords}
+        settings.unwritable = tuple(name for name in settings.unwritable if name not in written)
         return settings
+
+    def _unpack(self, settings: _Settings, node: ast.expr) -> None:
+        """Add what a ** argument certainly gives. Earlier releases read nothing from it."""
+        table = evaluate(node, self.names)
+        given = table.values if isinstance(table, Table) else {}
+        certain = frozenset(given) - table.doubtful if isinstance(table, Table) else frozenset[str]()
+        for key in certain:
+            value = plain(given[key])
+            if value is UNKNOWN:
+                settings.unresolved.append(key)
+            else:
+                settings.values[key] = value
+        complete = isinstance(table, Table) and not table.unread
+        if not complete or len(certain) < len(given):
+            settings.unread.add(node.lineno)
+            name = next(names_in(node, self.names), None)
+            if name is not None:
+                settings.doubts.append(("**", name.id, name.lineno))
+        settings.unwritable = tuple(key for key in _FIXABLE if key in given or not complete)
+
+    def _group_defaults(self, node: ast.Call) -> Table:
+        """Return the default_args that tasks of the TaskGroup made by ``node`` get from it."""
+        defaults = Table({})
+        if self._groups:
+            merge_into(defaults, self._groups[-1], node.lineno)
+        for keyword in node.keywords:
+            if keyword.arg == "default_args" or keyword.arg is None:
+                value = evaluate(keyword.value, self.names) if keyword.arg else UNKNOWN
+                self._add_defaults(defaults, value, keyword.value.lineno)
+        return defaults
+
+    @staticmethod
+    def _add_defaults(target: Table, default_args: object, line: int) -> None:
+        if default_args is not None:
+            merge_into(target, default_args, line)
+
+    def _add_task_defaults(self, record: TaskRecord, keywords: list[ast.keyword], unread: set[int], line: int) -> None:
+        """Note what the task's group and its own default_args certainly give it."""
+        defaults = Table({})
+        written = {keyword.arg: keyword.value for keyword in keywords if keyword.arg}
+        if "task_group" in written:
+            group = evaluate(written["task_group"], self.names)
+            merge_into(defaults, group.defaults if isinstance(group, Group) else UNKNOWN, line)
+        elif self._groups:
+            merge_into(defaults, self._groups[-1], line)
+        if "default_args" in written:
+            self._add_defaults(defaults, evaluate(written["default_args"], self.names), line)
+        known = {key: plain(value) for key, value in defaults.values.items() if key not in defaults.doubtful}
+        record.defaults = {key: value for key, value in known.items() if value is not UNKNOWN}
+        record.unresolved_defaults = tuple(key for key in defaults.values if key not in record.defaults)
+        record.unread = tuple(sorted(unread | set(defaults.unread)))
+
+    def _owner_hidden(self, node: ast.Call) -> bool:
+        """Whether a part of a default_args literal that cannot be read may set the owner."""
+        hidden = False
+        for keyword in node.keywords:
+            if keyword.arg == "default_args" and isinstance(keyword.value, ast.Dict):
+                for key, value in zip(keyword.value.keys, keyword.value.values, strict=True):
+                    if key is None:
+                        table = evaluate(value, self.names)
+                        hidden = hidden or not (isinstance(table, Table) and not table.unread)
+                    elif isinstance(key, ast.Constant) and key.value == "owner":
+                        hidden = False
+        return hidden
 
     def _read(self, settings: _Settings, setting: str, node: ast.expr) -> None:
         value = plain(evaluate(node, self.names))
@@ -344,20 +479,30 @@ class _ModelVisitor(ast.NodeVisitor):
         """Read default_args key by key."""
         settings = _Settings()
         table = evaluate(node, self.names)
+        if table is None:
+            return settings
         loose, loose_unresolved = self._resolve_mapping(node)
         written: dict[str, ast.expr] = {}
         if isinstance(node, ast.Dict):
             for key, value_node in zip(node.keys, node.values, strict=True):
                 if isinstance(key, ast.Constant) and isinstance(key.value, str):
                     written[key.value] = value_node
-        certain = table.values if isinstance(table, Table) else {}
+        certain = (
+            {key: value for key, value in table.values.items() if key not in table.doubtful}
+            if isinstance(table, Table)
+            else {}
+        )
         complete = isinstance(table, Table) and not table.unread
-        for key in dict.fromkeys([*certain, *loose, *loose_unresolved]):
+        given = table.values if isinstance(table, Table) else {}
+        for key in dict.fromkeys([*given, *loose, *loose_unresolved]):
             value = plain(certain[key]) if key in certain else UNKNOWN
             if value is not UNKNOWN:
                 settings.values[key] = value
             elif key in certain or not complete:
                 name = next(names_in(written.get(key, node), self.names), None)
+                if name is None and key not in certain:
+                    # Another part of the expression may replace it.
+                    name = next(names_in(node, self.names), None)
                 if key in loose and name is not None:
                     settings.values[key] = loose[key]
                     settings.doubts.append((key, name.id, name.lineno))
@@ -365,6 +510,10 @@ class _ModelVisitor(ast.NodeVisitor):
                     settings.unresolved.append(key)
         if not complete:
             settings.unread.update(table.unread if isinstance(table, Table) else [node.lineno])
+            name = next(names_in(node, self.names), None)
+            # What was read of it may not be all, so a setting that it lacks is doubtful too.
+            if loose and name is not None:
+                settings.doubts.append(("default_args", name.id, name.lineno))
         return settings
 
     def _resolve_dag_binding(self, node: ast.AST) -> int | None:
@@ -531,7 +680,7 @@ def unchecked_settings(model: SourceModel) -> Iterator[str]:
         if doubts:
             settings = ", ".join(dict.fromkeys(setting for setting, _, _ in doubts))
             sources = ", ".join(dict.fromkeys(f"{name} (line {line})" for _, name, line in doubts))
-            reasons.append(f"{settings} comes from {sources}, which may have another value when Airflow runs")
+            reasons.append(f"{settings} depends on {sources}, which may have another value when Airflow runs")
         if unread:
             where = ("line " if len(unread) == 1 else "lines ") + ", ".join(map(str, unread))
             reasons.append(f"part of the settings from {where} cannot be read")
