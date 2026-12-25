@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from conformdag.platform.persistence.models import SuppressionRow, new_id
 from conformdag.platform.services import ConflictError, NotFoundError
+from conformdag.platform.services.constraints import violates_unique
 
 
 @dataclass(frozen=True)
@@ -61,10 +62,10 @@ def create_suppression(
     try:
         session.flush()
     except IntegrityError as exc:
-        detail = str(exc.orig)
-        if (
-            "suppressions.policy_id, suppressions.fingerprint" in detail
-            or "uq_suppressions_policy_fingerprint" in detail
+        if violates_unique(
+            exc,
+            constraint="uq_suppressions_policy_fingerprint",
+            sqlite_columns="suppressions.policy_id, suppressions.fingerprint",
         ):
             raise ConflictError("suppression already exists for this policy finding") from exc
         raise
