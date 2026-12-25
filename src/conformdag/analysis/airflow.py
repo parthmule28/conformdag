@@ -25,7 +25,18 @@ from conformdag.analysis.models import (
 )
 from conformdag.analysis.scope import Names, leaf_name, names_in, updated_name
 from conformdag.analysis.scope import qualified_name as _qualified_name
-from conformdag.analysis.values import UNKNOWN, Group, Items, Table, evaluate, merge_into, plain, set_key
+from conformdag.analysis.values import (
+    UNKNOWN,
+    Date,
+    Group,
+    Items,
+    Table,
+    evaluate,
+    merge_into,
+    plain,
+    set_key,
+    truth,
+)
 
 # The settings a fix writes into a DAG or task call.
 _FIXABLE: Final = ("catchup", "execution_timeout", "retries", "retry_delay", "tags")
@@ -294,6 +305,9 @@ class _ModelVisitor(ast.NodeVisitor):
         schedule: str | None = None
         max_active_runs: int | None = None
         tag_settings = _Settings()
+        catchup_line: int | None = None
+        anchor_tags: tuple[str, ...] = ()
+        start_date_written = False
         for keyword in node.keywords:
             if keyword.arg == "owner":
                 if isinstance(keyword.value, ast.Constant) and isinstance(keyword.value.value, str):
@@ -307,14 +321,13 @@ class _ModelVisitor(ast.NodeVisitor):
                     owner = default_owner
                     owner_source = "DAG.default_args.owner"
             if keyword.arg == "tags":
-                tag_settings = self._settings([keyword])
-                resolved_tags = tag_settings.values.get("tags")
-                if isinstance(resolved_tags, list):
-                    tags = tuple(item for item in cast(list[object], resolved_tags) if isinstance(item, str))
+                tags = self._read_tags(tag_settings, keyword.value)
+                anchor_tags = _strings(self._resolve_value(keyword.value))
             if keyword.arg == "start_date":
-                start_date, start_date_tz = datetime_parts(keyword.value)
-            if keyword.arg == "catchup" and isinstance(keyword.value, ast.Constant):
-                catchup = bool(keyword.value.value)
+                start_date_written = datetime_parts(keyword.value)[0] is not None
+            if keyword.arg == "catchup":
+                catchup = truth(evaluate(keyword.value, self.names))
+                catchup_line = keyword.value.lineno if catchup is None else None
             if keyword.arg == "schedule" and isinstance(keyword.value, ast.Constant):
                 schedule = str(keyword.value.value)
             if (
@@ -330,7 +343,9 @@ class _ModelVisitor(ast.NodeVisitor):
         written = {keyword.arg for keyword in node.keywords}
         unpacked.unwritable = tuple(name for name in unpacked.unwritable if name not in written)
         if "catchup" in unpacked.values:
-            catchup = bool(unpacked.values["catchup"])
+            catchup = truth(unpacked.values["catchup"])
+        date_settings = _Settings()
+        start_date, start_date_tz = self._read_start_date(date_settings, node, unpacked)
         return DagRecord(
             node.lineno,
             owner,
@@ -338,7 +353,11 @@ class _ModelVisitor(ast.NodeVisitor):
             tags,
             defaults=defaults.values,
             unresolved_defaults=tuple(defaults.unresolved),
-            doubts=(*defaults.doubts, *tag_settings.doubts, *unpacked.doubts),
+            doubts=(*defaults.doubts, *tag_settings.doubts, *date_settings.doubts, *unpacked.doubts),
+            unknown=(*tag_settings.unresolved, *date_settings.unresolved, *(["catchup"] if catchup_line else [])),
+            catchup_line=catchup_line,
+            anchor_tags=anchor_tags,
+            start_date_written=start_date_written,
             unread=tuple(sorted(defaults.unread | unpacked.unread)),
             unwritable=unpacked.unwritable,
             owner_hidden=self._owner_hidden(node),
@@ -516,6 +535,54 @@ class _ModelVisitor(ast.NodeVisitor):
                 settings.doubts.append(("default_args", name.id, name.lineno))
         return settings
 
+    def _read_tags(self, settings: _Settings, node: ast.expr) -> tuple[str, ...]:
+        """Return the tags of a DAG. Where not all can be read, those that certainly are in it."""
+        value = evaluate(node, self.names)
+        if value is None:
+            return ()
+        if isinstance(value, Items) and value.complete:
+            return _strings(value.known)
+        name = next(names_in(node, self.names), None)
+        loose = self._resolve_value(node)
+        if name is not None and isinstance(loose, list):
+            settings.doubts.append(("tags", name.id, name.lineno))
+            return _strings(cast(list[object], loose))
+        settings.unresolved.append("tags")
+        return _strings(value.known) if isinstance(value, Items) else ()
+
+    def _read_start_date(
+        self, settings: _Settings, node: ast.Call, unpacked: _Settings
+    ) -> tuple[tuple[int, int, int] | None, bool | None]:
+        """Return the day of a DAG's start_date and whether it has a timezone.
+
+        The argument comes first, and None there does not fall back to default_args.
+        """
+        written = {keyword.arg: keyword.value for keyword in node.keywords if keyword.arg}
+        if "start_date" in written:
+            expression = written["start_date"]
+            value = evaluate(expression, self.names)
+            day, aware = _day_and_zone(value, from_default_args=False)
+            if day is not None or value is None:
+                return day, aware
+            day, aware = datetime_parts(expression)
+            name = next(names_in(expression, self.names), None)
+            if day is not None and name is not None:
+                settings.doubts.append(("start_date", name.id, name.lineno))
+                return day, aware
+        elif not unpacked.unread and "start_date" not in unpacked.unresolved:
+            table = evaluate(written["default_args"], self.names) if "default_args" in written else None
+            if table is None:
+                return None, None
+            if isinstance(table, Table):
+                if "start_date" not in table.values and not table.unread:
+                    return None, None
+                if "start_date" in table.values and "start_date" not in table.doubtful:
+                    day, aware = _day_and_zone(table.values["start_date"], from_default_args=True)
+                    if day is not None or table.values["start_date"] is None:
+                        return day, aware
+        settings.unresolved.append("start_date")
+        return None, None
+
     def _resolve_dag_binding(self, node: ast.AST) -> int | None:
         """Return the concrete DagRecord line when the node names a known DAG variable."""
         if not isinstance(node, ast.Name):
@@ -590,6 +657,21 @@ class _ModelVisitor(ast.NodeVisitor):
                     resolved[key.value] = value
             return resolved, tuple(unresolved)
         return {}, ()
+
+
+def _strings(value: object) -> tuple[str, ...]:
+    return tuple(item for item in cast(list[object], value) if isinstance(item, str)) if isinstance(value, list) else ()
+
+
+def _day_and_zone(value: object, from_default_args: bool) -> tuple[tuple[int, int, int] | None, bool | None]:
+    if isinstance(value, Date):
+        return value.day, value.aware
+    if isinstance(value, str):
+        parts = value.split("-")
+        if len(parts) == 3 and all(part.strip().isdigit() for part in parts):
+            # Airflow reads a string in default_args as UTC. It does not accept one as the argument itself.
+            return (int(parts[0]), int(parts[1]), int(parts[2])), from_default_args
+    return None, None
 
 
 def _literal_value(node: ast.AST) -> object:
@@ -670,13 +752,15 @@ def analyze_source(source: SourceFile, cache: ParseCache | None = None) -> tuple
 
 def unchecked_settings(model: SourceModel) -> Iterator[str]:
     """Say, for each DAG and task, which settings are not certain."""
-    records = [(f"DAG at line {dag.line}", dag.doubts, dag.unread) for dag in model.dags]
+    records = [(f"DAG at line {dag.line}", dag.doubts, dag.unread, dag.catchup_line) for dag in model.dags]
     records += [
-        (f"task {task.task_id or task.qualified_name} at line {task.line}", task.doubts, task.unread)
+        (f"task {task.task_id or task.qualified_name} at line {task.line}", task.doubts, task.unread, None)
         for task in model.tasks
     ]
-    for subject, doubts, unread in records:
+    for subject, doubts, unread, catchup_line in records:
         reasons: list[str] = []
+        if catchup_line is not None:
+            reasons.append(f"catchup at line {catchup_line} cannot be read")
         if doubts:
             settings = ", ".join(dict.fromkeys(setting for setting, _, _ in doubts))
             sources = ", ".join(dict.fromkeys(f"{name} (line {line})" for _, name, line in doubts))

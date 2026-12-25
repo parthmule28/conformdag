@@ -109,7 +109,8 @@ def _load(directory: Path) -> dict[str, Any]:
     original = DAG.__init__
 
     def remember_start_date(self: Any, *args: Any, **kwargs: Any) -> None:
-        start = kwargs.get("start_date") or (kwargs.get("default_args") or {}).get("start_date")
+        defaults = kwargs.get("default_args") or {}
+        start = kwargs["start_date"] if "start_date" in kwargs else defaults.get("start_date")
         original(self, *args, **kwargs)
         written[id(self)] = start
 

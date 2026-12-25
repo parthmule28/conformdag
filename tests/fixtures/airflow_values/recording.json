@@ -1,6 +1,467 @@
 {
   "airflow_version": "3.3.0",
   "shapes": {
+    "dag_catchup": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "absent",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "both",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "both_stops",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "chosen",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": true,
+          "id": "compared",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": true,
+          "id": "either",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": true,
+          "id": "either_first",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "from_environment",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "in_defaults",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": true,
+          "id": "literal",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": true,
+          "id": "named",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": true,
+          "id": "negated",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        }
+      ]
+    },
+    "dag_start_date": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "airflow_compat",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "airflow_default",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "airflow_naive",
+          "owner": null,
+          "start_aware": false,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "argument_beats_defaults",
+          "owner": null,
+          "start_aware": false,
+          "start_date": "2024-01-01",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "from_defaults",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2022-03-04",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "keywords",
+          "owner": null,
+          "start_aware": false,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "module",
+          "owner": null,
+          "start_aware": false,
+          "start_date": "2021-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "naive",
+          "owner": null,
+          "start_aware": false,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "named",
+          "owner": null,
+          "start_aware": false,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "no_zone",
+          "owner": null,
+          "start_aware": false,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "none_beats_defaults",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "pendulum_default",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "pendulum_none",
+          "owner": null,
+          "start_aware": false,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "pendulum_text",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "pendulum_zone",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "positional_zone",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "text_in_defaults",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2023-05-06",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "timezone_utc",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "today",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2026-12-25",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "unpacked",
+          "owner": null,
+          "start_aware": false,
+          "start_date": "2019-06-07",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "utc",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        }
+      ]
+    },
+    "dag_tags": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "added",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "env:prod",
+            "team:data"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "added_through_alias",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "env:prod",
+            "team:data"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "appended",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "env:prod",
+            "team:data"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "constant",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "team:data"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "extended",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "env:prod",
+            "team:data"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "formatted",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "env:prod",
+            "team:data"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "none",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "partly_known",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "prod",
+            "team:data"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "partly_summed",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "prod",
+            "team:data"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "setted",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "env:prod",
+            "team:data"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "starred",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "env:prod",
+            "team:data"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "summed",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "env:prod",
+            "team:data"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "tupled",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "env:prod",
+            "team:data"
+          ],
+          "tasks": {}
+        }
+      ]
+    },
     "defaults_built": {
       "dags": [
         {

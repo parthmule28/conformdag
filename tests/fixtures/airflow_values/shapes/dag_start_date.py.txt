@@ -1,0 +1,75 @@
+import datetime as dt
+from datetime import UTC, datetime, timezone
+
+import pendulum
+from airflow.providers.common.compat.sdk import timezone as compat_timezone
+from airflow.sdk import DAG
+from airflow.sdk import timezone as airflow_timezone
+
+START = datetime(2020, 1, 2)
+YEAR = 2021
+DEFAULTS = {"start_date": pendulum.datetime(2022, 3, 4)}
+local = pendulum.timezone("Europe/Paris")
+
+with DAG("naive", start_date=datetime(2020, 1, 2)):
+    pass
+
+with DAG("keywords", start_date=datetime(year=2020, month=1, day=2)):
+    pass
+
+with DAG("named", start_date=START):
+    pass
+
+with DAG("module", start_date=dt.datetime(YEAR, 1, 2)):
+    pass
+
+with DAG("utc", start_date=datetime(2020, 1, 2, tzinfo=UTC)):
+    pass
+
+with DAG("timezone_utc", start_date=datetime(2020, 1, 2, tzinfo=timezone.utc)):
+    pass
+
+with DAG("positional_zone", start_date=datetime(2020, 1, 2, 0, 0, 0, 0, UTC)):
+    pass
+
+with DAG("no_zone", start_date=datetime(2020, 1, 2, tzinfo=None)):
+    pass
+
+with DAG("pendulum_default", start_date=pendulum.datetime(2020, 1, 2)):
+    pass
+
+with DAG("pendulum_none", start_date=pendulum.datetime(2020, 1, 2, tz=None)):
+    pass
+
+with DAG("pendulum_text", start_date=pendulum.datetime(2020, 1, 2, tz="Europe/Paris")):
+    pass
+
+with DAG("pendulum_zone", start_date=datetime(2020, 1, 2, tzinfo=local)):
+    pass
+
+with DAG("from_defaults", default_args=DEFAULTS):
+    pass
+
+with DAG("text_in_defaults", default_args={"start_date": "2023-05-06"}):
+    pass
+
+with DAG("argument_beats_defaults", default_args=DEFAULTS, start_date=datetime(2024, 1, 1)):
+    pass
+
+with DAG("none_beats_defaults", default_args=DEFAULTS, start_date=None):
+    pass
+
+with DAG("unpacked", **{"start_date": datetime(2019, 6, 7)}):
+    pass
+
+with DAG("airflow_default", start_date=airflow_timezone.datetime(2020, 1, 2)):
+    pass
+
+with DAG("airflow_compat", start_date=compat_timezone.datetime(2020, 1, 2)):
+    pass
+
+with DAG("airflow_naive", start_date=airflow_timezone.datetime(2020, 1, 2, tzinfo=None)):
+    pass
+
+with DAG("today", start_date=pendulum.today()):
+    pass

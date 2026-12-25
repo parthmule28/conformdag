@@ -16,7 +16,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Final
 
-from conformdag.analysis.values import DURATION_CALLS, UNKNOWN, Items, Table
+from conformdag.analysis.values import DATE_CALLS, DURATION_CALLS, UNKNOWN, Items, Table
 
 # What these names mean in a file that binds them nowhere.
 _CONVENTIONAL_NAMES: Final = {"timedelta": "datetime.timedelta"}
@@ -268,7 +268,7 @@ def names_in(node: ast.expr, names: Names) -> Iterator[ast.Name]:
         if isinstance(each, ast.Name):
             yield each
         children = list(ast.iter_child_nodes(each))
-        # The name of a duration function says nothing about a value; any other callee might.
-        if isinstance(each, ast.Call) and names.origin(each.func) in DURATION_CALLS:
+        # The name of a duration or date function says nothing about a value; any other callee might.
+        if isinstance(each, ast.Call) and names.origin(each.func) in (*DURATION_CALLS, *DATE_CALLS):
             children.remove(each.func)
         pending.extend(reversed(children))

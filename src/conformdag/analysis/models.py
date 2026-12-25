@@ -99,6 +99,13 @@ class DagRecord:
     unwritable: tuple[str, ...] = ()
     # A part of the default_args literal that cannot be read may set the owner.
     owner_hidden: bool = False
+    # Of tags, catchup and start_date, those that are given but cannot be read in full.
+    unknown: tuple[str, ...] = ()
+    # Where catchup is given as something that cannot be read.
+    catchup_line: int | None = None
+    # What finding fingerprints are made of. Both stay as they were before more could be read.
+    anchor_tags: tuple[str, ...] = ()
+    start_date_written: bool = False
 
     def doubtful(self, setting: str) -> bool:
         return any(setting == name for name, _, _ in self.doubts)

@@ -1,0 +1,43 @@
+import os
+
+from airflow.sdk import DAG
+
+ON = True
+OFF = False
+ENVIRONMENT = "prod"
+
+with DAG("literal", catchup=True):
+    pass
+
+with DAG("named", catchup=ON):
+    pass
+
+with DAG("negated", catchup=not OFF):
+    pass
+
+with DAG("either", catchup=OFF or ON):
+    pass
+
+with DAG("both", catchup=ON and OFF):
+    pass
+
+with DAG("compared", catchup=ENVIRONMENT == "prod"):
+    pass
+
+with DAG("chosen", catchup=True if ENVIRONMENT != "prod" else False):
+    pass
+
+with DAG("absent"):
+    pass
+
+with DAG("in_defaults", default_args={"catchup": True}):
+    pass
+
+with DAG("from_environment", catchup=os.environ.get("CATCHUP", "") == "1"):
+    pass
+
+with DAG("either_first", catchup=ON or OFF):
+    pass
+
+with DAG("both_stops", catchup=OFF and ON):
+    pass

@@ -320,6 +320,10 @@ class StartDateFreshnessEvaluator:
         current_year = datetime.now(UTC).year
         for model in context.models:
             for dag in model.dags:
+                # The anchor says "missing" unless the call writes the date out, however it was
+                # read, so that existing baselines and suppressions still match.
+                anchor = f"dag:{dag.variable_name or dag.line}:start_date"
+                anchor += "" if dag.start_date_written else ":missing"
                 if dag.start_date is None:
                     findings.append(
                         finding(
@@ -330,7 +334,7 @@ class StartDateFreshnessEvaluator:
                             "start_date is missing or could not be resolved statically; "
                             f"set a recent timezone-aware start_date no older than "
                             f"{configuration.max_age_years} year(s)",
-                            f"dag:{dag.variable_name or dag.line}:start_date:missing",
+                            anchor,
                             fix_payload=RemediationPayload(
                                 fix_kind="start-date-freshness",
                                 action=RemediationAction.MANUAL,
@@ -354,7 +358,6 @@ class StartDateFreshnessEvaluator:
                     )
                 if naive and configuration.require_timezone:
                     problems.append("start_date has no timezone")
-                anchor = f"dag:{dag.variable_name or dag.line}:start_date"
                 findings.append(
                     finding(
                         context.policy,

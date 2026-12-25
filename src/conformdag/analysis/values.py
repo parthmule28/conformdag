@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import ast
 import operator
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, timedelta
 from enum import Enum
 from typing import Any, Final, Protocol, cast
 
@@ -46,6 +47,34 @@ class Group:
     defaults: Table
 
 
+@dataclass(frozen=True)
+class Date:
+    """A datetime, by its day. ``aware`` is whether the source gives it a timezone, or None."""
+
+    day: tuple[int, int, int]
+    aware: bool | None
+
+
+# pendulum and Airflow give a timezone unless told not to; datetime does not.
+DATE_CALLS: Final = {"datetime": False, "datetime.datetime": False, "pendulum.datetime": True} | {
+    f"{module}.datetime": True
+    for module in ("airflow.sdk.timezone", "airflow.utils.timezone", "airflow.providers.common.compat.sdk.timezone")
+}
+_UTC_NAMES: Final = frozenset(
+    {"UTC", "datetime.UTC", "datetime.timezone.utc", "pendulum.UTC", "pytz.UTC", "pytz.utc"}
+    | {"airflow.utils.timezone.utc", "airflow.sdk.timezone.utc"}
+)
+_ZONE_CALLS: Final = frozenset({"pendulum.timezone", "zoneinfo.ZoneInfo"})
+_SCALARS: Final = (str, int, float, bool, type(None))
+_COMPARISONS: Final[Mapping[type[ast.cmpop], Callable[[Any, Any], Any]]] = {
+    ast.Eq: operator.eq,
+    ast.NotEq: operator.ne,
+    ast.Lt: operator.lt,
+    ast.LtE: operator.le,
+    ast.Gt: operator.gt,
+    ast.GtE: operator.ge,
+}
+
 # timedelta and pendulum.duration take these in this order. pendulum also takes years and months,
 # whose length depends on the calendar, so a call that uses them is unknown.
 DURATION_UNITS: Final = ("days", "seconds", "microseconds", "milliseconds", "minutes", "hours", "weeks")
@@ -60,6 +89,7 @@ _OPERATORS: Final[Mapping[type[ast.operator], Callable[[Any, Any], Any]]] = {
 # A larger result, or an expression nested deeper, is unknown. This bounds what an expression can cost.
 _LARGEST_NUMBER: Final = 1e15
 _LONGEST_LIST: Final = 1000
+_LONGEST_TEXT: Final = 10_000
 _DEEPEST: Final = 40
 
 
@@ -87,7 +117,12 @@ def plain(value: object) -> object:
     if isinstance(value, Table):
         known = {key: plain(item) for key, item in value.values.items()}
         return known if not value.unread and UNKNOWN not in known.values() else UNKNOWN
-    return UNKNOWN if isinstance(value, Group) else value
+    return UNKNOWN if isinstance(value, (Group, Date)) else value
+
+
+def truth(value: object) -> bool | None:
+    """Return whether Python takes a number, string or None as true, or None when that is not known."""
+    return bool(value) if isinstance(value, _SCALARS) else None
 
 
 def merge_into(target: Table, source: object, line: int) -> None:
@@ -126,8 +161,18 @@ def evaluate(node: ast.expr, names: Names, depth: int = 0) -> object:
         return _items(node, names, depth + 1)
     if isinstance(node, ast.Dict):
         return _table(node, names, depth + 1)
-    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
-        return negate(evaluate(node.operand, names, depth + 1))
+    if isinstance(node, ast.UnaryOp):
+        return _unary(node, names, depth + 1)
+    if isinstance(node, ast.BoolOp):
+        return _either(node, names, depth + 1)
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        right = evaluate(node.comparators[0], names, depth + 1)
+        return _compare(node.ops[0], evaluate(node.left, names, depth + 1), right)
+    if isinstance(node, ast.IfExp):
+        test = truth(evaluate(node.test, names, depth + 1))
+        return UNKNOWN if test is None else _element(node.body if test else node.orelse, names, depth + 1)
+    if isinstance(node, ast.JoinedStr):
+        return _text(node, names, depth + 1)
     if isinstance(node, ast.BinOp):
         return _binary(node, names, depth + 1)
     if isinstance(node, ast.Subscript):
@@ -144,7 +189,7 @@ def _binary(node: ast.BinOp, names: Names, depth: int) -> object:
         merge_into(union, left, node.left.lineno)
         merge_into(union, right, node.right.lineno)
         return union
-    if isinstance(node.op, ast.Add) and (isinstance(left, Items) or isinstance(right, Items)):
+    if isinstance(node.op, (ast.Add, ast.BitOr)) and (isinstance(left, Items) or isinstance(right, Items)):
         return _join_lists([left, right])
     return arithmetic(node.op, left, right)
 
@@ -165,6 +210,93 @@ def _key(table: object, key: object, default: object) -> object:
     if key in table.values:
         return table.values[key]
     return UNKNOWN if table.unread else default
+
+
+def _unary(node: ast.UnaryOp, names: Names, depth: int) -> object:
+    value = evaluate(node.operand, names, depth)
+    if isinstance(node.op, ast.USub):
+        return negate(value)
+    if isinstance(node.op, ast.Not) and (result := truth(value)) is not None:
+        return not result
+    return UNKNOWN
+
+
+def _either(node: ast.BoolOp, names: Names, depth: int) -> object:
+    """Return the operand that ``and`` or ``or`` gives. A dict or list is not passed on."""
+    stops_at = isinstance(node.op, ast.Or)
+    value: object = UNKNOWN
+    for operand in node.values:
+        value = _element(operand, names, depth)
+        result = truth(value)
+        if result is None:
+            return UNKNOWN
+        if result is stops_at:
+            break
+    return value
+
+
+def _compare(node: ast.cmpop, left: object, right: object) -> object:
+    apply: Callable[[Any, Any], Any] | None = _COMPARISONS.get(type(node))
+    # A duration is a float here, and must not compare equal to a number.
+    comparable = type(left) is type(right) or (_is_number(left) and _is_number(right))
+    if apply is None or not comparable or not isinstance(left, _SCALARS):
+        return UNKNOWN
+    try:
+        # Ordering None, or a number against a string, raises.
+        return apply(left, right)
+    except TypeError:
+        return UNKNOWN
+
+
+def _text(node: ast.JoinedStr, names: Names, depth: int) -> object:
+    """Return an f-string of values that are certain."""
+    parts: list[str] = []
+    for part in node.values:
+        if isinstance(part, ast.Constant):
+            parts.append(str(part.value))
+            continue
+        part = cast(ast.FormattedValue, part)
+        value = evaluate(part.value, names, depth)
+        spec = "" if part.format_spec is None else _text(cast(ast.JoinedStr, part.format_spec), names, depth)
+        # A long run of digits would ask for a very long string.
+        if type(value) not in _SCALARS or not isinstance(spec, str) or re.search(r"\d{4}", spec):
+            return UNKNOWN
+        convert = {ord("r"): repr, ord("a"): ascii, ord("s"): str}.get(part.conversion)
+        try:
+            parts.append(format(value if convert is None else convert(value), spec))
+        except (TypeError, ValueError):
+            return UNKNOWN
+        if sum(map(len, parts)) > _LONGEST_TEXT:
+            return UNKNOWN
+    return "".join(parts)
+
+
+def _date(node: ast.Call, names: Names, depth: int, aware_by_default: bool) -> object:
+    keywords = {keyword.arg: keyword.value for keyword in node.keywords if keyword.arg}
+    if len(keywords) != len(node.keywords) or any(isinstance(argument, ast.Starred) for argument in node.args):
+        return UNKNOWN
+    parts: list[object] = []
+    for index, name in enumerate(("year", "month", "day")):
+        written = node.args[index] if index < len(node.args) else keywords.get(name)
+        parts.append(UNKNOWN if written is None else evaluate(written, names, depth))
+    if not all(type(part) is int for part in parts):
+        return UNKNOWN
+    year, month, day = cast("list[int]", parts)
+    try:
+        date(year, month, day)
+    except (OverflowError, ValueError):
+        return UNKNOWN
+    zone = node.args[7] if len(node.args) > 7 else keywords.get("tz", keywords.get("tzinfo"))
+    return Date((year, month, day), aware_by_default if zone is None else _has_zone(zone, names, depth))
+
+
+def _has_zone(node: ast.expr, names: Names, depth: int) -> bool | None:
+    value = evaluate(node, names, depth)
+    if value is None:
+        return False
+    if isinstance(value, str) or names.origin(node) in _UTC_NAMES:
+        return True
+    return True if isinstance(node, ast.Call) and names.origin(node.func) in _ZONE_CALLS else None
 
 
 def _element(node: ast.expr, names: Names, depth: int) -> object:
@@ -208,6 +340,8 @@ def _dict_call(node: ast.Call, names: Names, depth: int) -> Table:
 
 def _call(node: ast.Call, names: Names, depth: int) -> object:
     origin = names.origin(node.func)
+    if origin in DATE_CALLS:
+        return _date(node, names, depth, DATE_CALLS[origin])
     if origin == "dict" and len(node.args) <= 1:
         return _dict_call(node, names, depth)
     if isinstance(node.func, ast.Attribute) and node.func.attr in ("copy", "get") and not node.keywords:

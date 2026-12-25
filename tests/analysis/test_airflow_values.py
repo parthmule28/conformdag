@@ -4,6 +4,7 @@ Each shape in tests/fixtures/airflow_values is a DAG file, and recording.json ho
 in it. scripts/airflow_values.py makes the recording inside the Airflow image.
 """
 
+import ast
 import json
 from pathlib import Path
 from shutil import copyfile
@@ -74,6 +75,17 @@ CANNOT_TELL: dict[str, set[str]] = {
         "unpacked.retry_delay",
     },
 }
+# DAG settings, by "DAG id.setting".
+CANNOT_TELL_DAG: dict[str, set[str]] = {
+    "dag_catchup": {"from_environment.catchup"},
+    # A date inside ** is not looked into.
+    "dag_start_date": {"today.start_date", "pendulum_zone.start_aware", "unpacked.start_date"},
+    # append, extend and += on a list are not followed.
+    "dag_tags": {
+        f"{dag_id}.tags"
+        for dag_id in ("appended", "extended", "added", "added_through_alias", "partly_known", "partly_summed")
+    },
+}
 # Shapes holding an expression that nothing reads, which leaves their scan incomplete.
 INCOMPLETE = {"duration_calendar_units", "duration_unknown_argument"}
 # Settings that come from a ** argument. A fix cannot write them into the call, so they stay.
@@ -112,6 +124,51 @@ def _airflow(shape: str) -> dict[str, object]:
         for task_id, settings in dag["tasks"].items()
         for setting in UNSET
     }
+
+
+def _dag_ids(source: str) -> dict[int, str]:
+    """Return the dag_id written in each DAG call, by the line of the call."""
+    ids: dict[int, str] = {}
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "DAG" and node.args:
+            first = node.args[0]
+            if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                ids[node.lineno] = first.value
+    return ids
+
+
+def _read_dags(source: str) -> dict[str, object]:
+    """Return the settings of each DAG as the checks read them."""
+    ids = _dag_ids(source)
+    read: dict[str, object] = {}
+    for dag in _analyze(source).dags:
+        if dag.line not in ids:
+            continue
+        unsure = {*dag.unknown, *(setting for setting, _, _ in dag.doubts)}
+        day = None if dag.start_date is None else "{:04d}-{:02d}-{:02d}".format(*dag.start_date)
+        settings: dict[str, object] = {
+            "tags": UNKNOWN if "tags" in unsure else sorted(set(dag.tags)),
+            "catchup": UNKNOWN if "catchup" in unsure else bool(dag.catchup),
+            "start_date": UNKNOWN if "start_date" in unsure else day,
+            "start_aware": UNKNOWN if day is not None and dag.start_date_tz is None else dag.start_date_tz,
+        }
+        if "start_date" in unsure:
+            settings["start_aware"] = UNKNOWN
+        read.update({f"{ids[dag.line]}.{name}": value for name, value in settings.items()})
+    return read
+
+
+@pytest.mark.parametrize("shape", [shape for shape in SHAPES if shape.startswith("dag_")])
+def test_dag_settings_are_read_as_airflow_reads_them(shape: str) -> None:
+    cannot_tell = set(CANNOT_TELL_DAG.get(shape, set()))
+    cannot_tell |= {key.replace("start_date", "start_aware") for key in cannot_tell if key.endswith("start_date")}
+    expected = {
+        f"{dag['id']}.{setting}": dag[setting]
+        for dag in RECORDING[shape]["dags"]
+        for setting in ("tags", "catchup", "start_date", "start_aware")
+    }
+
+    assert _read_dags(_source(shape)) == expected | dict.fromkeys(cannot_tell, UNKNOWN)
 
 
 def test_the_recording_covers_every_shape() -> None:
@@ -227,3 +284,28 @@ def test_a_fix_leaves_a_one_day_timeout_alone(tmp_path: Path) -> None:
     run_fix(tmp_path, apply=True)
 
     assert "execution_timeout=timedelta(1))" in dag_file.read_text(encoding="utf-8")
+
+
+DAG_BOUNDS: dict[str, dict[str, object]] = {"AIR-DET-002": {}, "AIR-DET-008": {}}
+
+
+@pytest.mark.parametrize("shape", [shape for shape in SHAPES if shape.startswith("dag_")])
+def test_a_fix_of_dag_settings_changes_no_other(tmp_path: Path, shape: str) -> None:
+    dag_file = _repository(tmp_path, shape, DAG_BOUNDS)
+    before = _read_dags(_source(shape))
+
+    run_fix(tmp_path, apply=True)
+
+    after = _read_dags(dag_file.read_text(encoding="utf-8"))
+    assert after.keys() == before.keys()
+    for key, value in before.items():
+        setting = key.rsplit(".", 1)[1]
+        if setting == "catchup":
+            assert after[key] == (UNKNOWN if value == UNKNOWN else False), key
+        elif setting != "tags":
+            assert after[key] == value, key
+        elif value != UNKNOWN:
+            # A tags fix adds the required keys, and keeps what was there.
+            added = set(cast(list[str], after[key])) - set(cast(list[str], value))
+            assert set(cast(list[str], value)) <= set(cast(list[str], after[key])), key
+            assert {tag.split(":")[0] for tag in added} <= {"domain", "owner"}, key
