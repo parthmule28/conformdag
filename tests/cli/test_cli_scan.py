@@ -1,11 +1,11 @@
-"""CLI output and diagnostic routing tests."""
+"""CLI scan, presentation, and error handling tests."""
 
 import hashlib
 import json
 import os
 from collections.abc import Callable
-from datetime import UTC, datetime
 from html.parser import HTMLParser
+from importlib import import_module
 from pathlib import Path
 from shutil import copyfile
 from types import SimpleNamespace
@@ -13,6 +13,8 @@ from typing import Any, NoReturn, TextIO, cast
 from unittest.mock import patch
 
 import pytest
+from cli_test_support import application_report as _application_report
+from cli_test_support import write_yaml as _write_yaml
 from ruamel.yaml import YAML
 from typer.core import TyperGroup, TyperOption
 from typer.main import get_command
@@ -30,385 +32,16 @@ from conformdag.application import (
 from conformdag.cli import app
 from conformdag.models import (
     AirflowProfile,
-    EnforcementType,
-    Finding,
-    FindingEvidence,
-    FindingLocation,
     FindingStatus,
     GateResult,
     ProjectRuntimeConfig,
     RunIssue,
-    RunMetadata,
     RuntimeObservation,
     ScanReport,
     SemanticAuditEvidence,
-    Severity,
 )
 from conformdag.runtime import RuntimePhaseError
 from conformdag.scan import SemanticProvider
-
-
-def _recording_which(result: str | None) -> tuple[Callable[[str], str | None], list[str]]:
-    calls: list[str] = []
-
-    def which(command: str) -> str | None:
-        calls.append(command)
-        return result
-
-    return which, calls
-
-
-def test_init_writes_quoted_scan_globs(tmp_path: Path) -> None:
-    result = CliRunner().invoke(app, ["init", "--path", str(tmp_path)])
-
-    assert result.exit_code == 0
-    config = (tmp_path / "conformdag.yaml").read_text(encoding="utf-8")
-    assert '"dags/**/*.py"' in config
-    assert "policy_pack: policies/pack.yaml" in config
-
-
-def test_policy_hash_prints_sha256_of_document(tmp_path: Path) -> None:
-    document = tmp_path / "standards.md"
-    document.write_text("hello\n", encoding="utf-8")
-
-    result = CliRunner().invoke(app, ["policy", "hash", str(document)])
-
-    assert result.exit_code == 0
-    assert result.stdout.strip() == hashlib.sha256(b"hello\n").hexdigest()
-
-
-def test_policy_new_rejects_unknown_kind() -> None:
-    result = CliRunner().invoke(app, ["policy", "new", "AIR-TST-999", "--kind", "nope"])
-
-    assert result.exit_code != 0
-    assert "unknown check kind" in result.stderr
-
-
-@pytest.mark.parametrize("kind", ["idempotence", "orchestration-boundary", "approved-abstractions"])
-def test_policy_new_rejects_non_executable_catalogue_kind(kind: str) -> None:
-    result = CliRunner().invoke(app, ["policy", "new", "AIR-TST-999", "--kind", kind])
-
-    assert result.exit_code != 0
-    assert "unknown check kind" in result.stderr
-
-
-def test_policy_configuration_delegates_to_catalogue(monkeypatch: pytest.MonkeyPatch) -> None:
-    import conformdag.cli.policy as cli_policy
-
-    expected = {"kind": "required-owner", "allowed_values": ["catalogue"]}
-    calls: list[str] = []
-
-    def fake_check_spec(kind: str) -> SimpleNamespace:
-        calls.append(kind)
-        assert kind == "effective-owner"
-        return SimpleNamespace(evaluator=object(), scaffold_factory=lambda: expected.copy())
-
-    monkeypatch.setattr(cli_policy, "check_spec", fake_check_spec)
-    policy_configuration = cast(Callable[[str], dict[str, object]], cli_policy.__dict__["_policy_configuration"])
-
-    assert policy_configuration("effective-owner") == expected
-    assert calls == ["effective-owner"]
-
-
-def test_policy_new_scaffolds_valid_policy_for_every_registered_kind(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from conformdag.evaluator import CHECK_EVALUATORS
-    from conformdag.models import Policy, PolicyPack
-    from conformdag.policy import validate_policy_provenance
-
-    document = tmp_path / "standards" / "dag-authoring.md"
-    document.parent.mkdir()
-    document.write_text(
-        "# DAG Authoring Standards\n\n## Execution safety\n\nUse safe defaults.\n",
-        encoding="utf-8",
-    )
-    monkeypatch.chdir(tmp_path)
-
-    for index, kind in enumerate(CHECK_EVALUATORS):
-        result = CliRunner().invoke(app, ["policy", "new", f"AIR-TST-{index:03d}", "--kind", kind])
-
-        assert result.exit_code == 0, result.stderr
-        block = YAML(typ="safe").load(result.stdout)  # pyright: ignore[reportUnknownMemberType]
-        policy = Policy.model_validate(block)
-        pack = PolicyPack(schema_version="1", id="test", version="1", policies=[policy])
-        assert (
-            validate_policy_provenance(
-                pack,
-                pack_path=tmp_path / "policies" / "pack.yaml",
-                repository_root=tmp_path,
-            )
-            == []
-        )
-        if kind == "ruff-air":
-            assert block["configuration"]["rules"] == ["AIR001", "AIR002", "AIR301", "AIR302", "AIR311", "AIR312"]
-
-
-def test_init_writes_workspace_scaffold(tmp_path: Path) -> None:
-    result = CliRunner().invoke(app, ["init", "--path", str(tmp_path)])
-
-    assert result.exit_code == 0
-    workspace = (tmp_path / "conformdag-workspace.yaml").read_text(encoding="utf-8")
-    assert "schema_version" in workspace
-    assert "policy_packs:" in workspace
-
-
-def test_doctor_reports_healthy_tmp_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    assert CliRunner().invoke(app, ["init", "--path", str(tmp_path)]).exit_code == 0
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("CONFORMDAG_PLATFORM_DSN", raising=False)
-    which, which_calls = _recording_which(None)
-    monkeypatch.setattr("conformdag.cli.utility.shutil.which", which)
-
-    result = CliRunner().invoke(app, ["doctor"])
-
-    assert which_calls == ["docker"]
-    assert result.exit_code == 0
-    assert "config" in result.stdout
-    assert "pack" in result.stdout
-    assert "WARN docker" in result.stdout
-
-
-def test_doctor_reports_platform_dsn_reachability(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    assert CliRunner().invoke(app, ["init", "--path", str(tmp_path)]).exit_code == 0
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("CONFORMDAG_PLATFORM_DSN", f"sqlite:///{tmp_path / 'platform.db'}")
-    which, which_calls = _recording_which("/usr/bin/docker")
-    monkeypatch.setattr("conformdag.cli.utility.shutil.which", which)
-
-    result = CliRunner().invoke(app, ["doctor"])
-
-    assert which_calls == ["docker"]
-    assert result.exit_code == 0
-    assert "platform-dsn" in result.stdout
-    assert "reachable" in result.stdout
-
-
-def test_doctor_uses_configured_policy_pack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "policies").mkdir()
-    (tmp_path / "configured").mkdir()
-    _write_yaml(
-        tmp_path / "policies" / "pack.yaml",
-        {"schema_version": "1", "id": "implicit", "version": "1", "policies": []},
-    )
-    _write_yaml(
-        tmp_path / "configured" / "pack.yaml",
-        {"schema_version": "1", "id": "configured", "version": "1", "policies": []},
-    )
-    (tmp_path / "conformdag.yaml").write_text(
-        'config_version: "1"\nscan:\n  policy_pack: configured/pack.yaml\n', encoding="utf-8"
-    )
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("CONFORMDAG_PLATFORM_DSN", raising=False)
-    which, which_calls = _recording_which("/usr/bin/docker")
-    monkeypatch.setattr("conformdag.cli.utility.shutil.which", which)
-
-    result = CliRunner().invoke(app, ["doctor"])
-
-    assert which_calls == ["docker"]
-    assert result.exit_code == 0
-    assert "PASS pack: configured 1" in result.stdout
-
-
-def test_doctor_accepts_the_real_org_pack(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(Path(__file__).resolve().parents[1])
-    monkeypatch.delenv("CONFORMDAG_PLATFORM_DSN", raising=False)
-    which, which_calls = _recording_which("/usr/bin/docker")
-    monkeypatch.setattr("conformdag.cli.utility.shutil.which", which)
-
-    result = CliRunner().invoke(app, ["doctor"])
-
-    assert which_calls == ["docker"]
-    assert result.exit_code == 0, result.stderr
-    assert "PASS pack: conformdag-default" in result.stdout
-
-
-def test_doctor_reports_unknown_hybrid_deterministic_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "policies").mkdir()
-    standards = tmp_path / "standards" / "dag-authoring.md"
-    standards.parent.mkdir()
-    standards.write_text("# DAG Authoring Standards\n\n## Ownership and metadata\n", encoding="utf-8")
-    content_hash = hashlib.sha256(standards.read_text(encoding="utf-8").encode("utf-8")).hexdigest()
-    _write_yaml(
-        tmp_path / "policies" / "pack.yaml",
-        {
-            "schema_version": "1",
-            "id": "hybrid-pack",
-            "version": "1",
-            "policies": [
-                {
-                    "id": "AIR-TST-900",
-                    "title": "Hybrid policy",
-                    "version": "1.0.0",
-                    "status": "ACTIVE",
-                    "severity": "medium",
-                    "airflow_profiles": ["3.3.0"],
-                    "ownership": {"owner": "platform"},
-                    "source": {
-                        "document": "standards/dag-authoring.md",
-                        "section": "Ownership and metadata",
-                        "version": "1",
-                        "content_hash": content_hash,
-                    },
-                    "invariant": "Hybrid checks use registered deterministic evaluators.",
-                    "safe_path": "Use a registered deterministic check.",
-                    "enforcement": {
-                        "type": "hybrid",
-                        "deterministic_checks": ["unknown-hybrid"],
-                        "model_check": True,
-                    },
-                    "configuration": {"kind": "required-owner", "allowed_values": ["platform"]},
-                }
-            ],
-        },
-    )
-    (tmp_path / "conformdag.yaml").write_text('config_version: "1"\n', encoding="utf-8")
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("CONFORMDAG_PLATFORM_DSN", raising=False)
-    which, which_calls = _recording_which("/usr/bin/docker")
-    monkeypatch.setattr("conformdag.cli.utility.shutil.which", which)
-
-    result = CliRunner().invoke(app, ["doctor"])
-
-    assert which_calls == ["docker"]
-    assert result.exit_code == 1
-    assert "unknown deterministic check 'unknown-hybrid'" in result.stdout
-
-
-def test_baseline_set_reports_platform_initialization_sqlalchemy_error(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from sqlalchemy.exc import SQLAlchemyError
-
-    monkeypatch.setenv("CONFORMDAG_PLATFORM_DSN", "sqlite:///platform.db")
-    monkeypatch.setenv("CONFORMDAG_PLATFORM_TOKEN", "secret-token")
-
-    def fail_initialize_session_factory(_dsn: str) -> NoReturn:
-        raise SQLAlchemyError("migration failed")
-
-    monkeypatch.setattr(
-        "conformdag.platform.persistence.migrations.initialize_session_factory",
-        fail_initialize_session_factory,
-    )
-
-    result = CliRunner().invoke(app, ["baseline", "set", "scan1"])
-
-    assert result.exit_code == 2
-    assert "migration failed" in result.stderr
-
-
-def test_doctor_fails_when_configured_platform_dsn_is_unreachable(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    assert CliRunner().invoke(app, ["init", "--path", str(tmp_path)]).exit_code == 0
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("CONFORMDAG_PLATFORM_DSN", "postgresql://invalid-host.invalid/conformdag")
-    which, which_calls = _recording_which("/usr/bin/docker")
-    monkeypatch.setattr("conformdag.cli.utility.shutil.which", which)
-
-    result = CliRunner().invoke(app, ["doctor"])
-
-    assert which_calls == ["docker"]
-    assert result.exit_code == 1
-    assert "FAIL platform-dsn" in result.stdout
-
-
-def test_baseline_set_marks_scan_in_platform_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from conformdag.platform.db import RepositoryRow, ScanRow, initialize_session_factory
-
-    dsn = f"sqlite:///{tmp_path / 'platform.db'}"
-    monkeypatch.setenv("CONFORMDAG_PLATFORM_DSN", dsn)
-    monkeypatch.setenv("CONFORMDAG_PLATFORM_TOKEN", "secret-token")
-    factory = initialize_session_factory(dsn)
-    with factory() as session:
-        session.add(RepositoryRow(id="repo1", name="core-dags", path=str(tmp_path)))
-        session.add(ScanRow(id="scan1", repository_id="repo1", status="succeeded", complete=True))
-        session.commit()
-
-    result = CliRunner().invoke(app, ["baseline", "set", "scan1"])
-
-    assert result.exit_code == 0
-    assert "baseline set" in result.stdout
-    with factory() as session:
-        repository = session.get(RepositoryRow, "repo1")
-        assert repository is not None
-        assert repository.baseline_scan_id == "scan1"
-
-
-def test_baseline_eligibility_rejects_ineligible_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from conformdag.platform.db import RepositoryRow, ScanRow, initialize_session_factory
-
-    dsn = f"sqlite:///{tmp_path / 'platform.db'}"
-    monkeypatch.setenv("CONFORMDAG_PLATFORM_DSN", dsn)
-    monkeypatch.setenv("CONFORMDAG_PLATFORM_TOKEN", "secret-token")
-    factory = initialize_session_factory(dsn)
-    with factory() as session:
-        session.add(RepositoryRow(id="repo1", name="core-dags", path=str(tmp_path)))
-        for status in ("queued", "failed", "cancelled"):
-            session.add(ScanRow(id=f"scan-{status}", repository_id="repo1", status=status))
-        session.add(ScanRow(id="scan-incomplete", repository_id="repo1", status="succeeded", complete=False))
-        session.commit()
-
-    for scan_id in ("scan-queued", "scan-failed", "scan-cancelled", "scan-incomplete"):
-        result = CliRunner().invoke(app, ["baseline", "set", scan_id])
-
-        assert result.exit_code == 2
-        assert "eligible" in result.stderr
-        assert result.stderr.count("error:") == 1, "intentional exits must not be re-caught and re-failed"
-
-    with factory() as session:
-        repository = session.get(RepositoryRow, "repo1")
-        assert repository is not None
-        assert repository.baseline_scan_id is None
-
-
-def test_baseline_set_missing_scan_reports_single_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from conformdag.platform.db import RepositoryRow, initialize_session_factory
-
-    dsn = f"sqlite:///{tmp_path / 'platform.db'}"
-    monkeypatch.setenv("CONFORMDAG_PLATFORM_DSN", dsn)
-    monkeypatch.setenv("CONFORMDAG_PLATFORM_TOKEN", "secret-token")
-    factory = initialize_session_factory(dsn)
-    with factory() as session:
-        session.add(RepositoryRow(id="repo1", name="core-dags", path=str(tmp_path)))
-        session.commit()
-
-    result = CliRunner().invoke(app, ["baseline", "set", "missing-scan"])
-
-    assert result.exit_code == 2
-    assert result.stderr.count("error:") == 1
-    assert "scan not found: missing-scan" in result.stderr
-
-
-def test_validate_policies_accepts_bundled_community_alias() -> None:
-    result = CliRunner().invoke(app, ["validate-policies", "--path", "community"])
-
-    assert result.exit_code == 0
-    assert "valid policy pack: conformdag-community" in result.stdout
-
-
-def test_validate_policies_rejects_unknown_gate_policy_references(tmp_path: Path) -> None:
-    (tmp_path / "policies").mkdir()
-    (tmp_path / "standards").mkdir()
-    (tmp_path / "standards/dag-authoring.md").write_text("# DAG Authoring Standards\n", encoding="utf-8")
-    (tmp_path / "policies/pack.yaml").write_text(
-        "schema_version: '1'\n"
-        "id: x\n"
-        "version: '1'\n"
-        "policies: []\n"
-        "quality_gates:\n"
-        "  - id: default\n"
-        "    rules:\n"
-        "      - type: always-block\n"
-        "        policy_ids: [AIR-DET-999]\n",
-        encoding="utf-8",
-    )
-    (tmp_path / "conformdag.yaml").write_text('config_version: "1"\n', encoding="utf-8")
-
-    result = CliRunner().invoke(app, ["validate-policies", "--path", str(tmp_path / "policies" / "pack.yaml")])
-
-    assert result.exit_code != 0
-    assert "AIR-DET-999" in result.stderr
 
 
 def test_scan_fails_closed_on_unknown_check(tmp_path: Path) -> None:
@@ -420,41 +53,6 @@ def test_scan_fails_closed_on_unknown_check(tmp_path: Path) -> None:
     result = CliRunner().invoke(
         app, ["scan", "--path", str(root), "--policy-pack", str(root / "pack.yaml"), "--format", "json"]
     )
-
-    assert result.exit_code == 2
-    assert "unknown deterministic check" in result.stderr
-
-
-def test_validate_policies_fails_closed_on_unknown_check(tmp_path: Path) -> None:
-    (tmp_path / "policies").mkdir()
-    (tmp_path / "standards").mkdir()
-    content = "# DAG Authoring Standards\n\n## Ownership and metadata\n"
-    (tmp_path / "standards/dag-authoring.md").write_text(content, encoding="utf-8")
-    content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
-    (tmp_path / "policies/pack.yaml").write_text(
-        "schema_version: '1'\n"
-        "id: x\n"
-        "version: '1'\n"
-        "policies:\n"
-        "  - id: AIR-TST-901\n"
-        "    title: Owner policy\n"
-        "    version: '1.0.0'\n"
-        "    status: ACTIVE\n"
-        "    severity: high\n"
-        "    airflow_profiles: ['3.3.0']\n"
-        "    ownership: {owner: platform}\n"
-        "    source:\n"
-        "      document: standards/dag-authoring.md\n"
-        "      section: Ownership and metadata\n"
-        f"      content_hash: '{content_hash}'\n"
-        "    invariant: Every DAG declares an owner.\n"
-        "    safe_path: An owner is present.\n"
-        "    enforcement: {type: deterministic, deterministic_checks: [missing-check]}\n"
-        "    configuration: {kind: required-owner, allowed_values: [platform]}\n",
-        encoding="utf-8",
-    )
-
-    result = CliRunner().invoke(app, ["validate-policies", "--path", str(tmp_path / "policies" / "pack.yaml")])
 
     assert result.exit_code == 2
     assert "unknown deterministic check" in result.stderr
@@ -584,17 +182,6 @@ def test_runtime_execution_failure_is_a_structured_incomplete_report() -> None:
     assert payload["issues"][-1]["message"] == "Docker daemon is unavailable"
 
 
-def test_agent_run_preserves_blocked_verifier_as_cli_failure(tmp_path: Path) -> None:
-    from conformdag.agent import AgentOutcome
-
-    blocked = AgentOutcome(changed=True, diff="verified diff", blocked=True)
-    with patch("conformdag.agent.run_agent_pipeline", return_value=blocked):
-        result = CliRunner().invoke(app, ["agent", "run", "--path", str(tmp_path), "--no-verifier"])
-
-    assert result.exit_code == 1
-    assert "pull request blocked by verifier verdict" in result.stderr
-
-
 def test_scan_exits_three_when_static_evaluation_is_unresolved(tmp_path: Path) -> None:
     (tmp_path / "policies").mkdir()
     (tmp_path / "standards").mkdir()
@@ -692,87 +279,6 @@ def test_semantic_scan_rejects_non_loopback_plain_http() -> None:
 
     assert result.exit_code == 2
     assert "must use HTTPS" in result.output
-
-
-def test_policy_show_is_human_readable() -> None:
-    result = CliRunner().invoke(
-        app,
-        ["policy", "show", "AIR-DET-001", "--path", "policies/pack.yaml"],
-    )
-
-    assert result.exit_code == 0
-    assert "ID: AIR-DET-001" in result.stdout
-    assert "Enforcement: deterministic" in result.stdout
-
-
-def test_policy_review_contains_contract_and_provenance() -> None:
-    result = CliRunner().invoke(
-        app,
-        ["policy", "review", "AIR-DET-001", "--path", "policies/pack.yaml"],
-    )
-
-    assert result.exit_code == 0
-    assert "Policy review: AIR-DET-001" in result.stdout
-    assert "Invariant:" in result.stdout
-    assert "content hash:" in result.stdout
-    assert "Enforcement configuration:" in result.stdout
-
-
-def test_policy_explain_is_machine_readable_json() -> None:
-    result = CliRunner().invoke(
-        app,
-        ["policy", "explain", "AIR-DET-001", "--path", "policies/pack.yaml"],
-    )
-
-    assert result.exit_code == 0
-    payload = json.loads(result.stdout)
-    assert payload["id"] == "AIR-DET-001"
-    assert result.stderr == ""
-    alias = CliRunner().invoke(app, ["explain", "AIR-DET-001", "--path", "policies/pack.yaml"])
-    assert alias.exit_code == 0
-    assert alias.stdout_bytes == result.stdout_bytes
-    assert alias.stderr == ""
-
-
-def test_legacy_explain_matches_policy_explain_bytes(tmp_path: Path) -> None:
-    cases = (
-        ("AIR-DET-001", Path("policies/pack.yaml"), 0),
-        ("AIR-TST-MISSING", Path("policies/pack.yaml"), 2),
-        ("AIR-DET-001", tmp_path / "missing-pack.yaml", 2),
-    )
-
-    for policy_id, pack_path, expected_exit_code in cases:
-        path_argument = pack_path.as_posix()
-        legacy = CliRunner().invoke(app, ["explain", policy_id, "--path", path_argument])
-        canonical = CliRunner().invoke(app, ["policy", "explain", policy_id, "--path", path_argument])
-
-        assert legacy.exit_code == canonical.exit_code == expected_exit_code
-        assert legacy.stdout_bytes == canonical.stdout_bytes
-        assert legacy.stderr_bytes == canonical.stderr_bytes
-
-
-def test_policy_reference_describes_outcomes_and_supports_json() -> None:
-    result = CliRunner().invoke(app, ["policy", "reference", "outcomes"])
-
-    assert result.exit_code == 0
-    assert "Outcomes" in result.stdout
-    assert "NEEDS_REVIEW" in result.stdout
-    assert result.stderr == ""
-
-    machine = CliRunner().invoke(
-        app,
-        ["policy", "reference", "runtime", "--format", "json"],
-    )
-
-    assert machine.exit_code == 0
-    assert json.loads(machine.stdout)["runtime"][0]["key"] == "manifest"
-    assert machine.stderr == ""
-    assert machine.stdout == json.dumps(json.loads(machine.stdout), indent=2, sort_keys=True) + "\n"
-
-
-def _write_yaml(path: Path, payload: dict[str, Any]) -> None:
-    with path.open("w", encoding="utf-8") as handle:
-        YAML(typ="safe").dump(payload, handle)  # pyright: ignore[reportUnknownMemberType]
 
 
 def _write_gate_repo(tmp_path: Path, *, with_gate: bool, owner: str | None, count: int = 1) -> Path:
@@ -977,37 +483,6 @@ def test_scan_incomplete_report_does_not_embed_gate_result(tmp_path: Path) -> No
     report = json.loads(result.stdout)
     assert report["complete"] is False
     assert report["gate_result"] is None
-
-
-def _application_report(*, include_finding: bool = False) -> ScanReport:
-    findings = (
-        [
-            Finding(
-                policy_id="AIR-TST-001",
-                policy_version="1.0.0",
-                status=FindingStatus.PASS,
-                severity=Severity.HIGH,
-                enforcement=EnforcementType.DETERMINISTIC,
-                location=FindingLocation(file=Path("dags/dag.py"), start_line=1),
-                evidence=FindingEvidence(text="DAG owner='sensitive-value'", start_line=1),
-                fingerprint="f" * 64,
-            )
-        ]
-        if include_finding
-        else []
-    )
-    return ScanReport(
-        complete=True,
-        result_fingerprint="application-service-fingerprint",
-        findings=findings,
-        issues=[],
-        run=RunMetadata(
-            tool_version="test",
-            policy_pack_id="test-pack",
-            policy_pack_version="1",
-            timestamp=datetime(2026, 1, 1, tzinfo=UTC),
-        ),
-    )
 
 
 @pytest.mark.parametrize(
@@ -1387,6 +862,8 @@ def test_scan_semantic_adapter_uses_effective_values_and_api_key_at_adapter_boun
 
 
 _C29_MODEL_ENV = "TEST_BYOK"
+
+
 _C29_MODEL_VALUE = "demo-key"
 
 
@@ -1850,9 +1327,11 @@ def test_scan_no_evidence_does_not_mutate_application_report_or_fingerprint(
 
 
 def _c18_cli_report() -> ScanReport:
-    from tests.reporting.fixtures import fixed_report
-
-    return fixed_report()
+    # The repository root is not on sys.path under pytest's prepend import mode, so ``tests.reporting``
+    # only resolved after an earlier Alembic migration test had prepended the working directory.
+    # The ``tests/`` directory is always on sys.path, which makes ``reporting`` importable in any order.
+    fixtures = import_module("reporting.fixtures")
+    return cast(ScanReport, fixtures.fixed_report())
 
 
 class _RecordingHTMLParser(HTMLParser):
@@ -2789,144 +2268,3 @@ def test_scan_output_write_failure_remains_outside_typed_translation(
 
     if not isinstance(result.exception, RuntimeError) or result.stderr:
         pytest.fail("unexpected output-write error was translated or summarized", pytrace=False)
-
-
-@pytest.mark.parametrize("output_format", ["markdown", "json"])
-@pytest.mark.parametrize("write_file", [False, True], ids=["stdout", "file"])
-def test_agent_policy_review_preserves_exact_output(tmp_path: Path, output_format: str, write_file: bool) -> None:
-    from conformdag.agent import aggregate_reports, draft_proposal, proposal_json
-
-    report = _application_report(include_finding=True)
-    source = tmp_path / "scan.json"
-    source.write_text(report.model_dump_json(), encoding="utf-8")
-    destination = tmp_path / "proposal"
-    args = ["agent", "policy-review", str(source), "--pack-id", "fixture-pack", "--format", output_format]
-    if write_file:
-        args.extend(["--output", str(destination)])
-
-    result = CliRunner().invoke(app, args)
-
-    assert result.exit_code == 0
-    assert result.stderr == ""
-    aggregate = aggregate_reports([report])
-    expected = proposal_json(aggregate) if output_format == "json" else draft_proposal(aggregate, "fixture-pack")
-    payload = destination.read_bytes() if write_file else result.stdout_bytes
-    assert payload == expected.encode("utf-8")
-    if write_file:
-        assert result.stdout_bytes == b""
-    if output_format == "json":
-        assert isinstance(json.loads(payload), dict)
-
-
-@pytest.mark.parametrize("passed", [True, False], ids=["pass", "failure"])
-@pytest.mark.parametrize("write_file", [False, True], ids=["stdout", "file"])
-def test_benchmark_routes_json_before_optional_technical_report(tmp_path: Path, passed: bool, write_file: bool) -> None:
-    from conformdag.benchmark import BenchmarkRunResult, render_benchmark_report
-
-    run = BenchmarkRunResult("fixture", "1", "fixture-id", 1, int(passed), int(not passed), [], {}, [], [])
-    expected = (json.dumps(run.as_dict(), indent=2, sort_keys=True) + "\n").encode("utf-8")
-    destination = tmp_path / "benchmark.json"
-    technical = tmp_path / "technical.md"
-
-    def render_technical(result: BenchmarkRunResult) -> str:
-        if write_file:
-            assert destination.read_bytes() == expected
-        return render_benchmark_report(result)
-
-    args = ["benchmark", "--technical-report", str(technical)]
-    if write_file:
-        args.extend(["--output", str(destination)])
-    with (
-        patch("conformdag.cli.benchmark.run_deterministic_benchmark", return_value=run),
-        patch("conformdag.cli.benchmark.render_benchmark_report", side_effect=render_technical),
-    ):
-        result = CliRunner().invoke(app, args)
-        assert result.exit_code == (0 if passed else 1)
-        assert result.stderr == ""
-        assert (destination.read_bytes() if write_file else result.stdout_bytes) == expected
-        if write_file:
-            assert result.stdout_bytes == b""
-        assert technical.read_bytes() == render_benchmark_report(run).encode("utf-8")
-
-        if not write_file:
-            args[-1] = str(tmp_path / "missing" / "technical.md")
-            write_failure = CliRunner().invoke(app, args)
-            assert isinstance(write_failure.exception, FileNotFoundError)
-            assert write_failure.stdout_bytes == expected
-            assert write_failure.stderr == ""
-
-
-def test_fix_dry_run_with_residuals_keeps_sources_and_exits_zero(
-    tmp_path: Path, build_repository: Callable[[Path], Path]
-) -> None:
-    root = build_repository(tmp_path)
-    dynamic_dag = root / "dags/var_tags.py"
-    dynamic_dag.write_text(
-        "from airflow import DAG\nTAGS = ['a']\ndag = DAG(dag_id='var', tags=TAGS)\n", encoding="utf-8"
-    )
-    before = {path: path.read_bytes() for path in (root / "dags").glob("*.py")}
-
-    result = CliRunner().invoke(app, ["fix", "--path", str(root), "--policy-pack", str(root / "policies/pack.yaml")])
-
-    assert result.exit_code == 0
-    assert "residual: AIR-DET-002 dags/var_tags.py" in result.stderr
-    assert "fix dry-run:" in result.stderr
-    assert "residual:" not in result.stdout
-    assert {path: path.read_bytes() for path in before} == before
-
-
-def test_pack_pull_routes_success_and_failure(tmp_path: Path) -> None:
-    from conformdag.packpull import PackPullError, PulledPack
-
-    source = "https://example.invalid/pack"
-    path = tmp_path / "demo"
-    pulled = PulledPack("demo", path, source, "fixture-ref")
-    args = ["pack", "pull", source, "--name", "demo", "--cache-root", str(tmp_path)]
-    with patch("conformdag.packpull.pull_pack", return_value=pulled) as pull:
-        result = CliRunner().invoke(app, args)
-    pull.assert_called_once_with(source, cache_root=tmp_path, name="demo")
-    assert result.exit_code == 0
-    assert result.stdout == (
-        f"pulled demo at fixture-ref -> {path}\n"
-        "re-pull to update; committing and tagging the pack stays a git operation\n"
-    )
-    assert result.stderr == ""
-
-    with patch("conformdag.packpull.pull_pack", side_effect=PackPullError("fixture pack rejected")):
-        failure = CliRunner().invoke(app, args)
-    assert failure.exit_code == 2
-    assert failure.stdout == ""
-    assert failure.stderr == "error: fixture pack rejected\n"
-
-
-@pytest.mark.parametrize("command", ["serve", "worker"])
-def test_platform_command_preserves_startup_and_error_channels(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str
-) -> None:
-    database = tmp_path / "platform.db"
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("CONFORMDAG_PLATFORM_DSN", f"sqlite:///{database}")
-    with patch("uvicorn.run") as serve, patch("conformdag.platform.worker.run_worker") as worker:
-        result = CliRunner().invoke(app, [command])
-    assert result.exit_code == 0
-    assert result.stdout == ""
-    assert database.is_file()
-    if command == "serve":
-        assert result.stderr == ""
-        assert serve.call_count == 1
-        assert serve.call_args.kwargs == {"host": "127.0.0.1", "port": 8642, "log_level": "info"}
-        worker.assert_not_called()
-    else:
-        assert result.stderr == "platform worker started\n"
-        assert worker.call_count == 1
-        assert worker.call_args.args[1] == f"sqlite:///{database}"
-        serve.assert_not_called()
-
-    startup_error = OSError("fixture startup failure")
-    with patch(
-        "conformdag.platform.persistence.migrations.initialize_session_factory",
-        side_effect=startup_error,
-    ):
-        failure = CliRunner().invoke(app, [command])
-    assert failure.exception is startup_error
-    assert failure.stdout == failure.stderr == ""
