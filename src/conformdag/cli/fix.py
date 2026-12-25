@@ -46,8 +46,9 @@ def fix(
         )
     for item in outcome.residuals:
         reason = " ".join(item.reason.split())
+        where = f"{item.path}:{item.line}" if item.line else item.path
         typer.echo(
-            f"residual: {item.policy_id} {item.path} [{item.fix_kind}] unresolved after {item.iterations} iteration(s)"
+            f"residual: {item.policy_id} {where} [{item.fix_kind}] unresolved after {item.iterations} iteration(s)"
             + (f": {reason}" if reason else ""),
             err=True,
         )

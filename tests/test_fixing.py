@@ -4,7 +4,7 @@ import ast
 from collections.abc import Callable
 from pathlib import Path
 from runpy import run_path
-from typing import cast
+from typing import Literal, cast
 
 import pytest
 from typer.testing import CliRunner
@@ -34,7 +34,6 @@ from conformdag.fixing.codemods import (
     generate_spans,
     timedelta_import_span,
 )
-from conformdag.fixing.engine import ResidualFailure
 from conformdag.fixing.specs import EditSpan, apply_spans
 from conformdag.models import (
     AirflowProfile,
@@ -55,6 +54,7 @@ from conformdag.models import (
     RequiredOwnerConfig,
     RequiredTagsConfig,
     RetryBoundsConfig,
+    RunIssue,
     ScanReport,
     Severity,
 )
@@ -162,7 +162,7 @@ def test_dry_run_writes_nothing_and_prints_verified_diff(
     assert "+        retries=5," in patch.diff
     assert 'default_args={"owner": "analytics"}' in patch.updated
     assert "timedelta(seconds=86400)" in patch.updated
-    assert "tags=['domain:analytics', 'owner']" in patch.updated
+    assert 'tags=["domain:analytics", "owner:analytics"]' in patch.updated
     assert outcome.clean
     assert outcome.verification_report is not None
     residual_policies = [
@@ -598,7 +598,11 @@ def _owner_payload(value: str = "platform") -> RemediationPayload:
 
 def _with_owner(body: str, value: str = "platform") -> str:
     source = f"from airflow import DAG\n{body}\n"
-    spans = fix_owner(source, _owner_payload(value))
+    line = next(number for number, text in enumerate(source.split("\n"), 1) if "DAG(" in text)
+    payload = _owner_payload(value).model_copy(
+        update={"target": RemediationTarget(line=line, column=0, enclosing="dag", node="dag-call")}
+    )
+    spans = fix_owner(source, payload)
     assert spans is not None
     updated = apply_spans(source, spans)
     ast.parse(updated)
@@ -761,6 +765,34 @@ def test_owner_codemod_refuses_when_two_dag_calls_match_the_finding(body: str) -
         _fix_owner_of(body, 1, "platform")
 
 
+@pytest.mark.parametrize(
+    ("fix_kind", "kwarg", "value", "node"),
+    [
+        pytest.param("required-owner", "default_args", "platform", "dag-call", id="owner"),
+        pytest.param("required-tags", "tags", '["x"]', "dag-call", id="tags"),
+        pytest.param("catchup-policy", "catchup", "False", "dag-call", id="catchup"),
+        pytest.param("execution-timeout", "execution_timeout", "60", "task-call", id="timeout"),
+        pytest.param("retry-bounds", "retries", "5", "task-call", id="retries"),
+    ],
+)
+def test_no_codemod_edits_a_call_that_is_not_on_the_reported_line(
+    fix_kind: str, kwarg: str, value: str, node: Literal["dag-call", "task-call"]
+) -> None:
+    source = (
+        "from airflow import DAG\n\nwith DAG('a', catchup=True):\n    BashOperator(task_id='t', retries=50)\n\n"
+        "    @task(retries=50)\n    def flow():\n        pass\n"
+    )
+    payload = RemediationPayload(
+        fix_kind=fix_kind,
+        action=RemediationAction.ADD_OWNER if fix_kind == "required-owner" else RemediationAction.ADD_KWARG,
+        kwarg=kwarg,
+        value=value,
+        target=RemediationTarget(line=2, enclosing="t" if node == "task-call" else "a", node=node),
+    )
+
+    assert generate_spans(source, payload) is None
+
+
 def test_tags_codemod_extends_existing_list_and_rejects_non_list() -> None:
     source = "from airflow import DAG\ndag = DAG(dag_id='x', tags=['a'])\n"
     payload = RemediationPayload(
@@ -772,8 +804,8 @@ def test_tags_codemod_extends_existing_list_and_rejects_non_list() -> None:
 
     spans = fix_tags(source, payload)
     assert spans is not None
-    non_list = fix_tags("from airflow import DAG\ndag = DAG(dag_id='x', tags=TAGS)\n", payload)
-    assert non_list is None
+    with pytest.raises(CodemodRefusal, match="not a list literal"):
+        fix_tags("from airflow import DAG\ndag = DAG(dag_id='x', tags=TAGS)\n", payload)
     bad_value = fix_tags(source, payload.model_copy(update={"value": "not-json"}))
     assert bad_value is None
 
@@ -798,6 +830,16 @@ def test_timedelta_import_span_positions() -> None:
     assert timedelta_import_span(shebang_only).start_line == 2
     plain = "x = 1\n"
     assert timedelta_import_span(plain).start_line == 1
+    for source, line in (
+        ('"""d"""\nfrom __future__ import annotations\nimport os\nx = 1\n', 4),
+        ('"""d"""\nfrom a import b; X = 1\ny = 2\n', 3),
+        ("from a import b; x = timedelta(1)\n", 1),
+        ("X = 1\nimport os\nimport sys\n\nimport json\n", 6),
+        ("import os\n\n\n@dag\ndef f():\n    pass\n", 2),
+        ("@dag\ndef f():\n    pass\n", 1),
+        ("# about x\nx = timedelta(1)\nimport os\n", 2),
+    ):
+        assert timedelta_import_span(source).start_line == line, source
 
 
 def test_move_statement_handles_last_line_and_invalid_targets() -> None:
@@ -920,15 +962,15 @@ def test_patch_candidates_converts_overlapping_spans_into_residuals(
     monkeypatch.setattr(engine_module, "timedelta_import_span", import_span)
 
     patch_candidates = cast(
-        "Callable[[dict[str, str], dict[str, str], dict[str, list[Finding]], int], tuple[dict[str, str], list[ResidualFailure]]]",
+        "Callable[[dict[str, str], dict[str, str], dict[str, list[Finding]]], tuple[dict[str, str], list[tuple[str, Finding, str]]]]",
         engine_module.__dict__["_patch_candidates"],
     )
-    candidates, residuals = patch_candidates(original, {}, {"dags/a.py": [finding]}, 1)
+    candidates, refusals = patch_candidates(original, {}, {"dags/a.py": [finding]})
 
     assert candidates == {}
-    assert len(residuals) == 1
-    assert residuals[0].policy_id == "AIR-TST-001"
-    assert "overlap" in residuals[0].reason
+    [(_, refused, reason)] = refusals
+    assert refused.policy_id == "AIR-TST-001"
+    assert "overlap" in reason
 
 
 def test_patch_candidates_deduplicates_identical_spans(
@@ -965,12 +1007,12 @@ def test_patch_candidates_deduplicates_identical_spans(
     monkeypatch.setattr(engine_module, "timedelta_import_span", import_span)
 
     patch_candidates = cast(
-        "Callable[[dict[str, str], dict[str, str], dict[str, list[Finding]], int], tuple[dict[str, str], list[ResidualFailure]]]",
+        "Callable[[dict[str, str], dict[str, str], dict[str, list[Finding]]], tuple[dict[str, str], list[tuple[str, Finding, str]]]]",
         engine_module.__dict__["_patch_candidates"],
     )
-    candidates, residuals = patch_candidates(original, {}, {"dags/a.py": [finding]}, 1)
+    candidates, refusals = patch_candidates(original, {}, {"dags/a.py": [finding]})
 
-    assert not residuals
+    assert not refusals
     assert candidates["dags/a.py"].count("owner='platform'") == 1
 
 
@@ -1010,14 +1052,14 @@ def test_patch_candidates_converts_distinct_insertions_at_same_offset_into_resid
     monkeypatch.setattr(engine_module, "timedelta_import_span", import_span)
 
     patch_candidates = cast(
-        "Callable[[dict[str, str], dict[str, str], dict[str, list[Finding]], int], tuple[dict[str, str], list[ResidualFailure]]]",
+        "Callable[[dict[str, str], dict[str, str], dict[str, list[Finding]]], tuple[dict[str, str], list[tuple[str, Finding, str]]]]",
         engine_module.__dict__["_patch_candidates"],
     )
-    candidates, residuals = patch_candidates(original, {}, {"dags/a.py": [finding]}, 1)
+    candidates, refusals = patch_candidates(original, {}, {"dags/a.py": [finding]})
 
     assert candidates == {}
-    assert len(residuals) == 1
-    assert "conflicting edit spans" in residuals[0].reason
+    [(_, _, reason)] = refusals
+    assert "conflicting edit spans" in reason
 
 
 def test_patch_candidates_applies_findings_sequentially_with_distinct_anchors() -> None:
@@ -1058,15 +1100,15 @@ def test_patch_candidates_applies_findings_sequentially_with_distinct_anchors() 
     )
 
     patch_candidates = cast(
-        "Callable[[dict[str, str], dict[str, str], dict[str, list[Finding]], int], tuple[dict[str, str], list[ResidualFailure]]]",
+        "Callable[[dict[str, str], dict[str, str], dict[str, list[Finding]]], tuple[dict[str, str], list[tuple[str, Finding, str]]]]",
         engine_module.__dict__["_patch_candidates"],
     )
-    candidates, residuals = patch_candidates(original, {}, {"dags/a.py": [owner_finding, tags_finding]}, 1)
+    candidates, refusals = patch_candidates(original, {}, {"dags/a.py": [owner_finding, tags_finding]})
 
-    assert not residuals
+    assert not refusals
     assert candidates == {
         "dags/a.py": (
-            "from airflow import DAG\ndag = DAG(dag_id='x', default_args={\"owner\": \"platform\"}, tags=['domain:data'])\n"
+            'from airflow import DAG\ndag = DAG(dag_id=\'x\', default_args={"owner": "platform"}, tags=["domain:data"])\n'
         )
     }
 
@@ -1104,14 +1146,22 @@ def test_patch_candidates_converts_codemod_parse_failures_into_residuals(
     monkeypatch.setattr(engine_module, "timedelta_import_span", import_span)
 
     patch_candidates = cast(
-        "Callable[[dict[str, str], dict[str, str], dict[str, list[Finding]], int], tuple[dict[str, str], list[ResidualFailure]]]",
+        "Callable[[dict[str, str], dict[str, str], dict[str, list[Finding]]], tuple[dict[str, str], list[tuple[str, Finding, str]]]]",
         engine_module.__dict__["_patch_candidates"],
     )
-    candidates, residuals = patch_candidates(original, {}, {"dags/a.py": [finding]}, 1)
+    candidates, refusals = patch_candidates(original, {}, {"dags/a.py": [finding]})
 
     assert candidates == {}
-    assert len(residuals) == 1
-    assert residuals[0].reason == "codemod could not parse the current source"
+    [(_, _, reason)] = refusals
+    assert reason == "codemod could not parse the current source; make the change by hand"
+
+    def generate_nothing(_source: str, _payload: RemediationPayload) -> None:
+        return None
+
+    monkeypatch.setattr(engine_module, "generate_spans", generate_nothing)
+    _, [(_, _, reason)] = patch_candidates(original, {}, {"dags/a.py": [finding]})
+
+    assert reason == "no edit fits the reported call; make the change by hand"
 
 
 def test_patch_candidates_converts_equal_coordinate_replacements_into_residuals(
@@ -1150,14 +1200,14 @@ def test_patch_candidates_converts_equal_coordinate_replacements_into_residuals(
     monkeypatch.setattr(engine_module, "timedelta_import_span", import_span)
 
     patch_candidates = cast(
-        "Callable[[dict[str, str], dict[str, str], dict[str, list[Finding]], int], tuple[dict[str, str], list[ResidualFailure]]]",
+        "Callable[[dict[str, str], dict[str, str], dict[str, list[Finding]]], tuple[dict[str, str], list[tuple[str, Finding, str]]]]",
         engine_module.__dict__["_patch_candidates"],
     )
-    candidates, residuals = patch_candidates(original, {}, {"dags/a.py": [finding]}, 1)
+    candidates, refusals = patch_candidates(original, {}, {"dags/a.py": [finding]})
 
     assert candidates == {}
-    assert len(residuals) == 1
-    assert "conflicting edit spans" in residuals[0].reason
+    [(_, _, reason)] = refusals
+    assert "conflicting edit spans" in reason
 
 
 def test_apply_spans_rejects_distinct_zero_width_insertions_at_same_offset() -> None:
@@ -1187,11 +1237,16 @@ def test_incomplete_verification_never_applies(
 
     root = build_repository(tmp_path)
     before = (root / "dags/violations.py").read_text(encoding="utf-8")
+    real_scan = engine_module.scan_repository
 
-    def generate_malformed(_source: str, _payload: RemediationPayload) -> tuple[list[EditSpan], bool]:
-        return [EditSpan(2, 0, 3, 0, "def broken(:\n")], False
+    def scan_that_fails_on_the_copy(repository: Path, policy_pack: Path | None = None) -> ScanReport:
+        report = real_scan(repository, policy_pack)
+        if repository == root.resolve():
+            return report
+        issue = RunIssue(code="EVALUATOR_ERROR", message="boom", phase="evaluation", fatal=True)
+        return report.model_copy(update={"complete": False, "issues": [*report.issues, issue]})
 
-    monkeypatch.setattr(engine_module, "generate_spans", generate_malformed)
+    monkeypatch.setattr(engine_module, "scan_repository", scan_that_fails_on_the_copy)
 
     outcome = run_fix(root, root / "policies/pack.yaml", apply=True)
 
@@ -1200,12 +1255,10 @@ def test_incomplete_verification_never_applies(
     assert outcome.verification_report is not None
     assert outcome.verification_report.complete is False
     assert {residual.reason for residual in outcome.residuals} == {
-        "the patched copy's scan is incomplete: PARSE_ERROR in dags/violations.py"
+        "the patched copy's scan is incomplete: EVALUATOR_ERROR; make the change by hand"
     }
     assert all(residual.iterations == 1 for residual in outcome.residuals)
-    after = (root / "dags/violations.py").read_text(encoding="utf-8")
-    assert after == before
-    ast.parse(after)
+    assert (root / "dags/violations.py").read_text(encoding="utf-8") == before
 
 
 def test_apply_verified_refuses_unparsable_content(tmp_path: Path) -> None:

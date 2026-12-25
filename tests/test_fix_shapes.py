@@ -5,12 +5,13 @@ which Airflow does not load; every other shape loads before the fix.
 """
 
 import ast
+from dataclasses import replace
 from pathlib import Path
 from shutil import copyfile
 
 import pytest
 
-from conformdag.analysis import SourceFile, analyze_source
+from conformdag.analysis import DagRecord, SourceFile, analyze_source
 from conformdag.checks.registry import AUTOFIX_KINDS
 from conformdag.fixing import run_fix
 from conformdag.models import FindingStatus, RemediationAction
@@ -75,6 +76,15 @@ OWNERS: dict[str, str] = dict.fromkeys(
         "argument_owner_beside_default",
         "argument_owner_name_shared",
         "catchup_enabled",
+        "import_after_a_try",
+        "import_after_the_first_use",
+        "import_below_its_use",
+        "import_below_the_dag",
+        "import_beside_code",
+        "import_for_a_dag_in_a_function",
+        "import_for_type_checkers",
+        "import_in_a_function",
+        "mixed_tasks",
         "retries_out_of_bounds",
         "retries_taskflow",
         "tags_missing",
@@ -156,3 +166,41 @@ def test_fix_apply_writes_only_what_airflow_accepts(shape: Path, tmp_path: Path)
 
     assert again.patches == []
     assert target.read_text(encoding="utf-8") == fixed
+
+
+def _settings(source: str) -> tuple[list[tuple[int, DagRecord]], list[tuple[int, object]]]:
+    """Return each DAG and task with its line, which is left out of the record so that records compare."""
+    model, issue = analyze_source(SourceFile(Path("dag.py"), "dag.py", source, "0" * 64))
+    assert issue is None and model is not None
+    defaults = {dag.line: dag.defaults for dag in model.dags}
+    dags = [(dag.line, replace(dag, line=0)) for dag in model.dags]
+    tasks: list[tuple[int, object]] = []
+    for task in model.tasks:
+        inherited = defaults.get(task.dag_line or 0, {})
+        effective = [
+            task.values.get(name, inherited.get(name)) for name in ("retries", "retry_delay", "execution_timeout")
+        ]
+        tasks.append((task.line, (replace(task, line=0, dag_line=None), effective)))
+    return dags, tasks
+
+
+@pytest.mark.parametrize("shape", SHAPES, ids=_name)
+def test_fix_apply_changes_nothing_about_a_dag_or_task_without_a_finding(shape: Path, tmp_path: Path) -> None:
+    target = _repository(tmp_path, shape)
+    original = target.read_text(encoding="utf-8")
+
+    outcome = run_fix(tmp_path, tmp_path / "policies/pack.yaml", apply=True)
+
+    reported = {
+        (finding.fix.target.node, finding.fix.target.line)
+        for finding in outcome.initial_report.findings
+        if finding.status is FindingStatus.FAIL and finding.fix is not None and finding.fix.target is not None
+        if finding.fix.action is not RemediationAction.MANUAL
+    }
+    before_dags, before_tasks = _settings(original)
+    after_dags, after_tasks = _settings(target.read_text(encoding="utf-8"))
+    assert len(after_dags) == len(before_dags) and len(after_tasks) == len(before_tasks)
+    for (line, before), (_, after) in zip(before_dags, after_dags, strict=True):
+        assert ("dag-call", line) in reported or after == before, f"DAG on line {line}"
+    for (line, before), (_, after) in zip(before_tasks, after_tasks, strict=True):
+        assert ("task-call", line) in reported or after == before, f"task on line {line}"

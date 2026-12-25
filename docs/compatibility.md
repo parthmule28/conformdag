@@ -144,7 +144,7 @@ as an approved owner, and `fix --apply` in `1.0.0b1` wrote it.
 After `1.0.0b1`, `effective-owner` reports `DAG(owner=...)` as a `FAIL`, whatever else the call says.
 Run `conformdag fix --apply` to move the value into `default_args`; an argument that `1.0.0b1` wrote
 is moved the same way. The fix keeps the value when the policy allows it. If it cannot edit safely,
-it leaves the file unchanged and reports a residual, and you move the value by hand.
+it leaves the owner as it is and reports a residual, and you move the value by hand.
 
 - Such a finding has its own fingerprint, so a suppression or baseline entry written for the earlier
   finding no longer matches it.

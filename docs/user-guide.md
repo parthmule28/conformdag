@@ -173,21 +173,47 @@ so agents and other tools can act on the report JSON without re-reading the repo
 The fixability matrix is explicit per fix kind:
 
 - `required-owner`, `required-tags`, `execution-timeout`, `retry-bounds` and
-  `catchup-policy` are mechanical autofix; patches are applied only after a clean
-  re-scan of the patched copy. `catchup-policy` is not fixed by `1.0.0b1`.
+  `catchup-policy` are mechanical autofix; a patch is applied only after a re-scan of
+  the patched copy verifies its file. `catchup-policy` is not fixed by `1.0.0b1`.
 - `top-level-io` produces a proposed-only structural move diff that is never applied,
   including under `--apply`.
 - `forbidden-operators` and other judgment-call kinds are reported as not fixable
   with remediation guidance.
+
+A fix edits the call on the reported line. For a TaskFlow task that is the `@task` decorator, and a
+bare `@task` gains parentheses. The call is left as written, with a residual, when the line holds
+several calls that no name tells apart, when the call unpacks a mapping that may already set the
+keyword, or when the value to replace holds a comment.
+
+A new `timedelta` value needs `datetime.timedelta`. Unless a module-level import already stands above
+every use, the fix adds one that does, usually after the first run of imports. If the file also binds or
+deletes the name `timedelta`, or star-imports after it is imported, the value is left for you.
+
+The `required-tags` fix appends to a list literal, or adds `tags=[...]`. A missing `owner` key is
+written as `owner:<name>`, with the owner that `default_args` writes as a string. If the DAG has a
+finding from the owner policy, suppressed or not, the name is written only when the same patch fixes
+that finding; otherwise the tags finding is a residual. Other tags values, and a DAG with no such
+owner, are left for you.
 
 The `required-owner` fix writes `default_args["owner"]`, the place Airflow reads the owner from. It
 edits a `default_args` dict literal, or the dict a name stands for when only DAG calls use that name.
 Anything else is left unchanged and reported as a residual. `1.0.0b1` writes `DAG(owner=...)`
 instead, which Airflow does not load; see [compatibility](compatibility.md#the-owner-argument-of-dag).
 
-`--apply` writes only verified patches. A fixable finding that still fails after the
-bounded verification loop is reported as a residual, blocks the apply exit code, and
-leaves that file untouched.
+`--apply` writes only verified patches, and each file is verified on its own:
+
+- The patch changes only the settings being fixed, plus at most one `from datetime import timedelta`.
+  All other code, comments included, stays as written.
+- The findings being fixed are gone, and the re-scan shows no `FAIL` or `ERROR` finding and no
+  fatal issue on the file that the first scan did not show.
+
+A finding that gets no edit is a residual and counts as a problem that was there before, so the other
+findings of its file are still fixed. Some fixes take a second pass, such as `retry_delay` after
+`retries` on one task. If that pass refuses a fix, or a finding is still reported after its edit, the
+file is left untouched and each finding being fixed in it is a residual. Problems in other files do
+not block a file. If the re-scan itself fails, no further file is verified. A residual gives the file
+and line, and says why and what to do by hand. With `--apply`, a residual gives exit code 1, also when
+other fixes were applied.
 
 A patch keeps the file's encoding, byte order mark and line ends; an added line takes the
 end of the line above it. A fix that the file's encoding cannot hold is a residual. So is
@@ -313,8 +339,8 @@ mise exec -- uvx --from conformdag==1.0.0b1 conformdag agent run --path . --open
 ```
 
 Safety properties: every mechanical patch comes from the deterministic codemod
-registry; no PR is opened unless its re-scan is clean and, unless you pass
-`--no-verifier`, the verifier approves; diff content is credential-redacted and
+registry; a PR holds only patches that the re-scan verified and, unless you pass
+`--no-verifier`, needs the verifier's approval; diff content is credential-redacted and
 delimited as untrusted evidence before a model call; verdicts are cached by diff
 hash and report fingerprints.
 

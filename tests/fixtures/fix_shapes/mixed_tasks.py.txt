@@ -1,0 +1,25 @@
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG, task
+
+IDS = ["computed_slow", "computed_fine"]
+
+with DAG("shape_mixed_tasks_first", default_args={"owner": "platform"}, tags=["domain:data", "owner:platform"]):
+    EmptyOperator(task_id="same", retries=1)
+    EmptyOperator(task_id=IDS[0], retry_delay=99999)
+    EmptyOperator(task_id=IDS[1], retries=1)
+    [EmptyOperator(task_id="left", retries=50), EmptyOperator(task_id="right", retries=2)]
+
+    @task
+    def fine():
+        return 1
+
+    @task(retries=50)
+    def flaky():
+        return 1
+
+    fine() >> flaky()
+
+with DAG("shape_mixed_tasks_second", default_args={"owner": "platform"}, tags=["domain:data", "owner:platform"]) as dag:
+    EmptyOperator(task_id="same", retries=50)
+with DAG("shape_mixed_tasks_third", default_args={"owner": "platform"}, catchup=True) as dag:
+    EmptyOperator(task_id="same")

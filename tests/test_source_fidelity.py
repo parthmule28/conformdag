@@ -16,7 +16,8 @@ from conformdag.agent import PrClient
 from conformdag.cli import app
 from conformdag.fixing import engine as engine_module
 from conformdag.fixing import run_fix
-from conformdag.models import ScanReport
+from conformdag.fixing.specs import EditSpan
+from conformdag.models import RunIssue, ScanReport
 
 BOM = b"\xef\xbb\xbf"
 
@@ -32,7 +33,7 @@ BODY = (
     "",
     "",
     'with DAG(dag_id="fidelity", schedule=None, default_args={"owner": "platform"}) as dag:',
-    '    extract = PythonOperator(task_id="extract", python_callable=_extract, retries=9)',
+    '    extract = PythonOperator(task_id="extract", python_callable=_extract, retries=9, retry_delay=99999)',
 )
 # `fix` adds the import below the last one and rewrites the two DAG lines.
 ADDED_AT = 4
@@ -41,8 +42,9 @@ FIXED_BODY = (
     "from datetime import timedelta",
     *BODY[ADDED_AT:10],
     'with DAG(dag_id="fidelity", schedule=None, default_args={"owner": "platform"}, '
-    "tags=['domain:analytics', 'owner']) as dag:",
-    '    extract = PythonOperator(task_id="extract", python_callable=_extract, retries=5)',
+    'tags=["domain:analytics", "owner:platform"]) as dag:',
+    '    extract = PythonOperator(task_id="extract", python_callable=_extract, retries=5, '
+    "retry_delay=timedelta(seconds=3600))",
 )
 FINDINGS = {"AIR-DET-002", "AIR-DET-004", "AIR-DET-007"}
 
@@ -204,25 +206,36 @@ def test_scan_reports_an_undecodable_file_and_scans_the_rest(
     assert report.files_scanned == [Path("dags/good.py")]
     assert _failing(report, "dags/good.py") == FINDINGS
 
-    # As with a syntax error, the patched copy cannot be verified, so nothing is written.
+    # The other file is verified on its own.
     result = _cli(root, "fix", "--apply")
 
-    assert result.exit_code == 1, result.stderr
-    assert (root / "dags/good.py").read_bytes() == good
+    assert result.exit_code == 0, result.stderr
+    assert (root / "dags/good.py").read_bytes() == Stored().expected
     assert (root / "dags/bad.py").read_bytes() == bad
 
 
 def test_a_residual_line_names_the_issue_without_quoting_the_file(
-    build_repository: Callable[[Path], Path], tmp_path: Path
+    build_repository: Callable[[Path], Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    bad = b"# coding: quarterly_numbers\n"
-    root = _repository(build_repository, tmp_path, {"bad.py": bad, "good.py": Stored().original})
+    root = _repository(build_repository, tmp_path, {"good.py": Stored().original})
+    real_scan = engine_module.scan_repository
+
+    def rescan(repository: Path, policy_pack: Path | None = None) -> ScanReport:
+        report = real_scan(repository, policy_pack)
+        if repository == root.resolve():
+            return report
+        issue = RunIssue(
+            code="PARSE_ERROR", message="quarterly_numbers", phase="analysis", path=Path("dags/good.py"), fatal=True
+        )
+        return report.model_copy(update={"complete": False, "issues": [*report.issues, issue]})
+
+    monkeypatch.setattr(engine_module, "scan_repository", rescan)
 
     result = _cli(root, "fix")
 
     assert (
-        "residual: AIR-DET-004 dags/good.py [retry-bounds] unresolved after 1 iteration(s): "
-        "the patched copy's scan is incomplete: INVALID_SOURCE in dags/bad.py\n"
+        "residual: AIR-DET-004 dags/good.py:12 [retry-bounds] unresolved after 1 iteration(s): "
+        "the patched file could not be scanned: PARSE_ERROR; make the change by hand\n"
     ) in result.stderr
     assert "quarterly_numbers" not in result.stderr
 
@@ -238,7 +251,7 @@ def test_columns_are_counted_in_bytes_as_the_parser_counts_them(
         'with DAG(dag_id="données", schedule=None, default_args={"owner": "platform"}, catchup=True ) as dag:\n'
         '    load = PythonOperator(task_id="chargé €", retries=9 ,)\n'
     )
-    expected = source.replace("catchup=True ", "catchup=False, tags=['domain:analytics', 'owner'] ").replace(
+    expected = source.replace("catchup=True ", 'catchup=False, tags=["domain:analytics", "owner:platform"] ').replace(
         "retries=9 ,", "retries=5 ,"
     )
     root = _repository(build_repository, tmp_path, {"dag.py": source.encode("utf-8")})
@@ -323,10 +336,30 @@ def test_a_file_changed_since_the_scan_is_not_overwritten(
     assert (root / "dags/kept.py").read_bytes() == Stored().expected
     assert "applied: dags/kept.py\n" in result.stderr
     assert (
-        "residual: AIR-DET-004 dags/changed.py [retry-bounds] unresolved after 1 iteration(s): "
-        "the file changed on disk after the scan; it was not overwritten\n"
+        "residual: AIR-DET-004 dags/changed.py:12 [retry-bounds] unresolved after 1 iteration(s): "
+        "the file changed on disk after the scan; it was not overwritten, so run fix again\n"
     ) in result.stderr
     assert "a/dags/changed.py" not in result.stdout
+
+
+def test_a_refused_finding_is_listed_once_when_its_file_also_changed_on_disk(
+    build_repository: Callable[[Path], Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = (
+        b'from airflow import DAG\nTAGS = ["domain:data"]\n'
+        b'dag = DAG("a", default_args={"owner": "platform"}, tags=TAGS, catchup=True)\n'
+    )
+    root = _repository(build_repository, tmp_path, {"dag.py": original})
+    changed = root / "dags/dag.py"
+    _change_after_the_scan(monkeypatch, lambda: changed.write_bytes(_append_a_line(original)))
+
+    outcome = run_fix(root, apply=True)
+
+    assert changed.read_bytes() == _append_a_line(original)
+    assert [residual.policy_id for residual in outcome.residuals] == ["AIR-DET-002", "AIR-DET-008"]
+    refused, unwritten = (residual.reason for residual in outcome.residuals)
+    assert "tags is not a list literal" in refused
+    assert "changed on disk" in unwritten
 
 
 def test_a_file_removed_since_the_scan_is_not_created_again(
@@ -340,7 +373,7 @@ def test_a_file_removed_since_the_scan_is_not_created_again(
     assert not (root / "dags/dag.py").exists()
     assert outcome.applied_files == [] and outcome.patches == []
     assert {residual.reason for residual in outcome.residuals} == {
-        "the file changed on disk after the scan; it was not overwritten"
+        "the file changed on disk after the scan; it was not overwritten, so run fix again"
     }
 
 
@@ -380,26 +413,48 @@ def test_a_file_that_cannot_be_written_faithfully_is_refused_with_a_reason(
     assert "applied: dags/plain.py\n" in result.stderr
     residuals = [line for line in result.stderr.split("\n") if line.startswith("residual: ")]
     assert residuals and all(line.startswith("residual: AIR-DET-") for line in residuals)
-    assert all(" dags/refused.py [" in line and line.endswith(reason) for line in residuals)
-    assert "tags=['domain:дата', 'owner']".encode() in (root / "dags/plain.py").read_bytes()
+    assert all(
+        " dags/refused.py:" in line and line.endswith(f"{reason}; make the change by hand") for line in residuals
+    )
+    assert 'tags=["domain:дата", "owner:platform"]'.encode() in (root / "dags/plain.py").read_bytes()
 
 
-def test_a_fix_that_would_push_the_coding_cookie_out_of_place_is_refused(
+COOKIE = (
+    "#!/usr/bin/env python\n"
+    "# coding: latin-1\n"
+    "NAME = 'café'\n"
+    'with DAG(dag_id="x", schedule=None, default_args={"owner": "platform"}, '
+    'tags=["domain:data", "owner:platform"]) as dag:\n'
+    '    task = PythonOperator(task_id="t", retry_delay=99999)\n'
+).encode("latin-1")
+
+
+def test_an_added_import_stays_below_the_coding_cookie(
     build_repository: Callable[[Path], Path], tmp_path: Path
 ) -> None:
-    # The import has no import or docstring to follow, so it lands above a cookie on line 2.
-    source = (
-        "#!/usr/bin/env python\n"
-        "# coding: latin-1\n"
-        "NAME = 'café'\n"
-        'with DAG(dag_id="x", schedule=None, default_args={"owner": "platform"}) as dag:\n'
-        '    task = PythonOperator(task_id="t", retries=9)\n'
-    ).encode("latin-1")
-    root = _repository(build_repository, tmp_path, {"dag.py": source})
+    root = _repository(build_repository, tmp_path, {"dag.py": COOKIE})
 
     outcome = run_fix(root, apply=True)
 
-    assert (root / "dags/dag.py").read_bytes() == source
+    assert outcome.residuals == []
+    assert (root / "dags/dag.py").read_bytes() == COOKIE.replace(
+        b"NAME =", b"from datetime import timedelta\nNAME ="
+    ).replace(b"99999", b"timedelta(seconds=3600)")
+
+
+def test_an_import_that_would_push_the_coding_cookie_out_of_place_is_refused(
+    build_repository: Callable[[Path], Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _repository(build_repository, tmp_path, {"dag.py": COOKIE})
+
+    def above_the_cookie(_source: str) -> EditSpan:
+        return EditSpan(2, 0, 2, 0, "from datetime import timedelta\n")
+
+    monkeypatch.setattr(engine_module, "timedelta_import_span", above_the_cookie)
+
+    outcome = run_fix(root, apply=True)
+
+    assert (root / "dags/dag.py").read_bytes() == COOKIE
     assert outcome.patches == []
     assert outcome.residuals and all("Python" in residual.reason for residual in outcome.residuals)
 

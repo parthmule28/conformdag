@@ -1,0 +1,8 @@
+try:
+    from airflow.sdk import DAG
+except ImportError:
+    from airflow import DAG
+from airflow.providers.standard.operators.empty import EmptyOperator
+
+with DAG("shape_import_after_a_try", default_args={"owner": "platform"}, tags=["domain:data", "owner:platform"]) as dag:
+    EmptyOperator(task_id="slow", retry_delay=99999)
