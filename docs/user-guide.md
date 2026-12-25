@@ -102,17 +102,19 @@ Configuration resolves in this order:
 
 1. command-line options;
 2. `conformdag.yaml`;
-3. environment-only secrets such as `CONFORMDAG_MODEL_API_KEY`;
-4. package defaults.
+3. package defaults.
 
 Provider keys and the GitHub token are read only from the environment.
-`conformdag.yaml` names the variable that holds a key, never the key.
+
+`conformdag.yaml` belongs to the scanned repository, so it cannot start semantic review or runtime
+analysis, or say where they connect or what they run. Those come from command-line options only.
+The files it names must be inside the repository; see
+[security](security.md#what-the-scanned-repository-can-decide).
 
 ## Offline scans and reports
 
 A scan imports repository Python only in runtime analysis, and contacts a provider
-only in semantic review. Both are off by default, but the scanned repository's
-`conformdag.yaml` can turn them on; see [security](security.md):
+only in semantic review. Both are off unless the command asks for them:
 
 ```bash
 mise exec -- uvx --from conformdag==1.0.0b1 conformdag scan \
@@ -172,15 +174,13 @@ leaves that file untouched.
 
 ## Semantic review
 
-Semantic evaluation is BYOK, opt-in, and networked. Configure non-secret settings in
-`conformdag.yaml`:
+Semantic evaluation is BYOK, opt-in, and networked. It runs only with `--semantic`, sends to the
+URL in `--semantic-base-url`, and reads the key from `CONFORMDAG_MODEL_API_KEY`. Other settings can
+live in `conformdag.yaml`:
 
 ```yaml
 semantic:
-  enabled: false
-  base_url: https://openrouter.ai/api/v1
   model: deepseek/deepseek-v4-flash
-  api_key_env: CONFORMDAG_MODEL_API_KEY
   temperature: 0.0
   max_input_tokens: 32000
   max_output_tokens: 4000
@@ -188,6 +188,9 @@ semantic:
   native_structured_output: true
   cache_path: .conformdag/semantic-cache.json
 ```
+
+The cache path must be inside the repository. A file there that is not a cache is left unchanged,
+and the review runs without saving its answers.
 
 Inject the key into only the child process. With Infisical, for example:
 
@@ -214,8 +217,8 @@ behavior—not model accuracy; see the [release checklist](release.md).
 
 ## Runtime inspection
 
-Runtime mode imports DAGs inside a constrained Docker container after validating a host
-manifest. Supported profiles use no network, a read-only repository and root filesystem,
+Runtime mode starts only with `--runtime` or `--runtime-image`. It imports DAGs inside a
+constrained Docker container after validating a host manifest. Supported profiles use no network, a read-only repository and root filesystem,
 a non-root user, dropped capabilities, `no-new-privileges`, and bounded resources:
 
 ```bash
@@ -227,8 +230,7 @@ The profile image is pulled and resolved to an immutable digest before execution
 compatibility profile but excluded before publication because it reached upstream end of
 life and would weaken the beta's security/update maintenance boundary. Docker and the
 selected image are trusted dependencies, so this boundary is not a perfect sandbox. A
-custom runtime image is unsupported and must be pinned by digest, in `--runtime-image`
-or `runtime.image`.
+custom runtime image is unsupported and must be pinned by digest in `--runtime-image`.
 
 ## Benchmarks and local gates
 

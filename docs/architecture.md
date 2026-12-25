@@ -58,6 +58,9 @@ above. Nothing below the adapter layer imports Typer, FastAPI, SQLAlchemy, `cli`
 The CLI and the platform worker differ only in how they build the input and what they do with the
 result. Settings come from the command's options, then the platform's repository record, then
 `conformdag.yaml`, then package defaults. The provider key comes only from the environment.
+`conformdag.yaml` cannot start semantic review or runtime analysis, or name their endpoint or image,
+and the files it names must be inside the repository
+([ADR 0005](adr/0005-repository-settings-boundary.md)).
 
 ```mermaid
 flowchart TD
@@ -105,7 +108,7 @@ Paths are under `src/conformdag/`.
 | `fixing/` | Codemods, patching, re-scan verification | Git, pull requests |
 | `semantic/` | Model context, provider client, response cache, semantic findings | Deciding to call a provider |
 | `runtime/` | Runtime manifest, image profiles, the Docker call | Deciding to run |
-| `security/` | Credential redaction | Policy behaviour |
+| `security/` | Credential redaction, keeping a path inside a directory | Policy behaviour |
 | `platform/persistence/` | ORM models, migration runner, scan transitions, baseline and retention queries | HTTP |
 | `platform/services/` | Platform operations on the caller's session | Ordinary commits, HTTP errors |
 | `platform/routes/` | HTTP binding, error mapping, commits | Domain operations |

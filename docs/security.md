@@ -4,14 +4,36 @@ ConformDAG reads repository code without running it. When asked, it also runs th
 to a model. This page says what each part can reach and where the protection ends. To report a
 vulnerability, follow [SECURITY.md](../SECURITY.md); do not open a public issue.
 
-## The scanned repository's settings are trusted
+## What the scanned repository can decide
 
-`scan` follows the `conformdag.yaml` of the repository it scans. That file selects the suppression
-file and, unless `--policy-pack` or the platform sets one, the policy pack. It can also turn on
-semantic review and runtime analysis; `--no-semantic` turns semantic review off. The platform never
-calls a provider or starts a container, whatever the file says.
+`conformdag.yaml` and every other file in a scanned repository describe what to scan. Only whoever
+starts the scan can make it use the network, a container, a secret or a file outside the
+repository.
 
-Scan only repositories you trust, and review changes to these files as you review code.
+The repository decides:
+
+- which of its files are scanned;
+- the policy pack, unless `--policy-pack` or the platform sets one: a bundled pack or a file inside
+  the repository;
+- the suppression file and the semantic cache, both inside the repository;
+- the settings of a phase you started: the semantic model, token and concurrency limits, structured
+  output, and the runtime time limit. These affect what a review costs and how long it runs.
+
+It cannot:
+
+- start semantic review or runtime analysis. Pass `--semantic`, `--runtime` or `--runtime-image`;
+- say where source is sent, which environment variable holds the key, or which image runs;
+- name a file outside itself. This covers `conformdag.yaml` itself, the pack it names, the
+  suppression file, the cache, and a pack that lies in the repository with its source documents.
+  Links are followed before the check.
+
+A pack outside the repository that you choose with `--policy-pack`, or register on the platform,
+may use documents wherever it names them. The platform never calls a provider or starts a
+container.
+
+The repository still chooses its own rules and suppressions. Scan with a pack of your own, and
+review changes to these files as you review code. A committed semantic cache can answer in place of
+the model, so keep it out of Git and delete any cache the repository ships before a review you rely on.
 
 Checks read source text, so code written to avoid them can pass. A passing scan is not proof
 that a change is safe. [Policy authoring](policy-authoring.md#checks) lists known gaps.
@@ -24,8 +46,8 @@ A default scan parses source and needs no network. Everything else in this table
 | --- | --- | --- | --- |
 | Parser | Every scan | The included Python files | `ast` only, never imported; links that leave the repository are skipped |
 | Ruff | The pack has a `ruff-air` check | The same files | `--isolated --no-fix`: the repository's Ruff settings are ignored |
-| Docker runtime | `--runtime`, `--runtime-image` or `runtime.enabled` | The repository, imported in a container | No network, read-only file system and mounts, non-root, no capabilities, 1 CPU, 512 MB, 128 processes |
-| Semantic provider | `--semantic` or `semantic.enabled` | Policy text and redacted source | HTTPS except loopback, no tools, schema-checked answers |
+| Docker runtime | `--runtime` or `--runtime-image` | The repository, imported in a container | No network, read-only file system and mounts, non-root, no capabilities, 1 CPU, 512 MB, 128 processes |
+| Semantic provider | `--semantic` | Policy text and redacted source | HTTPS except loopback, no tools, schema-checked answers |
 | Agent and GitHub | `agent run` | The working tree, your Git credentials, one GitHub repository | No merge or approve code |
 | Pack pull | `pack pull`, or a Git URL given to the Action | A Git remote, with your Git credentials | Validated before it replaces the cached copy |
 | Database | Platform | Paths, findings, evidence, reports, suppressions | Whoever can write to it controls what is scanned and reported |
@@ -42,7 +64,7 @@ container, so a hung import keeps running until you remove it.
 The provider receives the source of every included file that fits the token budget.
 `conformdag scan --preview-model-context` prints that text and sends nothing. Redaction removes
 credentials, not the rest of your code. The cache under `.conformdag/` keeps redacted, validated
-answers, not prompts or raw responses.
+answers, not prompts or raw responses. A file that is not a cache is never replaced.
 
 ### Agent
 
@@ -54,7 +76,8 @@ receives the redacted diff at `CONFORMDAG_AGENT_BASE_URL`, which is not required
 
 ## Secrets and redaction
 
-- Provider keys come from environment variables. `conformdag.yaml` only names the variable.
+- Provider keys come from environment variables. The semantic key is always read from
+  `CONFORMDAG_MODEL_API_KEY`.
 - The platform token is `CONFORMDAG_PLATFORM_TOKEN`. The database password comes in
   `CONFORMDAG_PLATFORM_DSN` or in libpq variables.
 - `pack pull` stores the source URL, with any password in it, in plain text under

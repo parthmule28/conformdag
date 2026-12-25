@@ -4,8 +4,8 @@
 policy packs, with deterministic verification, verified fixes, and a
 self-hosted governance server.
 
-A scan runs no repository code and needs no network unless semantic or runtime
-analysis is on, by an option or by the repository's `conformdag.yaml`
+A scan runs no repository code and needs no network unless you ask for semantic
+or runtime analysis with a command-line option
 ([security](docs/security.md)). One scan engine produces one versioned JSON
 report; terminal, SARIF, and self-contained HTML are projections of it.
 
