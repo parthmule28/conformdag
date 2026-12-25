@@ -1,74 +1,73 @@
 # AGENTS.md — ConformDAG
 
-Apache Airflow policy governance: deterministic scanner + fix engine + agentic PR pipeline + self-hosted dashboard. Python 3.12, managed via **mise** (Python + uv + node pinned in `mise.toml`).
+Policy checks for Apache Airflow: scanner, fix engine, pull-request agent and self-hosted dashboard. Python 3.12; [mise.toml](mise.toml) pins the tools. A path that does not exist at the repository root is under `src/conformdag/`.
 
 ## Commands
 
 ```bash
-mise run setup          # uv sync --all-groups --all-extras (REQUIRED — core deps + [platform] extra + dev deps)
-mise run check          # the full local gate: format-check → lint → typecheck → test → validate:packs → inventory
-mise run test:coverage  # pytest + 90% coverage gate (CI runs this)
-mise run schema         # verify checked-in JSON Schemas
-mise run schema:update  # regenerate JSON Schemas after model changes
-mise run ui-build       # frontend SPA build (npm ci + vite build → outputs to src/conformdag/platform/static/)
-cd frontend && npm ci  # install the locked frontend development dependencies
-cd ..
-mise run api-types      # regenerate OpenAPI JSON and TypeScript artifacts after npm ci
-mise run api-types --check  # verify generated artifacts without modifying them
-mise run test:runtime   # Dockerized Airflow tests (requires Docker; separate from the default suite)
+mise run setup          # first, and after pyproject.toml changes
+mise run check          # before every commit: format-check → lint → typecheck → test → validate:packs → inventory (in parallel)
+mise run schema:update  # after changing a model that is in schemas/; tests pin the file hashes
+(cd frontend && npm ci) # once, for the dashboard and API types
+mise run api-types      # after changing anything the API accepts or returns
+mise exec -- uv run pytest <file>::<test> -x --tb=short  # one test
 ```
 
-Single test: `mise exec -- uv run pytest tests/platform/test_platform_scans.py::test_name -x --tb=short`
+## Rules that must not be broken
 
-## Non-obvious gotchas
+- **One scan path:** `conformdag.application.execute_scan` over `conformdag.scan.scan_repository` (the fix engine calls the latter directly). Never add a second one, or evaluation logic in `cli/`, `platform/routes/`, `platform/worker.py` or `agent/`.
+- **A new check is a `CheckSpec`** in `checks/registry.py`: follow [Add a deterministic check](docs/development.md#add-a-deterministic-check).
+- **Fixes are verified by re-scan.** Only patches that pass are listed as patches or applied, and `fix` applies them only with `--apply`. Proposed-only moves are printed unverified, never applied. `agent run` edits the working tree even without `--open-pr`.
+- **The agent cannot merge.** Add no merge, approve or force-push to `agent/`.
+- **Platform writes:** change scan status only through `platform/persistence/scans.py` (pass `expected_attempt`, so a stale run cannot win); elsewhere only insert `queued` scans. Services flush and never commit.
+- **Schema changes only through Alembic** ([recipe](docs/development.md#change-the-database-schema)); never `Base.metadata.create_all()`. Migrate with `initialize_session_factory()`; `create_session_factory()` only binds.
+- **Report JSON, fingerprints, CLI, `schemas/` and OpenAPI are public:** review changes against [docs/compatibility.md](docs/compatibility.md), regenerate artifacts, state what users will notice. Never hand-edit `schemas/` or `frontend/src/generated/`; change a value a test pins only when you mean to change the contract.
+- **Layer rules** are enforced by `mise run architecture`, and by the tests. A new module or package directly under `src/conformdag/` or `platform/` needs a `LAYERS` row in `scripts/verify_architecture.py`.
+- **A default scan only parses source:** no import of repository code, network, Docker or model call without opt-in.
+- **Redact** with `security/redaction.py`; never log credentials, DSNs, DAG source, prompts or provider payloads.
 
-- **`uv run` implicitly syncs** the locked env without extras — if the `[platform]` extra (fastapi, sqlalchemy, etc.) is missing, platform tests fail with `ModuleNotFoundError`. Always use `mise run setup` (which includes `--all-extras`) after cloning or changing pyproject.toml.
-- **The [platform] extra is required for tests.** `tests/platform/test_platform_scans.py` imports fastapi/sqlalchemy at module level. CI runs `mise run setup` with `--all-extras`.
-- **Hatchling respects `.gitignore`**: `src/conformdag/platform/static/` (the built SPA) is gitignored, so the wheel will silently exclude it unless `artifacts = ["src/conformdag/platform/static/**"]` is present in pyproject.toml's `[tool.hatch.build.targets.wheel]`. Never remove this line.
-- **`mise run check` = format-check → lint → typecheck → test → validate:packs → inventory.** Run this before every commit. CI mirrors it.
-- **Pyright strict** (`typeCheckingMode = "strict"`) — 0 errors is the gate. Test files are included. Untyped imports (starlette TestClient) are handled via typed helpers (`_as_httpx`, `cast`) in test files.
-- **Coverage gate is 90%** — enforced by `mise run test:coverage`. Adding untested code will fail the build.
-- **Schema regeneration**: after changing any pydantic model in `models.py`, run `mise run schema:update` and commit the JSON files in `schemas/`. CI checks they are in sync.
-- **ruamel.yaml** needs `# pyright: ignore[reportUnknownMemberType]` on `.load()` and `.dump()` calls (the entire codebase follows this convention).
-- **Alembic migrations** — the platform schema is created exclusively through `src/conformdag/platform/migrations/`. `create_session_factory()` is **bind-only**, with no schema changes; `initialize_session_factory()` invokes `run_migrations()` and then creates the bound factory. Do NOT use `Base.metadata.create_all()`. The migration `env.py` reads the DSN from the Alembic config's `sqlalchemy.url` option (set programmatically), falling back to `CONFORMDAG_PLATFORM_DSN`.
-- **Frontend**: the dashboard SPA lives in `frontend/` (React + Vite + TypeScript + Tailwind + TanStack Query). `npm run build` outputs to `../src/conformdag/platform/static/`. TS strict mode, no SSR. Node version is pinned in mise.toml. `mise run api-types` explicitly regenerates the OpenAPI snapshot and TypeScript types; `mise run ui-build` does not regenerate API artifacts.
-- **The SPA is gitignored** but must be present in the wheel for the platform image to serve it. Run `mise run ui-build` before `mise run build` when the dashboard changes.
+## Traps
 
-## Architecture (the stuff that isn't obvious from filenames)
+- A bare `uv run` in a fresh environment skips the `platform` extra, and platform tests fail with `ModuleNotFoundError`. Use `mise run setup`.
+- `platform/static/` is gitignored: keep the `artifacts` line in both build targets of `pyproject.toml`, or the build silently ships no dashboard. Build with `mise run build` (it runs `ui-build`), not `uv build`.
+- In `platform/app.py`, register API routes before the `/api` fallbacks and the `/` static mount, or those swallow them.
+- Pyright is strict on `src/` and `tests/`: zero errors. CI needs 90% coverage.
+- `mise run format` also rewrites Markdown code blocks. Format Python with `mise exec -- uv run ruff format src tests scripts`.
 
-- **Single scan engine**: `src/conformdag/scan.py` → `scan_repository()` is the only evaluation path. CLI, platform API, GitHub Action, and agent all invoke this. Never create a second evaluation pipeline.
-- **Evaluator registry**: `src/conformdag/evaluator.py` — `CHECK_EVALUATORS` dict keyed by check kind (e.g. `"effective-owner"`), not policy ID. Each evaluator class has a `policy_id` attribute for the legacy alias table.
-- **Codemod registry**: `src/conformdag/fixing/codemods.py` — `FIXERS` dict keyed by check kind. Fixability matrix: `AUTOFIX_KINDS` (mechanical), `PROPOSED_ONLY_KINDS` (never auto-applied), `MANUAL_KINDS` (not fixable).
-- **Fix engine flow**: scan → triage (pure rules, no LLM) → codemod → apply to temp copy → re-scan → verify → only verified patches are presented. `--apply` is the only write path.
-- **Policy packs are YAML with provenance**: every policy references a standards document + section + content_hash. Provenance is validated by `policy.py`. The hash is SHA-256 of the document text.
-- **Platform** = FastAPI (`app.py`) + subprocess worker (`worker.py`) + Postgres (SQLAlchemy + Alembic). Scans run in isolated subprocesses (`runner.py`) claimed via `SELECT ... FOR UPDATE SKIP LOCKED` on the `scans` table.
-- **Route ordering in FastAPI matters**: the `/api/{rest:path}` fallback and the `StaticFiles` mount at `/` must be registered AFTER all specific API routes, or they will intercept them.
-- **The agent** (`agent/`) never merges: deterministic triage → codemod → re-scan → LLM verdict (approve/reject/escalate) → branch + PR via GitHub App. No merge/approve capability by construction.
-- **Frontend ↔ backend contract**: the SPA is a hand-written typed client (`frontend/src/api.ts`) matching the stable `/api/v1` contract. `updatePolicy` wraps `upsertPolicy` (they exist as separate functions in api.ts).
+## Where things live
 
-## Conventions that differ from defaults
+- [Architecture](docs/architecture.md), [recipes](docs/development.md), [security](docs/security.md), [policy packs](docs/policy-authoring.md), [logs](docs/observability.md). Read the [architecture rules](docs/consolidation/architecture-rules.md) before structural work. Decisions: `docs/adr/`; specs: `openspec/changes/`.
+- `evaluator.py`, `semantic_evaluator.py` and `platform/db.py` are old import paths: import the owning module.
 
-- **Ruff**: line-length 120, `E501` ignored (formatter handles it), `S105/S603/S607` ignored (security exceptions). Test files allow `S101` (assert) and `S106` (hardcoded test tokens).
-- **No `# type: ignore`** — the codebase uses targeted `# pyright: ignore[ruleName]` comments only for ruamel.yaml untyped calls. All other type errors are fixed properly.
-- **Dataclass default factories**: use named functions (`_empty_patches() -> list[FilePatch]`) instead of bare `field(default_factory=list)` — pyright strict infers `list[Unknown]` from the latter.
-- **`cast()` over type ignore**: use `typing.cast` for narrowing at untyped boundaries (mirrors policy.py's pattern).
-- **No bare `except Exception`**: catch specific exceptions (`ValueError`, `OSError`, `RuntimeError`) — the runner uses `PERSISTENT_FAILURES` for this pattern.
-- **OpenSpec**: normative specs live in `openspec/changes/<name>/specs/<capability>/spec.md`. Each change has `proposal.md`, `design.md`, `tasks.md`. Tasks are checked off as implementation lands. ADRs live in `docs/adr/`.
-- **Conventional commits**: `feat:`, `fix:`, `docs:`, `chore:`, `perf:`, `style:`, `fix(release):` etc.
+## Conventions
+
+- `ruamel.yaml` `.load()`/`.dump()` need `# pyright: ignore[reportUnknownMemberType]`. Add no other Pyright ignore, and never `# type: ignore`: use `typing.cast` at untyped boundaries.
+- Give dataclass lists and dicts a named factory (`_empty_patches`): bare `field(default_factory=list)` fails strict Pyright.
+- Catch named exceptions, as in `PERSISTENT_FAILURES` (`platform/runner.py`); add no `except Exception`.
 
 ## Testing
 
-- `pytest -m "not runtime"` is the default suite (runtime tests need Docker + the Airflow runtime image).
-- Platform tests use SQLite (via `create_session_factory("sqlite:///...")`). Postgres is only exercised in compose/manual boot.
-- The full synthetic benchmark corpus is 240 cases. The round-trip gate (`tests/test_roundtrip.py`) runs the fix engine
-  over only its autofix violation population — 80 cases — and takes ~20s as part of the standard suite.
-- `fixture name="build_repository"` in `conftest.py` builds a temp repo with a violating DAG — use it for fix-engine and agent tests.
-- Fixture-injected params need explicit type annotations for pyright strict: `build_repository: Callable[[Path], Path]`.
+- [tests/README.md](tests/README.md) says where a test belongs.
+- `mise run test` skips the `runtime`, `postgres` and `stress` markers; plain `pytest` does not. When you run it on a directory or with `-k`, add `-m "not postgres and not stress"`, or those tests error without a database. SQLite ignores row locks, so prove concurrency on PostgreSQL.
+- Direct `TestClient` calls fail strict Pyright: use the helpers in `tests/platform/platform_api_support.py`.
+- The `build_repository` fixture (`tests/conftest.py`), typed `Callable[[Path], Path]`, writes a repository with a violating DAG into the directory you pass.
+- The full synthetic benchmark corpus is 240 cases; `tests/test_roundtrip.py` runs the fix engine over its autofix violation population — 80 cases.
+- Give parallel test runs separate, existing `TMPDIR`s: demo tests watch the temp directory.
 
-## Git & release
+| Not in `mise run check` | Run after changing |
+| --- | --- |
+| `mise run test:coverage` | `src/` or `tests/` |
+| `mise run test:postgres` | persistence, migrations, transactions, claiming ([database setup](docs/development.md#tests)) |
+| `mise run test:stress` | claim, cancel, retry, retention or migration-lock races (same database) |
+| `mise run test:runtime`; with Docker, also `mise run test:runtime-smoke` | `src/conformdag/runtime/` or `runtime/` |
+| `mise run ui-check`; in `frontend/`: `npm run test`, `npm run e2e` | `frontend/` or API contracts (e2e first needs `npx playwright install chromium`) |
+| `mise run api-types --check` | models or API |
+| `mise run benchmark` | what a check reports |
 
-- `main` is protected: PRs required, no force-push. Use feature branches, merge via PR.
-- Release tags are `v*` (the train triggers on `v*` tag push). The `pypi` environment deployment policy must have the tag as `type: tag` — a policy added before the tag exists is recorded as branch type and blocks publishing.
-- Image tags use the full ref name (`v1.0.0-beta.1`, not `1.0.0`) — `github.ref_name` on a tag push includes the `v`.
-- New GHCR package names start private — flip to Public in package settings after first publish.
-- Release checklist lives in `docs/release.md` with per-release evidence sections.
+## Git and release
+
+- `main` is protected: branch, open a PR, never force-push. Do not merge or approve your own PR.
+- Use Conventional Commits. Never commit credentials, private DAGs or provider responses. Which changes need a version bump: [CONTRIBUTING.md](CONTRIBUTING.md).
+- Pushing a `v*` tag publishes to PyPI and GHCR: only when asked. Checklist: [docs/release.md](docs/release.md).
+- Before tagging: set `reviewed_release` in `src/conformdag/runtime/profiles.py` to the tag, and add the tag to the `pypi` environment's deployment policy with `type: tag`. A GitHub deployment policy added before the tag exists is otherwise stored as a branch policy and blocks publishing.
+- Image tags are the full ref name (`v1.0.0-beta.1`, not `1.0.0`). A new GHCR package starts private: make it public after its first publish.
