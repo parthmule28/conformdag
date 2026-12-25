@@ -116,6 +116,40 @@ def test_each_file_is_verified_on_its_own(tmp_path: Path) -> None:
     assert residual.startswith("residual: AIR-DET-001 dags/computed.py:3 ")
 
 
+def test_a_file_that_does_not_parse_is_named_next_to_the_fixes(tmp_path: Path) -> None:
+    fixed = fix(tmp_path, {"dag": RETRIES, "broken": "def broken(:\n"})
+
+    assert fixed.exit_code == 0, fixed.log
+    assert "retries=5" in fixed.source
+    assert "not checked: dags/broken.py [PARSE_ERROR] run conformdag scan for details" in fixed.log.splitlines()
+
+
+@pytest.mark.parametrize(
+    ("source", "unchecked"),
+    [
+        pytest.param('PASSWORD = "quarterly_numbers" =\n', ["dags/dag.py [PARSE_ERROR]"], id="does not parse"),
+        pytest.param(
+            f'from datetime import timedelta\nfrom helpers import DAYS\n{IMPORTS}with DAG("a", {GOOD}):\n'
+            '    BashOperator(task_id="t", bash_command="true", execution_timeout=timedelta(days=DAYS))\n',
+            ["[EVALUATION_ERROR]"],
+            id="an issue without a path",
+        ),
+        pytest.param(
+            f'from helpers import CATCHUP\n{IMPORTS}dag = DAG("a", {GOOD}, catchup=CATCHUP)\n',
+            [],
+            id="an issue that is not fatal",
+        ),
+    ],
+)
+def test_fix_says_what_it_could_not_check(tmp_path: Path, source: str, unchecked: list[str]) -> None:
+    fixed = fix(tmp_path, source)
+
+    assert fixed.exit_code == 0, fixed.log
+    *lines, summary = (line for line in fixed.log.splitlines() if not line.startswith("not fixable: "))
+    assert lines == [f"not checked: {item} run conformdag scan for details" for item in unchecked]
+    assert summary.startswith("fix applied: 0 verified patch(es), ") and summary.endswith(", 0 residual")
+
+
 def test_a_value_the_check_cannot_read_does_not_stop_the_other_fixes(tmp_path: Path) -> None:
     source = (
         f'from datetime import timedelta\nfrom helpers import DAYS\n{IMPORTS}with DAG("a", {OWNED}):\n'

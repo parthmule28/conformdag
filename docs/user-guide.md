@@ -215,6 +215,10 @@ not block a file. If the re-scan itself fails, no further file is verified. A re
 and line, and says why and what to do by hand. With `--apply`, a residual gives exit code 1, also when
 other fixes were applied.
 
+What the first scan could not check is not fixed either. `fix` prints a `not checked` line for each
+fatal issue of that scan, with the issue code and the path if there is one, such as a file that does
+not parse. `conformdag scan` says what is wrong. These lines do not change the exit code.
+
 A patch keeps the file's encoding, byte order mark and line ends; an added line takes the
 end of the line above it. A fix that the file's encoding cannot hold is a residual. So is
 a file that no longer holds the scanned bytes just before it is written. That check does
