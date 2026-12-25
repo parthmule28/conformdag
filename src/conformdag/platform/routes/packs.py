@@ -98,9 +98,7 @@ def _pack_delete_policy(request: Request, pack_name: str, policy_id: str) -> Pol
         service.delete_policy(pack_name, policy_id)
     except PackNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except PackError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except PolicyValidationError as exc:
+    except (PackError, PolicyValidationError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return PolicyMutationResponse(status="deleted", policy_id=policy_id)
 
@@ -133,9 +131,7 @@ def _pack_upsert_gate(
         service.upsert_gate(pack_name, gate_id, mutation)
     except PackNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except PackError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except PolicyValidationError as exc:
+    except (PackError, PolicyValidationError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return GateMutationResponse(status="saved", gate_id=gate_id)
 
@@ -146,9 +142,7 @@ def _pack_delete_gate(request: Request, pack_name: str, gate_id: str) -> GateMut
         service.delete_gate(pack_name, gate_id)
     except PackNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except PackError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except PolicyValidationError as exc:
+    except (PackError, PolicyValidationError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return GateMutationResponse(status="deleted", gate_id=gate_id)
 

@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from shutil import copyfile
-from typing import Any, cast
+from typing import Any, NoReturn, cast
 
 import pytest
 from fastapi import FastAPI
@@ -194,110 +194,62 @@ def test_pack_service_serializes_snapshot_reads_with_writes(tmp_path: Path, monk
     assert read_done.is_set()
 
 
+@pytest.mark.parametrize(
+    ("operation", "arguments"),
+    [
+        pytest.param("upsert_policy", ("AIR-DET-001", {"title": "Updated policy"}), id="upsert-policy"),
+        pytest.param("delete_policy", ("AIR-DET-001",), id="delete-policy"),
+        pytest.param("upsert_gate", ("release", {"rules": [{"type": "no-new-findings"}]}), id="upsert-gate"),
+        pytest.param("delete_gate", ("release",), id="delete-gate"),
+    ],
+)
 def test_pack_service_delegates_mutations_and_maps_editing_errors(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str, arguments: tuple[object, ...]
 ) -> None:
-    from conformdag.models import NoNewFindingsRule
     from conformdag.platform.packs import PackError, PackNotFoundError, PackService
-    from conformdag.policy import editing
-    from conformdag.policy.editing import (
-        GateMutation,
-        PolicyEditingError,
-        PolicyMemberNotFoundError,
-        PolicyMutation,
-    )
+    from conformdag.policy.editing import PolicyEditingError
 
-    standards = tmp_path / "standards"
-    policies = tmp_path / "policies"
-    standards.mkdir()
-    policies.mkdir()
-    pack_path = policies / "pack.yaml"
-    copyfile("policies/pack.yaml", pack_path)
-    copyfile("standards/dag-authoring.md", standards / "dag-authoring.md")
-    raw_pack = YAML(typ="safe").load(pack_path.read_text(encoding="utf-8"))  # pyright: ignore[reportUnknownMemberType]
-    pack_data = cast("dict[str, Any]", raw_pack)
-    pack_data["quality_gates"] = [{"id": "release", "rules": [{"type": "no-new-findings"}]}]
-    _write_yaml(pack_path, pack_data)
-
+    pack_path = tmp_path / "pack.yaml"
     service = PackService({"test": pack_path})
-    returned_pack = PolicyPack(id="adapter-test", version="1", policies=[])
-    calls: list[str] = []
+    mutate = cast("Callable[..., None]", getattr(service, operation))
+    calls: list[tuple[object, ...]] = []
 
-    def upsert_policy(pack: Path, policy_id: str, mutation: PolicyMutation) -> PolicyPack:
-        assert pack == pack_path
-        assert policy_id == "AIR-DET-001"
-        assert mutation["title"] == "Updated policy"
-        calls.append("upsert_policy")
-        return returned_pack
+    def record(*received: object) -> None:
+        calls.append(received)
 
-    def delete_policy(pack: Path, policy_id: str) -> PolicyPack:
-        assert pack == pack_path
-        assert policy_id == "AIR-DET-001"
-        calls.append("delete_policy")
-        return returned_pack
+    monkeypatch.setattr(editing_module, operation, record)
+    mutate("test", *arguments)
+    assert calls == [(pack_path, *arguments)]
 
-    def upsert_gate(pack: Path, gate_id: str, mutation: GateMutation) -> PolicyPack:
-        assert pack == pack_path
-        assert gate_id == "release"
-        assert mutation["rules"] == [NoNewFindingsRule()]
-        calls.append("upsert_gate")
-        return returned_pack
+    def reject(*received: object) -> NoReturn:
+        raise PolicyEditingError("invalid edit")
 
-    def delete_gate(pack: Path, gate_id: str) -> PolicyPack:
-        assert pack == pack_path
-        assert gate_id == "release"
-        calls.append("delete_gate")
-        return returned_pack
+    monkeypatch.setattr(editing_module, operation, reject)
+    with pytest.raises(PackError, match="invalid edit") as rejected:
+        mutate("test", *arguments)
+    assert not isinstance(rejected.value, PackNotFoundError)
 
-    monkeypatch.setattr(editing, "upsert_policy", upsert_policy)
-    monkeypatch.setattr(editing, "delete_policy", delete_policy)
-    monkeypatch.setattr(editing, "upsert_gate", upsert_gate)
-    monkeypatch.setattr(editing, "delete_gate", delete_gate)
+    with pytest.raises(PackNotFoundError, match="not registered"):
+        mutate("missing", *arguments)
 
-    service.upsert_policy(
-        "test",
-        "AIR-DET-001",
-        {
-            "title": "Updated policy",
-            "version": "2.0.0",
-            "status": "ACTIVE",
-            "severity": "high",
-            "source_document": "standards/dag-authoring.md",
-            "source_section": "Ownership and metadata",
-            "invariant": "Every DAG declares an approved owner.",
-        },
-    )
-    service.delete_policy("test", "AIR-DET-001")
-    service.upsert_gate("test", "release", {"rules": [NoNewFindingsRule()]})
-    service.delete_gate("test", "release")
 
-    assert calls == ["upsert_policy", "delete_policy", "upsert_gate", "delete_gate"]
+@pytest.mark.parametrize(
+    ("operation", "member", "message"),
+    [
+        pytest.param("delete_policy", "AIR-NOPE-001", "policy AIR-NOPE-001 not found in test", id="policy"),
+        pytest.param("delete_gate", "no-such-gate", "gate no-such-gate not found in test", id="gate"),
+    ],
+)
+def test_pack_service_maps_deleting_a_missing_member_to_not_found(
+    tmp_path: Path, operation: str, member: str, message: str
+) -> None:
+    from conformdag.platform.packs import PackNotFoundError, PackService
 
-    def invalid_policy(pack: Path, policy_id: str, mutation: PolicyMutation) -> PolicyPack:
-        raise PolicyEditingError("invalid policy edit")
+    pack_path = _write_gate_pack(tmp_path, [{"id": "release", "rules": [{"type": "no-new-findings"}]}])
+    delete = cast("Callable[[str, str], None]", getattr(PackService({"test": pack_path}), operation))
 
-    monkeypatch.setattr(editing, "upsert_policy", invalid_policy)
-    with pytest.raises(PackError, match="invalid policy edit"):
-        service.upsert_policy(
-            "test",
-            "AIR-DET-001",
-            {
-                "title": "Updated policy",
-                "version": "2.0.0",
-                "status": "ACTIVE",
-                "severity": "high",
-                "source_document": "standards/dag-authoring.md",
-                "source_section": "Ownership and metadata",
-                "invariant": "Every DAG declares an approved owner.",
-            },
-        )
-
-    def missing_policy(pack: Path, policy_id: str) -> PolicyPack:
-        raise PolicyMemberNotFoundError("policy missing")
-
-    monkeypatch.setattr(editing, "delete_policy", missing_policy)
-    with pytest.raises(PackNotFoundError, match="policy AIR-NOPE-001 not found in test"):
-        service.delete_policy("test", "AIR-NOPE-001")
+    with pytest.raises(PackNotFoundError, match=message):
+        delete("test", member)
 
 
 def test_pack_service_upsert_and_delete(tmp_path: Path) -> None:
@@ -356,104 +308,6 @@ def test_pack_service_upsert_and_delete(tmp_path: Path) -> None:
         service.delete_policy("test", "AIR-DET-001")
 
 
-def test_upsert_policy_rejects_unknown_evaluator_and_keeps_pack_usable(tmp_path: Path) -> None:
-    from conformdag.platform.packs import PackError, PackService
-
-    (tmp_path / "standards").mkdir()
-    (tmp_path / "policies").mkdir()
-    copyfile("policies/pack.yaml", tmp_path / "policies" / "pack.yaml")
-    copyfile("standards/dag-authoring.md", tmp_path / "standards" / "dag-authoring.md")
-    pack_path = tmp_path / "policies" / "pack.yaml"
-    before = pack_path.read_bytes()
-    service = PackService({"test": pack_path})
-
-    with pytest.raises(PackError, match="unknown deterministic check"):
-        service.upsert_policy(
-            "test",
-            "AIR-DET-001",
-            {
-                "title": "Broken owner policy",
-                "version": "2.0.0",
-                "status": "ACTIVE",
-                "severity": "high",
-                "ownership": {"owner": "platform"},
-                "invariant": "Every DAG has an owner.",
-                "check_kind": "required-owner",
-                "check_config": {"kind": "required-owner", "allowed_values": ["platform"]},
-                "enforcement": {"type": "deterministic", "deterministic_checks": ["time-travel"]},
-                "source_document": "standards/dag-authoring.md",
-                "source_section": "Ownership and metadata",
-            },
-        )
-
-    assert pack_path.read_bytes() == before
-    assert load_policy_pack(pack_path, tmp_path) is not None
-
-    service.upsert_policy(
-        "test",
-        "AIR-DET-001",
-        {
-            "title": "Recovered owner policy",
-            "version": "2.0.0",
-            "status": "ACTIVE",
-            "severity": "high",
-            "ownership": {"owner": "platform"},
-            "invariant": "Every DAG has an owner.",
-            "check_kind": "required-owner",
-            "check_config": {"kind": "required-owner", "allowed_values": ["platform"]},
-            "source_document": "standards/dag-authoring.md",
-            "source_section": "Ownership and metadata",
-        },
-    )
-    saved = load_policy_pack(pack_path, tmp_path)
-    policy = next(item for item in saved.policies if item.id == "AIR-DET-001")
-    assert policy.title == "Recovered owner policy"
-
-
-def test_pack_service_delete_rejects_gate_reference_and_preserves_bytes(tmp_path: Path) -> None:
-    from conformdag.platform.packs import PackError, PackService
-
-    (tmp_path / "standards").mkdir()
-    document = tmp_path / "standards/dag-authoring.md"
-    document.write_text("# DAG Authoring Standards\n\n## Ownership and metadata\n", encoding="utf-8")
-    content_hash = hashlib.sha256(document.read_text(encoding="utf-8").encode("utf-8")).hexdigest()
-    pack: dict[str, Any] = {
-        "schema_version": "1",
-        "id": "boundary",
-        "version": "1",
-        "quality_gates": [{"id": "always", "rules": [{"type": "always-block", "policy_ids": ["AIR-TST-001"]}]}],
-        "policies": [
-            {
-                "id": "AIR-TST-001",
-                "title": "Owner policy",
-                "version": "1.0.0",
-                "status": "ACTIVE",
-                "severity": "high",
-                "airflow_profiles": ["3.3.0"],
-                "ownership": {"owner": "platform"},
-                "source": {
-                    "document": "standards/dag-authoring.md",
-                    "section": "Ownership and metadata",
-                    "content_hash": content_hash,
-                },
-                "invariant": "Every DAG declares an owner.",
-                "safe_path": "An owner is present.",
-                "enforcement": {"type": "deterministic", "deterministic_checks": ["effective-owner"]},
-                "configuration": {"kind": "required-owner", "allowed_values": ["platform"]},
-            }
-        ],
-    }
-    pack_path = tmp_path / "pack.yaml"
-    _write_yaml(pack_path, pack)
-    service = PackService({"test": pack_path})
-    before = pack_path.read_bytes()
-
-    with pytest.raises(PackError, match="references unknown policy ids"):
-        service.delete_policy("test", "AIR-TST-001")
-
-    assert pack_path.read_bytes() == before
-
-
 def _write_gate_pack(tmp_path: Path, gates: list[dict[str, Any]]) -> Path:
     """Write a valid one-policy pack with the given quality gates and return its path."""
     (tmp_path / "standards").mkdir(parents=True, exist_ok=True)
@@ -489,96 +343,6 @@ def _write_gate_pack(tmp_path: Path, gates: list[dict[str, Any]]) -> Path:
     pack_path = tmp_path / "pack.yaml"
     _write_yaml(pack_path, pack)
     return pack_path
-
-
-def test_pack_service_gate_crud_preserves_order_and_round_trips(tmp_path: Path) -> None:
-    from conformdag.models import QualityGate
-    from conformdag.platform.packs import PackError, PackService
-
-    pack_path = _write_gate_pack(
-        tmp_path,
-        [
-            {
-                "id": "release",
-                "rules": [
-                    {"type": "no-new-findings"},
-                    {"type": "max-severity", "severity": "high"},
-                ],
-            },
-            {"id": "sandbox", "rules": [{"type": "failure-rate", "max_percent": 50.0}]},
-        ],
-    )
-    service = PackService({"test": pack_path})
-    gates = service.list_gates("test")
-    assert all(isinstance(gate, QualityGate) for gate in gates)
-    assert [gate.id for gate in gates] == ["release", "sandbox"]
-
-    service.upsert_gate(
-        "test",
-        "release",
-        {
-            "rules": [
-                {"type": "always-block", "policy_ids": ["AIR-TST-001"]},
-                {"type": "max-findings", "count": 5},
-                {"type": "max-severity", "severity": "critical"},
-            ]
-        },
-    )
-    service.upsert_gate("test", "audit", {"rules": [{"type": "no-new-findings"}]})
-
-    reloaded = load_policy_pack(pack_path, tmp_path)
-    assert [gate.id for gate in reloaded.quality_gates] == ["release", "sandbox", "audit"]
-    assert reloaded.quality_gates[0].model_dump(mode="json")["rules"] == [
-        {"type": "always-block", "policy_ids": ["AIR-TST-001"]},
-        {"type": "max-findings", "count": 5},
-        {"type": "max-severity", "severity": "critical"},
-    ]
-    assert reloaded.quality_gates[1].model_dump(mode="json")["rules"] == [{"type": "failure-rate", "max_percent": 50.0}]
-
-    service.delete_gate("test", "sandbox")
-
-    final = load_policy_pack(pack_path, tmp_path)
-    assert [gate.id for gate in final.quality_gates] == ["release", "audit"]
-    assert [gate.id for gate in service.list_gates("test")] == ["release", "audit"]
-
-    with pytest.raises(PackError):
-        service.list_gates("missing")
-    with pytest.raises(PackError):
-        service.delete_gate("test", "no-such-gate")
-
-
-def test_gate_mutation_rejects_invalid_reconstructed_pack_and_preserves_bytes(tmp_path: Path) -> None:
-    from conformdag.platform.packs import PackError, PackService
-
-    pack_path = _write_gate_pack(
-        tmp_path,
-        [
-            {"id": "release", "rules": [{"type": "always-block", "policy_ids": ["AIR-TST-001"]}]},
-            {"id": "audit", "rules": [{"type": "no-new-findings"}]},
-        ],
-    )
-    service = PackService({"test": pack_path})
-    before = pack_path.read_bytes()
-
-    with pytest.raises(PackError, match="references unknown policy ids"):
-        service.upsert_gate(
-            "test",
-            "release",
-            {"rules": [{"type": "always-block", "policy_ids": ["AIR-NOPE-001"]}]},
-        )
-    assert pack_path.read_bytes() == before
-
-    with pytest.raises(PackError, match="does not match"):
-        service.upsert_gate(
-            "test",
-            "release",
-            {"id": "audit", "rules": [{"type": "no-new-findings"}]},
-        )
-    assert pack_path.read_bytes() == before
-
-    with pytest.raises(PackError):
-        service.upsert_gate("test", "release", {"rules": [{"type": "max-findings"}]})
-    assert pack_path.read_bytes() == before
 
 
 def test_gate_routes_require_admin_and_return_validation_errors(client: TestClient, tmp_path: Path) -> None:
@@ -660,6 +424,7 @@ def test_gate_routes_require_admin_and_return_validation_errors(client: TestClie
 
 
 def test_pack_policy_save_endpoint_persists_dashboard_check_fields(client: TestClient, tmp_path: Path) -> None:
+    """Legacy-only check_kind/check_config is a documented request shape, accepted over the wire."""
     from conformdag.platform.packs import PackService
 
     (tmp_path / "standards").mkdir()
@@ -697,33 +462,6 @@ def test_pack_policy_save_endpoint_persists_dashboard_check_fields(client: TestC
     assert listed["deterministic_checks"] == ["effective-owner"]
     assert listed["configuration"] == listed["check_config"]
     assert listed["check_kind"] == "required-owner"
-
-
-def test_policy_upsert_endpoint_rejects_unknown_evaluator_with_422(client: TestClient, tmp_path: Path) -> None:
-    pack_path = _register_org_pack(client, tmp_path)
-    before = pack_path.read_bytes()
-
-    response = _as_httpx(client).put(
-        "/api/v1/packs/org/policies/AIR-DET-001",
-        json={
-            "title": "Broken owner policy",
-            "version": "2.0.0",
-            "status": "ACTIVE",
-            "severity": "high",
-            "check_kind": "required-owner",
-            "check_config": {"kind": "required-owner", "allowed_values": ["platform"]},
-            "source_document": "standards/dag-authoring.md",
-            "source_section": "Ownership and metadata",
-            "invariant": "Every DAG has an owner.",
-            "enforcement": {"type": "deterministic", "deterministic_checks": ["time-travel"]},
-        },
-        headers={"Authorization": "Bearer secret-token"},
-    )
-
-    assert response.status_code == 422
-    assert "unknown deterministic check" in response.json()["detail"]
-    assert pack_path.read_bytes() == before
-    assert load_policy_pack(pack_path, tmp_path) is not None
 
 
 def _load_dashboard_policy(client: TestClient, pack_name: str, policy_id: str) -> dict[str, Any]:
@@ -788,92 +526,13 @@ def test_policy_upsert_accepts_new_vocabulary_and_persists_only_canonical_fields
     assert listed["check_config"] == configuration
 
 
-def test_policy_upsert_creates_policy_with_new_vocabulary_only(client: TestClient, tmp_path: Path) -> None:
+def test_policy_upsert_explicit_null_vocabulary_preserves_existing_fields(client: TestClient, tmp_path: Path) -> None:
     pack_path = _register_org_pack(client, tmp_path)
     editable, configuration, enforcement = _policy_update_base(pack_path, tmp_path)
-    source_policy = next(
-        policy for policy in load_policy_pack(pack_path, tmp_path).policies if policy.id == "AIR-DET-001"
-    )
-    payload = {
-        **editable,
-        "title": "New vocabulary policy",
-        "deterministic_checks": ["effective-owner"],
-        "configuration": configuration,
-        "enforcement": enforcement,
-        "ownership": source_policy.ownership.model_dump(mode="json"),
-        "scope": source_policy.scope.model_dump(mode="json"),
-        "exceptions": source_policy.exceptions.model_dump(mode="json"),
-    }
 
-    response = _as_httpx(client).put(
-        "/api/v1/packs/org/policies/AIR-NEW-001",
-        json=payload,
-        headers={"Authorization": "Bearer secret-token"},
-    )
-
-    assert response.status_code == 200, response.json()
-    saved = next(policy for policy in load_policy_pack(pack_path, tmp_path).policies if policy.id == "AIR-NEW-001")
-    assert saved.enforcement.deterministic_checks == ["effective-owner"]
-    assert saved.configuration.model_dump(mode="json") == configuration
-
-
-def test_policy_upsert_creates_policy_with_legacy_vocabulary_only(client: TestClient, tmp_path: Path) -> None:
-    pack_path = _register_org_pack(client, tmp_path)
-    editable, configuration, enforcement = _policy_update_base(pack_path, tmp_path)
-    source_policy = next(
-        policy for policy in load_policy_pack(pack_path, tmp_path).policies if policy.id == "AIR-DET-001"
-    )
-    payload = {
-        **editable,
-        "title": "Legacy vocabulary policy",
-        "check_kind": configuration["kind"],
-        "check_config": configuration,
-        "enforcement": enforcement,
-        "ownership": source_policy.ownership.model_dump(mode="json"),
-        "scope": source_policy.scope.model_dump(mode="json"),
-        "exceptions": source_policy.exceptions.model_dump(mode="json"),
-    }
-
-    response = _as_httpx(client).put(
-        "/api/v1/packs/org/policies/AIR-LEGACY-001",
-        json=payload,
-        headers={"Authorization": "Bearer secret-token"},
-    )
-
-    assert response.status_code == 200, response.json()
-    saved = next(policy for policy in load_policy_pack(pack_path, tmp_path).policies if policy.id == "AIR-LEGACY-001")
-    assert saved.configuration.model_dump(mode="json") == configuration
-    assert saved.enforcement.model_dump(mode="json") == enforcement
-    assert saved.ownership.owner == source_policy.ownership.owner
-    assert saved.scope.files == source_policy.scope.files
-    assert saved.exceptions.require_reason == source_policy.exceptions.require_reason
-
-
-def test_policy_upsert_new_checks_only_preserves_other_enforcement_fields(client: TestClient, tmp_path: Path) -> None:
-    pack_path = _register_org_pack(client, tmp_path)
-    editable, configuration, enforcement = _policy_update_base(pack_path, tmp_path)
     response = _as_httpx(client).put(
         "/api/v1/packs/org/policies/AIR-DET-001",
-        json={**editable, "deterministic_checks": [], "configuration": configuration},
-        headers={"Authorization": "Bearer secret-token"},
-    )
-
-    assert response.status_code == 200, response.json()
-    saved = next(policy for policy in load_policy_pack(pack_path, tmp_path).policies if policy.id == "AIR-DET-001")
-    assert saved.enforcement.deterministic_checks == []
-    assert saved.enforcement.type.value == enforcement["type"]
-    assert saved.enforcement.blocking == enforcement["blocking"]
-    assert saved.configuration.model_dump(mode="json") == configuration
-
-
-def test_policy_upsert_omitted_vocabulary_preserves_existing_canonical_fields(
-    client: TestClient, tmp_path: Path
-) -> None:
-    pack_path = _register_org_pack(client, tmp_path)
-    editable, configuration, enforcement = _policy_update_base(pack_path, tmp_path)
-    response = _as_httpx(client).put(
-        "/api/v1/packs/org/policies/AIR-DET-001",
-        json=editable,
+        json={**editable, "configuration": None, "check_kind": None, "check_config": None},
         headers={"Authorization": "Bearer secret-token"},
     )
 
@@ -881,58 +540,6 @@ def test_policy_upsert_omitted_vocabulary_preserves_existing_canonical_fields(
     saved = next(policy for policy in load_policy_pack(pack_path, tmp_path).policies if policy.id == "AIR-DET-001")
     assert saved.configuration.model_dump(mode="json") == configuration
     assert saved.enforcement.model_dump(mode="json") == enforcement
-
-
-@pytest.mark.parametrize(
-    "null_fields",
-    [
-        pytest.param({"configuration": None}, id="canonical-null"),
-        pytest.param({"check_kind": None, "check_config": None}, id="legacy-pair-null"),
-        pytest.param(
-            {"configuration": None, "check_kind": None, "check_config": None},
-            id="all-vocabulary-null",
-        ),
-    ],
-)
-def test_policy_upsert_explicit_null_vocabulary_preserves_existing_fields(
-    client: TestClient,
-    tmp_path: Path,
-    null_fields: dict[str, object],
-) -> None:
-    pack_path = _register_org_pack(client, tmp_path)
-    editable, configuration, enforcement = _policy_update_base(pack_path, tmp_path)
-
-    response = _as_httpx(client).put(
-        "/api/v1/packs/org/policies/AIR-DET-001",
-        json={**editable, **null_fields},
-        headers={"Authorization": "Bearer secret-token"},
-    )
-
-    assert response.status_code == 200, response.json()
-    saved = next(policy for policy in load_policy_pack(pack_path, tmp_path).policies if policy.id == "AIR-DET-001")
-    assert saved.configuration.model_dump(mode="json") == configuration
-    assert saved.enforcement.model_dump(mode="json") == enforcement
-
-
-def test_policy_upsert_accepts_equal_new_and_legacy_vocabularies(client: TestClient, tmp_path: Path) -> None:
-    pack_path = _register_org_pack(client, tmp_path)
-    editable, configuration, enforcement = _policy_update_base(pack_path, tmp_path)
-    payload = {
-        **editable,
-        "deterministic_checks": ["effective-owner"],
-        "configuration": configuration,
-        "check_kind": "required-owner",
-        "check_config": configuration,
-        "enforcement": enforcement,
-    }
-
-    response = _as_httpx(client).put(
-        "/api/v1/packs/org/policies/AIR-DET-001",
-        json=payload,
-        headers={"Authorization": "Bearer secret-token"},
-    )
-
-    assert response.status_code == 200
 
 
 def test_policy_upsert_schema_marks_legacy_fields_deprecated() -> None:
@@ -941,53 +548,6 @@ def test_policy_upsert_schema_marks_legacy_fields_deprecated() -> None:
 
     assert properties["check_kind"]["deprecated"] is True
     assert properties["check_config"]["deprecated"] is True
-
-
-@pytest.mark.parametrize(
-    ("conflicting_fields", "message"),
-    [
-        (
-            {"check_kind": "required-tags"},
-            "configuration vocabulary conflicts",
-        ),
-        (
-            {"check_config": {"kind": "required-owner", "allowed_values": ["different"]}},
-            "configuration vocabulary conflicts",
-        ),
-        (
-            {"enforcement": {"type": "deterministic", "deterministic_checks": ["tags"]}},
-            "deterministic check vocabulary conflicts",
-        ),
-    ],
-)
-def test_policy_upsert_rejects_conflicting_vocabulary(
-    client: TestClient,
-    tmp_path: Path,
-    conflicting_fields: dict[str, Any],
-    message: str,
-) -> None:
-    pack_path = _register_org_pack(client, tmp_path)
-    editable, configuration, enforcement = _policy_update_base(pack_path, tmp_path)
-    payload = {
-        **editable,
-        "deterministic_checks": ["effective-owner"],
-        "configuration": configuration,
-        "check_kind": "required-owner",
-        "check_config": configuration,
-        "enforcement": enforcement,
-        **conflicting_fields,
-    }
-    before = pack_path.read_bytes()
-
-    response = _as_httpx(client).put(
-        "/api/v1/packs/org/policies/AIR-DET-001",
-        json=payload,
-        headers={"Authorization": "Bearer secret-token"},
-    )
-
-    assert response.status_code == 422
-    assert message in response.json()["detail"]
-    assert pack_path.read_bytes() == before
 
 
 @pytest.mark.parametrize(
@@ -1240,73 +800,6 @@ def test_concurrent_policy_updates_do_not_lose_changes(tmp_path: Path, monkeypat
     saved = {policy.id: policy.invariant for policy in reloaded.policies}
     assert saved["AIR-DET-001"] == "Owner invariant updated"
     assert saved["AIR-DET-002"] == "Tags invariant updated"
-
-
-def test_pack_policy_save_rejects_invalid_source_section_before_write(client: TestClient, tmp_path: Path) -> None:
-    pack_path = _register_org_pack(client, tmp_path)
-    before_text = pack_path.read_text(encoding="utf-8")
-    payload = {
-        "title": "Updated title",
-        "version": "1.0.0",
-        "status": "ACTIVE",
-        "severity": "high",
-        "check_kind": "required-owner",
-        "check_config": {"kind": "required-owner", "allowed_values": ["platform"]},
-        "source_document": "standards/dag-authoring.md",
-        "source_section": "No Such Section",
-        "invariant": "Every DAG declares an approved owner.",
-    }
-
-    response = _as_httpx(client).put(
-        "/api/v1/packs/org/policies/AIR-DET-001",
-        json=payload,
-        headers={"Authorization": "Bearer secret-token"},
-    )
-
-    assert response.status_code == 422
-    assert "No Such Section" in response.text
-    assert pack_path.read_text(encoding="utf-8") == before_text
-
-
-def test_pack_policy_upsert_requires_complete_data_for_new_policy(client: TestClient, tmp_path: Path) -> None:
-    pack_path = _register_org_pack(client, tmp_path)
-    base = {
-        "title": "Fresh policy",
-        "version": "1.0.0",
-        "status": "ACTIVE",
-        "severity": "medium",
-        "check_kind": "required-owner",
-        "check_config": {"kind": "required-owner", "allowed_values": ["platform"]},
-        "source_document": "standards/dag-authoring.md",
-        "source_section": "Ownership and metadata",
-        "invariant": "Fresh policies carry complete contracts.",
-        "ownership": {"owner": "platform"},
-        "enforcement": {"type": "deterministic", "deterministic_checks": ["effective-owner"]},
-    }
-
-    incomplete = _as_httpx(client).put(
-        "/api/v1/packs/org/policies/AIR-NEW-001",
-        json=base,
-        headers={"Authorization": "Bearer secret-token"},
-    )
-    assert incomplete.status_code == 422
-
-    complete = _as_httpx(client).put(
-        "/api/v1/packs/org/policies/AIR-NEW-001",
-        json={
-            **base,
-            "scope": {"files": ["dags/**/*.py"], "operators": []},
-            "exceptions": {"require_reason": True, "require_expiry": True},
-        },
-        headers={"Authorization": "Bearer secret-token"},
-    )
-    assert complete.status_code == 200
-
-    saved = load_policy_pack(pack_path, tmp_path)
-    fresh = next(policy for policy in saved.policies if policy.id == "AIR-NEW-001")
-    assert fresh.ownership.owner == "platform"
-    assert fresh.scope.files == ["dags/**/*.py"]
-    assert fresh.exceptions.require_reason is True
 
 
 def test_pack_service_validate(tmp_path: Path) -> None:

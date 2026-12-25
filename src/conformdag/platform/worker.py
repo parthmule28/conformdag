@@ -12,11 +12,12 @@ import time
 from contextlib import suppress
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import inspect, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from conformdag.platform.domain import ScanStatus
-from conformdag.platform.logging import install_json_logging
+from conformdag.platform.logging import install_json_logging, log_event, stopwatch
 from conformdag.platform.persistence.models import ScanRow
 from conformdag.platform.persistence.retention import prune_scan_artifact, retention_target_scan_ids
 from conformdag.platform.persistence.scans import (
@@ -57,6 +58,7 @@ class RunnerOutcome:
     error: str = ""
     retryable: bool = False
     cancelled: bool = False
+    timed_out: bool = False  # only names the log event
 
 
 @dataclass(frozen=True)
@@ -174,7 +176,9 @@ def execute_claimed_scan(
             _terminate_child(process)
             stderr = process.communicate()[1]
             _relay_stderr(stderr)
-            return RunnerOutcome(error=f"scan exceeded the {settings.timeout_seconds}s worker timeout", retryable=True)
+            return RunnerOutcome(
+                error=f"scan exceeded the {settings.timeout_seconds}s worker timeout", retryable=True, timed_out=True
+            )
         try:
             stderr = process.communicate(timeout=min(settings.poll_seconds, remaining))[1]
         except subprocess.TimeoutExpired:
@@ -207,22 +211,50 @@ def run_worker_once(session_factory: sessionmaker[Session], dsn: str, settings: 
     with session_factory() as session:
         scan = claim_queued_scan(session, stale_running_cutoff(settings.idle_seconds), settings.max_attempts)
         if scan is None:
+            # An exhausted abandoned run returns no scan: its pending change is the only trace of it.
+            abandoned = [
+                {
+                    "scan_id": row.id,
+                    "repository_id": row.repository_id,
+                    "attempt": row.attempts,
+                    "status": row.status,
+                    "error": row.error,
+                }
+                for row in session.dirty
+                if isinstance(row, ScanRow)
+            ]
             session.commit()
+            for fields in abandoned:
+                log_event(logger, "scan_abandoned", logging.WARNING, **fields)
             return None
         scan_id = scan.id
         claim_attempt = scan.attempts
+        identity: dict[str, object] = {
+            "scan_id": scan_id,
+            "repository_id": scan.repository_id,
+            "attempt": claim_attempt,
+        }
+        # A queued claim changes the status; reclaiming an abandoned run does not.
+        reclaimed = not inspect(scan).attrs.status.history.has_changes()
         session.commit()
-    logger.info("scan_claimed", extra={"scan_id": scan_id, "attempt": claim_attempt})
+    elapsed_ms = stopwatch()
+    log_event(logger, "scan_claimed", **identity)
+    if reclaimed:
+        log_event(logger, "scan_reclaimed", logging.WARNING, **identity)
 
     outcome = execute_claimed_scan(session_factory, dsn, scan_id, settings, claim_attempt)
+    if outcome.timed_out:
+        log_event(logger, "scan_timed_out", logging.WARNING, **identity)
     error = redact_credentials(outcome.error) if outcome.error else None
 
+    status: str | None = None
     with session_factory() as session:
         final = session.get(ScanRow, scan_id)
         if final is not None:
             if ScanStatus(final.status) is ScanStatus.RUNNING and not outcome.cancelled:
                 if outcome.retryable and final.attempts < settings.max_attempts:
-                    transition_running_scan(
+                    target = ScanStatus.QUEUED
+                    applied = transition_running_scan(
                         session,
                         scan_id,
                         ScanStatus.QUEUED,
@@ -231,7 +263,8 @@ def run_worker_once(session_factory: sessionmaker[Session], dsn: str, settings: 
                         expected_attempt=claim_attempt,
                     )
                 else:
-                    transition_running_scan(
+                    target = ScanStatus.FAILED
+                    applied = transition_running_scan(
                         session,
                         scan_id,
                         ScanStatus.FAILED,
@@ -239,14 +272,25 @@ def run_worker_once(session_factory: sessionmaker[Session], dsn: str, settings: 
                         expected_attempt=claim_attempt,
                     )
                     _apply_retention(session, final.repository_id, settings)
+                # A refused transition means another writer got there first, so report theirs.
+                if applied:
+                    status = target.value
+                else:
+                    # The read only feeds the log, so its failure must not stop the worker loop.
+                    with suppress(SQLAlchemyError):
+                        status = session.scalar(select(ScanRow.status).where(ScanRow.id == scan_id))
             else:
+                status = final.status
                 _apply_retention(session, final.repository_id, settings)
-    finished_extra: dict[str, object] = {"scan_id": scan_id, "attempt": claim_attempt}
-    if error:
-        finished_extra["error"] = error
-    if outcome.cancelled:
-        finished_extra["cancelled"] = True
-    logger.info("scan_finished", extra=finished_extra)
+    log_event(
+        logger,
+        "scan_finished",
+        **identity,
+        status=status,
+        duration_ms=elapsed_ms(),
+        error=error,
+        cancelled=outcome.cancelled or None,
+    )
     return scan_id
 
 

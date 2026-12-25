@@ -51,7 +51,8 @@ def _migration_lock(url: str) -> Iterator[None]:
     """Serialize first-boot migration attempts across threads, processes, and containers."""
     with _MIGRATION_THREAD_LOCK:
         if make_url(url).get_backend_name() == "postgresql":
-            engine = create_engine(url, poolclass=NullPool)
+            # The lock key is the DSN, so a failed statement must not list its parameters.
+            engine = create_engine(url, poolclass=NullPool, hide_parameters=True)
             try:
                 with engine.connect() as connection:
                     connection.execute(text("SELECT pg_advisory_lock(hashtext(:lock_key))"), {"lock_key": url})
@@ -97,7 +98,8 @@ def create_session_factory(url: str) -> sessionmaker[Session]:
     factory so they can never race the startup migration; migrations are a
     single startup responsibility owned by ``initialize_session_factory``.
     """
-    engine = create_engine(url, future=True)
+    # Parameters carry report text that quotes DAG literals, so errors must not list them.
+    engine = create_engine(url, future=True, hide_parameters=True)
     return sessionmaker(bind=engine, future=True, expire_on_commit=False)
 
 
