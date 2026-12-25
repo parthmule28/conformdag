@@ -104,8 +104,8 @@ content-hash parse cache.
   suppressed findings remain visible with their suppression state. `expires_at` is
   stored as a UTC instant; a timestamp without an offset is read as UTC
 
-The OpenAPI document at `GET /api/v1/docs` is the API contract; it is stable within
-a major platform version.
+The OpenAPI document at `GET /openapi.json` is the API contract; it is stable within
+a major platform version. `/docs` and `/redoc` show it in a browser.
 
 ## Environment variables
 
