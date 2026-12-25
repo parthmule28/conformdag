@@ -1,6 +1,8 @@
 """A platform command that cannot start reports one error and exits 2."""
 
 import os
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -32,6 +34,14 @@ def _start(command: tuple[str, ...]) -> Result:
     server.assert_not_called()
     worker.assert_not_called()
     return result
+
+
+def _tables_and_revisions(database: Path) -> tuple[list[str], list[str]]:
+    """Return the table names and the stored Alembic revisions of a SQLite database."""
+    with closing(sqlite3.connect(database)) as connection:
+        tables = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").fetchall()
+        revisions = connection.execute("SELECT version_num FROM alembic_version").fetchall()
+    return [str(row[0]) for row in tables], [str(row[0]) for row in revisions]
 
 
 @pytest.mark.parametrize("command", [_SERVE, _WORKER])
@@ -82,6 +92,24 @@ def test_a_database_that_cannot_be_used_at_startup(
     monkeypatch.setenv("CONFORMDAG_PLATFORM_DSN", dsn)
 
     assert_one_error(_start(command), expected)
+
+
+@pytest.mark.parametrize("command", [_SERVE, _WORKER, _BASELINE])
+def test_a_database_at_an_unknown_revision_is_reported_and_left_unchanged(
+    tmp_path: Path, command: tuple[str, ...]
+) -> None:
+    database = tmp_path / "platform.db"
+    with closing(sqlite3.connect(database)) as connection:
+        connection.execute("CREATE TABLE alembic_version (version_num TEXT NOT NULL)")
+        connection.execute("INSERT INTO alembic_version VALUES ('retired_test_revision')")
+        connection.commit()
+    before = _tables_and_revisions(database)
+    assert before == (["alembic_version"], ["retired_test_revision"])
+
+    result = _start(command)
+
+    assert_one_error(result, "the platform database could not be migrated", "retired_test_revision")
+    assert _tables_and_revisions(database) == before
 
 
 @pytest.mark.parametrize("command", [_SERVE, _WORKER, _BASELINE])
