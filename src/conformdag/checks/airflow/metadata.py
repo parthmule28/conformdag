@@ -71,10 +71,10 @@ class OwnerEvaluator:
                 payload = RemediationPayload(
                     fix_kind="required-owner",
                     action=action,
-                    kwarg="owner",
+                    kwarg="default_args",
                     target=fix_target(dag.line, enclosing, "dag-call"),
                     value=value,
-                    hint=f'sets owner="{value}" on the DAG call',
+                    hint=f'sets "owner": "{value}" in the default_args of this DAG',
                 )
             elif configuration.allowed_pattern:
                 payload = RemediationPayload(

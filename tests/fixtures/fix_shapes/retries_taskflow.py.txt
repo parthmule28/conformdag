@@ -1,0 +1,9 @@
+from airflow.sdk import DAG, task
+
+with DAG("shape_retries_taskflow", default_args={"owner": "platform"}, tags=["domain:data", "owner:platform"]):
+
+    @task(retries=50)
+    def extract():
+        return 1
+
+    extract()

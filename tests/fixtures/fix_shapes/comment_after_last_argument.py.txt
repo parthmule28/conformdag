@@ -1,0 +1,9 @@
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG
+
+with DAG(
+    "shape_comment_after_last_argument",
+    tags=["domain:data", "owner:platform"],
+    schedule=None,  # triggered by hand (see the runbook)
+):
+    EmptyOperator(task_id="start")

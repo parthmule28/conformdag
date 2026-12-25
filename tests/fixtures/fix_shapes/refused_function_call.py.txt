@@ -1,0 +1,10 @@
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG
+
+
+def build_defaults():
+    return {"retries": 1}
+
+
+with DAG("shape_refused_function_call", default_args=build_defaults(), tags=["domain:data", "owner:platform"]):
+    EmptyOperator(task_id="start")

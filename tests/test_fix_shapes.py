@@ -1,0 +1,155 @@
+"""Every declaration shape in ``fixtures/fix_shapes`` through ``fix --apply``.
+
+The shapes are ``.py.txt`` so that Ruff and Pyright leave them as written. Each one loads in Airflow before the fix;
+``scripts/runtime_smoke.py`` loads them again, before and after, in real Airflow.
+"""
+
+import ast
+from pathlib import Path
+from shutil import copyfile
+
+import pytest
+
+from conformdag.analysis import SourceFile, analyze_source
+from conformdag.checks.registry import AUTOFIX_KINDS
+from conformdag.fixing import run_fix
+from conformdag.models import FindingStatus, RemediationAction
+from conformdag.scan import scan_repository
+
+SHAPES = sorted(Path(__file__).parent.joinpath("fixtures", "fix_shapes").glob("*.py.txt"))
+
+# The parameters of DAG.__init__ in Airflow 3.3.0. It rejects any other keyword when the file is loaded.
+AIRFLOW_DAG_ARGUMENTS = frozenset(
+    {
+        "access_control",
+        "allowed_run_types",
+        "auto_register",
+        "catchup",
+        "dag_display_name",
+        "dag_id",
+        "dagrun_timeout",
+        "deadline",
+        "default_args",
+        "description",
+        "disable_bundle_versioning",
+        "doc_md",
+        "end_date",
+        "fail_fast",
+        "is_paused_upon_creation",
+        "jinja_environment_kwargs",
+        "max_active_runs",
+        "max_active_tasks",
+        "max_consecutive_failed_dag_runs",
+        "on_failure_callback",
+        "on_success_callback",
+        "owner_links",
+        "params",
+        "render_template_as_native_obj",
+        "rerun_with_latest_version",
+        "schedule",
+        "sla_miss_callback",
+        "start_date",
+        "tags",
+        "task_group",
+        "template_searchpath",
+        "template_undefined",
+        "user_defined_filters",
+        "user_defined_macros",
+    }
+)
+
+# Shapes the fix must leave alone, with what the reason says about where the owner has to go.
+LEFT_ALONE = {
+    "refused_computed_owner": 'default_args["owner"] is computed',
+    "refused_dict_call": "default_args is not a dict literal",
+    "refused_function_call": "default_args is not a dict literal",
+    "refused_name_unpacked": 'pass default_args={**default_args, "owner": "analytics"}',
+    "refused_name_used_elsewhere": "is not one plain dict literal that only DAG calls use",
+    "refused_union": "default_args is not a dict literal",
+    "refused_unpacked_arguments": "unpacks a mapping that may already set default_args",
+}
+# The owner each fixed shape ends with, when it is not the first allowed value.
+OWNERS: dict[str, str] = dict.fromkeys(
+    (
+        "catchup_enabled",
+        "retries_out_of_bounds",
+        "retries_taskflow",
+        "tags_missing",
+        "tags_partial",
+        "timeout_out_of_bounds",
+        "timeout_without_import",
+    ),
+    "platform",
+)
+
+
+def _name(shape: Path) -> str:
+    return shape.name.removesuffix(".py.txt")
+
+
+def _repository(root: Path, shape: Path) -> Path:
+    for directory in ("dags", "policies", "standards"):
+        (root / directory).mkdir()
+    copyfile("policies/pack.yaml", root / "policies/pack.yaml")
+    copyfile("standards/dag-authoring.md", root / "standards/dag-authoring.md")
+    (root / "conformdag.yaml").write_text('config_version: "1"\n', encoding="utf-8")
+    target = root / "dags" / f"{_name(shape)}.py"
+    copyfile(shape, target)
+    return target
+
+
+def _dag_keywords(source: str) -> set[str]:
+    calls = [node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Call)]
+    dags = [call for call in calls if ast.unparse(call.func).rsplit(".", 1)[-1] == "DAG"]
+    return {keyword.arg for call in dags for keyword in call.keywords if keyword.arg is not None}
+
+
+def _owners(source: str) -> list[str | None]:
+    model, issue = analyze_source(SourceFile(Path("dag.py"), "dag.py", source, "0" * 64))
+    assert issue is None and model is not None
+    return [dag.owner for dag in model.dags]
+
+
+def test_every_listed_shape_exists() -> None:
+    names = {_name(shape) for shape in SHAPES}
+
+    assert names, "no fix shapes found"
+    assert set(LEFT_ALONE) <= names
+    assert set(OWNERS) <= names
+
+
+@pytest.mark.parametrize("shape", SHAPES, ids=_name)
+def test_fix_apply_writes_only_what_airflow_accepts(shape: Path, tmp_path: Path) -> None:
+    name = _name(shape)
+    target = _repository(tmp_path, shape)
+    pack = tmp_path / "policies/pack.yaml"
+    original = target.read_text(encoding="utf-8")
+
+    outcome = run_fix(tmp_path, pack, apply=True)
+
+    fixed = target.read_text(encoding="utf-8")
+    assert _dag_keywords(fixed) <= AIRFLOW_DAG_ARGUMENTS
+    if name in LEFT_ALONE:
+        assert fixed == original
+        [residual] = outcome.residuals
+        assert residual.policy_id == "AIR-DET-001"
+        assert LEFT_ALONE[name] in residual.reason
+        assert '"analytics"' in residual.reason
+    else:
+        assert outcome.residuals == []
+        report = scan_repository(tmp_path, pack)
+        assert [
+            finding.policy_id
+            for finding in report.findings
+            if finding.status is FindingStatus.FAIL
+            and finding.fix is not None
+            and finding.fix.action is not RemediationAction.MANUAL
+            and finding.fix.fix_kind in AUTOFIX_KINDS
+        ] == []
+        owners = _owners(fixed)
+        assert owners == [OWNERS.get(name, "analytics")] * len(owners)
+
+    again = run_fix(tmp_path, pack, apply=True)
+
+    assert again.patches == []
+    assert target.read_text(encoding="utf-8") == fixed

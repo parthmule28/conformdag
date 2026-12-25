@@ -1,0 +1,8 @@
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG
+
+with DAG("shape_two_dags_first", schedule=None, tags=["domain:data", "owner:platform"]) as dag:
+    EmptyOperator(task_id="start")
+
+with DAG("shape_two_dags_second", schedule=None, tags=["domain:data", "owner:platform"]) as dag:
+    EmptyOperator(task_id="start")
