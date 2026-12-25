@@ -1,74 +1,173 @@
 # Architecture
 
-ConformDAG is a modular Python CLI. Its default path reads files but never imports or
-executes repository Python. Optional execution and network boundaries must be selected
-explicitly.
+ConformDAG checks Apache Airflow repositories against versioned policy packs. It reads Python
+source with the standard-library AST and does not import it. The phases that run repository code
+or call a model are adapters that the caller passes in.
+
+Related: [security](security.md) for trust boundaries, [development](development.md) to change the
+code, [policy authoring](policy-authoring.md) to write a pack.
+
+## Layers
+
+```mermaid
+flowchart TD
+    subgraph adapters["Adapters"]
+        direction TB
+        cli
+        agent
+        platform
+    end
+    subgraph workflows["Workflows"]
+        direction TB
+        application
+        fixing
+    end
+    subgraph engine["Engine"]
+        scan["scan.py"]
+    end
+    subgraph domain["Domain"]
+        direction TB
+        analysis
+        checks
+        policy
+        semantic
+        reporting
+        runtime
+        gates["gates.py, baselines.py"]
+        ruff["ruff_adapter.py"]
+    end
+    subgraph foundation["Foundation"]
+        direction TB
+        models
+        security
+        config["config.py"]
+    end
+    adapters --> workflows
+    workflows --> engine
+    engine --> domain
+    domain --> foundation
+```
+
+An arrow means "may import". A package imports from its own layer or from below, never from
+above. Nothing below the adapter layer imports Typer, FastAPI, SQLAlchemy, `cli`, `agent` or
+`platform`. Only the CLI imports `runtime/`: it passes the Docker executor into the workflow.
+`mise run architecture` checks these rules.
 
 ## Scan flow
 
-1. Configuration is resolved from CLI options, `conformdag.yaml`, environment-only
-   secrets, and package defaults, in that order.
-2. The policy pack and its linked standards-document hashes are validated.
-3. Included Python files are discovered without following external symlinks and parsed
-   into typed source models with the standard-library AST.
-4. Registry-backed deterministic evaluators produce normalized findings.
-5. If requested, Docker runtime observations and/or semantic findings are added.
-6. Suppressions are validated and applied, then the report is sorted and fingerprinted.
-7. JSON is the canonical report. Terminal, SARIF, and HTML are projections of it.
+The CLI and the platform worker differ only in how they build the input and what they do with the
+result. Settings come from the command's options, then the platform's repository record, then
+`conformdag.yaml`, then package defaults. The provider key comes only from the environment.
 
-The code favors typed data models and small, mostly pure transformation functions. It
-is not a strictly functional architecture: provider, filesystem, Docker, and CLI
-adapters isolate side effects at explicit boundaries.
+```mermaid
+flowchart TD
+    subgraph command["conformdag scan"]
+        c1["cli/scan.py<br/>resolve configuration<br/>build provider and runtime executor if enabled"]
+    end
+    subgraph server["Platform"]
+        p1["routes: insert a queued scan"] --> p2["worker: claim it, start a subprocess"]
+        p2 --> p3["runner: resolve configuration<br/>load baseline and platform suppressions"]
+    end
+    c1 --> x["conformdag.application.execute_scan"]
+    p3 --> x
+    x --> s["conformdag.scan.scan_repository<br/>discover, parse, check, semantic review,<br/>file suppressions"]
+    s --> y["rest of execute_scan<br/>runtime observations, platform suppressions,<br/>sort and fingerprint, quality gates if complete"]
+    y --> o1["CLI: render the report, set the exit code"]
+    y --> o2["runner: store report and findings, set the status"]
+```
+
+`conformdag fix` and `conformdag agent run` call `scan_repository` directly, through
+`fixing.run_fix`. They run no semantic or runtime phase. The GitHub Action runs `conformdag scan`.
+
+A failed phase, such as an unparsable file or an unavailable provider, becomes an issue in the
+report. A fatal issue marks the report incomplete. `application.classify_report` turns a report
+into success, policy failure or incomplete, and the CLI maps that to an
+[exit code](user-guide.md#offline-scans-and-reports). Reports are sorted and fingerprinted by
+`reporting.normalize_report`; see the [fingerprint contracts](architecture/fingerprints.md).
+
+## Who owns what
+
+Paths are under `src/conformdag/`.
+
+| Package | Owns | Must not own |
+| --- | --- | --- |
+| `models/` | Pydantic models for configuration, policies, findings and reports | Workflow, I/O |
+| `config.py` | Reading `conformdag.yaml` and the provider key | Precedence |
+| `analysis/` | File discovery, AST parsing, parse cache, Airflow source records | Policy decisions |
+| `checks/` | Check catalogue and deterministic evaluators | Platform, CLI, provider calls |
+| `ruff_adapter.py` | Running Ruff's Airflow rules, isolated from repository settings | Policy decisions |
+| `policy/` | Pack loading, provenance, validation, hashes, editing | Evaluation |
+| `packpull.py` | Cloning, validating and caching a pack from Git | Evaluation |
+| `scan.py` | One scan pass over one repository | Transport, persistence, gates |
+| `application/` | Configuration precedence, the complete scan workflow, outcome | CLI, HTTP, SQL |
+| `reporting/` | Sorting, fingerprinting, suppressions, SARIF, HTML | Exit codes, persistence |
+| `gates.py`, `baselines.py` | Quality-gate rules, baseline identity | Where a baseline is stored |
+| `fixing/` | Codemods, patching, re-scan verification | Git, pull requests |
+| `semantic/` | Model context, provider client, response cache, semantic findings | Deciding to call a provider |
+| `runtime/` | Runtime manifest, image profiles, the Docker call | Deciding to run |
+| `security/` | Credential redaction | Policy behaviour |
+| `platform/persistence/` | ORM models, migration runner, scan transitions, baseline and retention queries | HTTP |
+| `platform/services/` | Platform operations on the caller's session | Ordinary commits, HTTP errors |
+| `platform/routes/` | HTTP binding, error mapping, commits | Domain operations |
+| `platform/runner.py` | Running one claimed scan and storing the result | Claiming, retries |
+| `platform/worker.py` | Claiming, timeouts, cancellation, retries, retention | Evaluation |
+| `platform/app.py` | App factory, settings, admin check, dashboard files | Queries |
+| `agent/` | Triage, verifier, fix branch, pull request, policy review | A second evaluation path, merging |
+| `cli/` | Options, phase adapters, output, exit codes | Evaluation rules |
+
+The HTTP request and response models live in `platform/contracts.py`. Old import paths such as
+`evaluator.py` and `platform/db.py`, and the helpers in `compat/`, are shims described in
+[compatibility](compatibility.md).
+
+## State and transactions
+
+The CLI keeps state only in files: the reports and scaffolds it writes, its caches and pulled
+packs under `.conformdag/`, and source files patched by `fix --apply` or `agent run`.
+
+Platform state lives in the database (`repos`, `scans`, `findings`, `suppressions`) and in the
+policy pack files that the pack routes edit. The API process keeps the list of registered packs in
+memory, filled from the workspace file at start and by `POST /api/v1/workspace/load`.
+
+**Commits.** Services flush and never commit, so the route or command that opened the session
+commits or rolls back. The exception is the atomic transitions in `platform/persistence/scans.py`
+(finish, requeue, cancel, heartbeat), which commit or roll back themselves. Claiming a scan leaves
+the commit to the worker.
+
+**Scan status.**
+
+| From | To | Written by |
+| --- | --- | --- |
+| (new) | `queued` | API route |
+| `queued` | `running`, attempt + 1 | Worker claim |
+| `running` | `succeeded` | Runner |
+| `running` | `failed` | Runner, or the worker if the runner left it running |
+| `running` | `queued` | Worker, after a launch failure, timeout or killed runner, with attempts left |
+| `running`, heartbeat stale | `running`, attempt + 1, or `failed` with no attempts left | Next claim |
+| `queued` or `running` | `cancelled` | API route |
+
+**Attempt fencing.** A claim locks the row (`FOR UPDATE SKIP LOCKED`) and raises `attempts`. The
+runner and the worker finish a scan with an update conditioned on `status = 'running'` and on the
+attempt they claimed; cancellation is conditioned on `queued` or `running`. When no row matches,
+the transaction rolls back, including findings the runner had added. So a cancelled or re-claimed
+scan cannot be overwritten by a late result. SQLite ignores the row lock: run more than one worker
+only on PostgreSQL.
+
+**Schema.** Alembic migrations in `platform/migrations/` are the only way the schema is created or
+changed; nothing calls `create_all`. `serve`, `worker` and `baseline set` run pending migrations
+at start under a lock. The runner only connects.
 
 ## Policy model
 
-A policy contract contains a stable ID, version, lifecycle state, owner, provenance,
-scope, invariant, remediation, enforcement type, exception rules, and typed
-configuration. `conformdag.checks.registry` owns the authoritative `CheckSpec` catalogue
-and derives evaluator, fixability, scaffolding, and legacy-alias views from it. Deterministic
-contracts/helpers live in `checks/common.py`, Airflow evaluator families live in
-`checks/airflow/`, and routing lives in `checks/evaluate.py`. `evaluator.py` is a
-compatibility facade. Deterministic evaluator classes implement a common protocol and
-are registered by check kind in `CHECK_EVALUATORS`.
-Legacy policy-ID aliases are kept separately in `LEGACY_POLICY_EVALUATORS`; they do not
-define the primary registry key, and those names remain compatibility views.
-Semantic policy-specific instructions are centralized beside the semantic evaluator.
-This keeps policy contracts readable while making unsupported or duplicate
-implementations detectable by validation and tests.
+A policy is a contract: ID, version, lifecycle status, severity, ownership, provenance, scope,
+invariant, safe path, enforcement, exception rules and a typed configuration.
+[Policy authoring](policy-authoring.md) says which fields change a scan.
 
-Policy authors define the organizational contract; ConformDAG enforces its schema and
-execution rules. The beta CLI does not implement multi-user authorization. Role fields
-are audit metadata that prepare for a later collaborative service.
+`conformdag.checks.registry` owns the authoritative `CheckSpec` catalogue and derives the
+evaluator, fixability, scaffold and legacy-alias views from it. Deterministic contracts/helpers
+live in `checks/common.py`, Airflow evaluator families in `checks/airflow/`, and routing in
+`checks/evaluate.py`. `evaluator.py` is a compatibility facade. Evaluator classes implement one
+protocol and are registered by check kind in `CHECK_EVALUATORS`.
+Legacy policy-ID aliases are separate views, `LEGACY_POLICY_EVALUATORS` among them, and are not
+the registry key. Semantic instructions for individual policies sit beside the semantic evaluator.
 
-## Runtime boundary
-
-Runtime mode validates a manifest on the host, pulls the selected ConformDAG profile,
-resolves it to an immutable registry digest, and invokes Docker without a shell. The
-container receives a read-only repository mount, no network, a read-only root
-filesystem, a non-root user, no Linux capabilities, `no-new-privileges`, and bounded
-CPU, memory, process, temporary-storage, and wall-clock resources. It imports DAGs only
-inside the container and returns versioned observations.
-
-This is defense in depth, not a complete sandbox. The Docker daemon remains a trusted
-host dependency. Custom images must be supplied by digest and are outside the supported
-profile compatibility guarantee.
-
-## Semantic boundary
-
-Semantic mode is disabled by default and requires an explicit endpoint, exact model ID,
-and API key supplied through an environment variable. Before a request leaves the host,
-ConformDAG selects bounded source context, redacts credential-like values, and places all
-repository content inside an untrusted-evidence delimiter. Tools are not exposed to the
-model. Responses must match the strict `SemanticResponse` schema.
-
-The cache stores only validated normalized responses keyed by policy contract,
-enforcement, prompt, response schema, context, model, and evaluation configuration.
-Reports retain hashes, model identity, token usage, retries, latency, cache state, and
-pricing provenance, but not API keys or raw provider payloads.
-
-## Failure model
-
-Exit `0` means a complete run without blocking failures; `1` means a complete policy
-failure; `2` means invalid input or configuration; and `3` means an incomplete phase or
-operational failure. Runtime import errors and provider failures are structured report
-issues rather than unhandled tracebacks.
+Design decisions are recorded in the [ADRs](adr/README.md).

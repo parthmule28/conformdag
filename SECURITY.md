@@ -3,8 +3,11 @@
 ## Supported versions
 
 Security fixes target the latest development branch and the most recent public
-beta release once published. Runtime images are independently versioned and
+beta release. Runtime images are independently versioned and
 must be reported with their exact tag and digest.
+
+The [security model](docs/security.md) says what each part of ConformDAG can
+reach and which limits are known.
 
 ## Reporting a vulnerability
 

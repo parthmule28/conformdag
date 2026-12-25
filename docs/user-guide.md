@@ -28,20 +28,20 @@ empty suppression file. Review and populate the policy pack before scanning.
 
 ## Local product demo
 
-From a source checkout with the development environment installed, run the
-entire product with realistic seeded data — no Docker, credentials, or network
-access required:
+From a source checkout, run the entire product with realistic seeded data. It
+needs no Docker or credentials. Installing the dependencies needs network
+access; running the demo does not:
 
 ```bash
 mise run setup
+mise run ui-build
 mise run demo
 ```
 
 The launcher builds a temporary SQLite database and workspace directory,
 seeds realistic repositories, scans, findings, suppressions, and policies
 through the real platform worker, and serves the production dashboard. The
-server binds to the loopback interface only (`http://127.0.0.1:8642` by
-default) and is never reachable from the network.
+server listens on `http://127.0.0.1:8642` by default.
 
 Demo controls:
 
@@ -50,7 +50,7 @@ mise run demo -- --no-open --port 8765
 ```
 
 - `--port` overrides the bind port (default `8642`); `--host` overrides the
-  loopback bind address.
+  bind address. The demo token is fixed, so keep the demo on loopback.
 - `--open`/`--no-open` controls whether the browser opens automatically; the
   demo URL and single-admin demo token are always printed to the terminal.
 - Press Ctrl-C to stop the server. The temporary SQLite database and every
@@ -105,12 +105,14 @@ Configuration resolves in this order:
 3. environment-only secrets such as `CONFORMDAG_MODEL_API_KEY`;
 4. package defaults.
 
-Credentials are never accepted from YAML, policy packs, source files, command-line
-arguments, or cache files.
+Provider keys and the GitHub token are read only from the environment.
+`conformdag.yaml` names the variable that holds a key, never the key.
 
 ## Offline scans and reports
 
-The default scan never imports repository Python and never contacts a provider:
+A scan imports repository Python only in runtime analysis, and contacts a provider
+only in semantic review. Both are off by default, but the scanned repository's
+`conformdag.yaml` can turn them on; see [security](security.md):
 
 ```bash
 mise exec -- uvx --from conformdag==1.0.0b1 conformdag scan \
@@ -154,14 +156,15 @@ deterministic: identical inputs produce byte-identical diffs. Every finding carr
 machine-readable remediation payload (action, target anchor, concrete configured value),
 so agents and other tools can act on the report JSON without re-reading the repository.
 
-The fixability matrix is explicit per check kind:
+The fixability matrix is explicit per fix kind:
 
-- `required-owner`, `required-tags`, `execution-timeout`, `retry-bounds` are mechanical
-  autofix; patches are applied only after a clean re-scan of the patched copy.
+- `required-owner`, `required-tags`, `execution-timeout`, `retry-bounds` and
+  `catchup-policy` are mechanical autofix; patches are applied only after a clean
+  re-scan of the patched copy. `catchup-policy` is not fixed by `1.0.0b1`.
 - `top-level-io` produces a proposed-only structural move diff that is never applied,
   including under `--apply`.
-- `forbidden-operators`, `idempotence`, and other judgment-call kinds are reported as
-  not fixable with remediation guidance.
+- `forbidden-operators` and other judgment-call kinds are reported as not fixable
+  with remediation guidance.
 
 `--apply` writes only verified patches. A fixable finding that still fails after the
 bounded verification loop is reported as a residual, blocks the apply exit code, and
@@ -186,8 +189,7 @@ semantic:
   cache_path: .conformdag/semantic-cache.json
 ```
 
-Inject the key into only the child process. For the Infisical project already linked to
-the checkout:
+Inject the key into only the child process. With Infisical, for example:
 
 ```bash
 infisical run --env=dev --path=/ -- \
@@ -225,7 +227,8 @@ The profile image is pulled and resolved to an immutable digest before execution
 compatibility profile but excluded before publication because it reached upstream end of
 life and would weaken the beta's security/update maintenance boundary. Docker and the
 selected image are trusted dependencies, so this boundary is not a perfect sandbox. A
-custom runtime image is unsupported and must be supplied by digest with `--runtime-image`.
+custom runtime image is unsupported and must be pinned by digest, in `--runtime-image`
+or `runtime.image`.
 
 ## Benchmarks and local gates
 
@@ -271,12 +274,11 @@ Configure through namespaced environment variables:
 | `CONFORMDAG_AGENT_API_KEY_ENV` | Name of the env var holding the API key (default `CONFORMDAG_MODEL_API_KEY`) |
 | `CONFORMDAG_GITHUB_TOKEN` | GitHub App installation token used to open PRs |
 | `CONFORMDAG_GITHUB_REPO` | `owner/name` slug for PR creation |
-| `CONFORMDAG_AGENT_BASE_BRANCH` | PR base branch (default `main`) |
 
-The agent identity is a GitHub App installation token with least-privilege
-permissions: `contents: write` (branch push) and `pull_requests: write` only.
-There is no merge, approve, or force-push capability in the harness by
-construction.
+The pull request targets `main`. `--open-pr` pushes the branch with your own Git
+credentials and opens the pull request with the token, which is meant to be a
+GitHub App installation token with `pull_requests: write`. There is no merge,
+approve, or force-push capability in the harness by construction.
 
 ```bash
 mise exec -- uvx --from conformdag==1.0.0b1 conformdag agent run --path .
@@ -284,9 +286,10 @@ mise exec -- uvx --from conformdag==1.0.0b1 conformdag agent run --path . --open
 ```
 
 Safety properties: every mechanical patch comes from the deterministic codemod
-registry; no PR is opened unless its re-scan is clean and the verifier approves;
-diff content is credential-redacted and delimited as untrusted evidence before a
-model call; verdicts are cached by diff hash and report fingerprints.
+registry; no PR is opened unless its re-scan is clean and, unless you pass
+`--no-verifier`, the verifier approves; diff content is credential-redacted and
+delimited as untrusted evidence before a model call; verdicts are cached by diff
+hash and report fingerprints.
 
 `conformdag agent policy-review` aggregates scan reports on disk into a
 governance proposal (fail rates, suppression rates, stale suppressions) for the
@@ -302,11 +305,15 @@ the stable `/api/v1` contract, and the single-admin authentication posture.
 
 ## Current limitations
 
-- The default scanner intentionally supports a bounded subset of Python/Airflow syntax;
-  unresolved dynamic behavior becomes review evidence rather than guessed execution.
+- The scanner reads a bounded subset of Python and Airflow syntax. It reads DAGs and
+  their `default_args` from `DAG(...)` calls only. A `@dag`-decorated function is not
+  read as a DAG: owner, tag, start-date and catchup checks report nothing for it, and
+  its `default_args` are ignored.
+- An unresolved retry or timeout setting is reported as an error and leaves the scan
+  incomplete. A non-literal `catchup` reads as not set, so it is not flagged.
 - Runtime mode requires Docker and does not replace review of untrusted code.
 - Semantic findings depend on the configured provider and remain advisory unless their
-  policy contract declares blocking behavior.
+  policy contract declares blocking behavior or an `always-block` gate lists the policy.
 - The dashboard SPA covers repo status, scan triggering, history, findings,
   suppression management, and exports; multi-user RBAC, MCP for IDE agents, SSO
   pack download, and signed policy distribution are follow-up capabilities.
