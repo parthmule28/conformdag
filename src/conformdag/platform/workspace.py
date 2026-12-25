@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pydantic import Field, field_validator
+from pydantic import ConfigDict, Field, field_validator
 
 from conformdag.application import coerce_platform_airflow_profile
 from conformdag.models import ConformModel
@@ -47,6 +47,9 @@ class WorkspaceFile(ConformModel):
     process working directory. The platform never clones or syncs git: every
     registered path must already exist on local disk.
     """
+
+    # Error messages reach API responses, so they must not repeat values from the file.
+    model_config = ConfigDict(hide_input_in_errors=True)
 
     schema_version: str = "1"
     repositories: list[WorkspaceRepository] = Field(default_factory=_empty_repositories)
@@ -94,16 +97,23 @@ def load_workspace(path: Path | None = None) -> tuple[WorkspaceFile, Path]:
     """
     from ruamel.yaml import YAML
 
-    resolved = path.resolve() if path else default_workspace_path(Path.cwd())
-    if not resolved.is_file():
+    try:
+        resolved = path.resolve() if path else default_workspace_path(Path.cwd())
+        found = resolved.is_file()
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise WorkspaceError(f"cannot read workspace file {path}: {exc}") from exc
+    if not found:
         raise WorkspaceError(f"workspace file not found: {resolved}")
     yaml = YAML(typ="safe")
     try:
         raw = yaml.load(resolved.read_text(encoding="utf-8"))  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise WorkspaceError(f"cannot read workspace file {resolved}: {exc}") from exc
     except Exception as exc:
-        raise WorkspaceError(f"invalid YAML in workspace file {resolved}: {exc}") from exc
+        # The parser's message quotes the file, so report only the position.
+        mark = getattr(exc, "problem_mark", None)
+        position = "" if mark is None else f", line {mark.line + 1}, column {mark.column + 1}"
+        raise WorkspaceError(f"invalid YAML in workspace file {resolved}{position}") from exc
     if raw is None:
         raw = {}
     if not isinstance(raw, dict):
@@ -127,7 +137,11 @@ def load_workspace(path: Path | None = None) -> tuple[WorkspaceFile, Path]:
 
 def _resolve_existing(base: Path, candidate: Path, label: str) -> Path:
     resolved = candidate if candidate.is_absolute() else base / candidate
-    resolved = resolved.resolve()
-    if not resolved.exists():
+    try:
+        resolved = resolved.resolve()
+        found = resolved.exists()
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise WorkspaceError(f"{label}: cannot read registered path: {exc}") from exc
+    if not found:
         raise WorkspaceError(f"{label}: registered path does not exist: {resolved}")
     return resolved
