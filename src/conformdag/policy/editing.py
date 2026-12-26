@@ -75,7 +75,10 @@ def upsert_policy(pack_path: Path, policy_id: str, mutation: PolicyMutation) -> 
     )
     if not source_doc.is_file():
         raise PolicyEditingError(f"source document not found: {policy_data['source_document']}")
-    source_text = source_doc.read_text(encoding="utf-8")
+    try:
+        source_text = source_doc.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise PolicyEditingError(f"cannot read source document {policy_data['source_document']}: {exc}") from exc
     section = policy_data["source_section"]
     if section not in source_text:
         raise PolicyEditingError(f"source section {section!r} was not found in {source_doc}")

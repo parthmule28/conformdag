@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, NonNegativeInt, PositiveInt
+from pydantic import Field, NonNegativeInt, PositiveInt, field_validator
 
 from .common import Confidence, ConformModel, EnforcementType, FindingStatus, Severity
 from .semantic import SemanticAuditEvidence
@@ -59,6 +59,12 @@ class Suppression(ConformModel):
     owner: str
     created_at: datetime
     expires_at: datetime
+
+    @field_validator("created_at", "expires_at")
+    @classmethod
+    def read_as_utc(cls, value: datetime) -> datetime:
+        """A time without an offset is read as UTC; one with an offset stays as written."""
+        return value.replace(tzinfo=UTC) if value.tzinfo is None else value
 
 
 class Finding(ConformModel):
