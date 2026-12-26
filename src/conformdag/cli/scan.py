@@ -24,6 +24,7 @@ from conformdag.scan import preview_model_context as build_model_context_preview
 from conformdag.security.filesystem import PathOutsideRootError, resolve_inside
 from conformdag.semantic import CachedSemanticProvider, OpenAICompatibleProvider, SemanticCache
 from conformdag.semantic.cache import semantic_cache_lock_path
+from conformdag.semantic.provider import parse_semantic_base_url
 
 from .common import (
     BASELINE_OPTION,
@@ -76,10 +77,8 @@ class _CliRuntimeExecutor:
 
 
 def _validate_semantic_base_url(value: str) -> str:
-    parsed = urlsplit(value)
-    if not parsed.hostname or parsed.scheme not in {"http", "https"}:
-        raise ValueError("semantic base URL must be an absolute HTTP(S) URL")
-    if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
+    parsed = parse_semantic_base_url(value)
+    if parsed.scheme == "http" and parsed.raw_host.lower() not in {b"localhost", b"127.0.0.1", b"::1"}:
         raise ValueError("semantic base URL must use HTTPS except for a loopback endpoint")
     return value
 
