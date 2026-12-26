@@ -43,6 +43,7 @@ _FIXABLE: Final = ("catchup", "execution_timeout", "retries", "retry_delay", "ta
 # The settings a check judges, and what may give them. Doubt about any other is of no consequence.
 _CHECKED: Final = frozenset({"execution_timeout", "owner", "retries", "retry_delay", "start_date", "tags"})
 _CARRIERS: Final = {"default_args": "default_args", "**": "a ** argument"}
+_TASK_SETTINGS: Final = frozenset({"execution_timeout", "retries", "retry_delay"})
 
 
 @dataclass
@@ -769,13 +770,22 @@ def analyze_source(source: SourceFile, cache: ParseCache | None = None) -> tuple
 
 def unchecked_settings(model: SourceModel) -> Iterator[str]:
     """Say, for each DAG and task, which settings are not certain."""
-    records = [(f"DAG at line {dag.line}", dag.doubts, dag.unread, dag.catchup_line) for dag in model.dags]
+    records = [(f"DAG at line {dag.line}", dag.doubts, dag.unread, dag.catchup_line, "") for dag in model.dags]
     records += [
-        (f"task {task.task_id or task.qualified_name} at line {task.line}", task.doubts, task.unread, None)
+        (
+            f"task {task.task_id or task.qualified_name} at line {task.line}",
+            task.doubts,
+            task.unread,
+            None,
+            # Unlike a DAG's, these do not make the setting an ERROR.
+            ", ".join(name for name in task.unresolved_defaults if name in _TASK_SETTINGS and name not in task.values),
+        )
         for task in model.tasks
     ]
-    for subject, doubts, unread, catchup_line in records:
+    for subject, doubts, unread, catchup_line, unresolved in records:
         reasons: list[str] = []
+        if unresolved:
+            reasons.append(f"{unresolved} in the default_args of the task or its task group cannot be read")
         if catchup_line is not None:
             reasons.append(f"catchup at line {catchup_line} cannot be read")
         doubts = tuple(doubt for doubt in doubts if doubt[0] in _CHECKED or doubt[0] in _CARRIERS)
