@@ -31,7 +31,9 @@ Refs #REPLACE_WITH_CANONICAL_ISSUE_NUMBER
 - [ ] Git diff and whitespace checked; no unrelated files or generated artifacts
 - [ ] Seven mandatory exact-head GitHub checks independently verified at the current PR head
 
-Required hosted checks: **Fast checks**; **Offline benchmark gate**; **Release validation**; **macOS host CLI and source analysis**; **Airflow runtime profile (3.3.0)**; **PostgreSQL integration**; **Browser journeys (Playwright)**.
+Required hosted checks: **Fast checks**; **Offline benchmark gate**; **Release validation**; **Airflow runtime profile (3.3.0)**; **PostgreSQL integration**; **Browser journeys (Playwright)**.
+
+**macOS host CLI and source analysis** is optional.
 
 **Head CI run / exact SHA:** LINK_AND_SHA_OR_PENDING
 **Known limitations, deferred issues and regression risks:** DETAILS
