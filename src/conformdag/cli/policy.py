@@ -200,7 +200,7 @@ def policy_hash(document: str) -> None:
     path = Path(document)
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         _fail(ValueError(f"cannot read document {document}: {exc}"))
     typer.echo(hashlib.sha256(text.encode("utf-8")).hexdigest())
 
