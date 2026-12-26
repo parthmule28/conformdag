@@ -12,6 +12,7 @@ from conformdag.agent.triage import Triage, summary_lines, triage_report
 from conformdag.agent.verifier import Verdict, Verifier
 from conformdag.fixing import FixOutcome, run_fix
 from conformdag.models import Finding, ScanReport
+from conformdag.scan import scan_repository
 
 BRANCH_PREFIX = "conformdag/fix"
 BRANCH_MAX_LENGTH = 240
@@ -101,8 +102,9 @@ def run_agent_pipeline(
     )
     if not outcome.patches:
         return pipeline
-    after = outcome.verification_report or outcome.initial_report
     if verifier is not None:
+        # Not outcome.verification_report: its copy can still hold edits of a file that was then given up.
+        after = scan_repository(root, policy_pack)
         pipeline.verdict = verifier.verify(pipeline.diff, outcome.initial_report, after)
         if pipeline.verdict.verdict in {"reject", "escalate"}:
             pipeline.blocked = True

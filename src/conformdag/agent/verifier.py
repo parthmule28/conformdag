@@ -10,6 +10,7 @@ from typing import Any, Literal, cast
 import httpx
 from pydantic import BaseModel, Field
 
+from conformdag.gates import blocking_findings
 from conformdag.models import ScanReport
 from conformdag.security.redaction import redact_credentials
 
@@ -71,28 +72,23 @@ def build_verifier_evidence(
     max_chars: int,
 ) -> str:
     """Build the delimited, redacted, bounded evidence block for verification."""
+    unchecked = sorted({issue.code for issue in after_report.issues if issue.fatal})
+    completeness = f"no ({', '.join(unchecked)}); the repository is not fully checked" if unchecked else "yes"
     sections = [
         UNTRUSTED_OPEN,
         "FIXED FINDINGS:",
         before_report.result_fingerprint or "unknown-before-fingerprint",
-        "PROPOSED PATCH (unified diff):",
-        redact_credentials(diff),
+        # Ahead of the patch, so that a long patch cannot cut these lines off.
         "AFTER RE-SCAN RESULT:",
         after_report.result_fingerprint or "unknown-after-fingerprint",
-        f"blocking failures after re-scan: {after_blocking(after_report)}",
+        f"scan complete: {completeness}",
+        f"blocking findings after re-scan: {'at least ' if unchecked else ''}{len(blocking_findings(after_report))}",
+        "PROPOSED PATCH (unified diff):",
+        redact_credentials(diff),
         UNTRUSTED_CLOSE,
     ]
     evidence = "\n".join(sections)
     return evidence[:max_chars]
-
-
-def after_blocking(report: ScanReport) -> int:
-    """Count blocking failures remaining after the fix."""
-    return sum(
-        1
-        for finding in report.findings
-        if finding.status.value == "FAIL" and not finding.suppressed and finding.enforcement.value == "deterministic"
-    )
 
 
 class Verifier:
@@ -121,7 +117,7 @@ class Verifier:
         Args:
             diff: The combined unified diff of all verified patches.
             before_report: The report before the fix.
-            after_report: The re-scan report of the patched copy.
+            after_report: A scan of the repository with the verified patches in it.
 
         Returns:
             A schema-validated verdict; reject and escalate block the PR.

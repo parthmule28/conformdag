@@ -4,6 +4,7 @@ import json
 import subprocess
 from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import cast
 
@@ -635,6 +636,111 @@ def test_agent_run_prints_a_held_back_finding_with_its_reason(
         "manual: AIR-DET-004 dags/held.py:6",
         "manual: AIR-DET-008 dags/held.py:5",
     ]
+
+
+def _agent_run_with_verifier(root: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Run ``agent run`` against a stub verifier and return the evidence the model received."""
+    received: list[str] = []
+    for name, value in (("AGENT_BASE_URL", "https://verifier.test/api"), ("AGENT_MODEL", "m"), ("MODEL_API_KEY", "k")):
+        monkeypatch.setenv(f"CONFORMDAG_{name}", value)
+    monkeypatch.setattr(
+        "conformdag.agent.Verifier", partial(Verifier, transport=_capturing_verifier_transport(received))
+    )
+
+    result = CliRunner().invoke(_cli_app(), ["agent", "run", "--path", str(root)])
+
+    assert result.exit_code == 0, result.stderr
+    assert "verifier: approve" in result.stderr
+    [evidence] = received
+    return evidence
+
+
+def _after_the_fix(evidence: str) -> list[str]:
+    """Return what the verifier is told about the repository after the fix."""
+    return [line for line in evidence.splitlines() if line.startswith(("scan complete:", "blocking "))]
+
+
+def test_the_verifier_counts_a_file_that_was_given_up_as_it_is(
+    build_repository: Callable[[Path], Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _partly_fixable(build_repository, tmp_path)
+
+    evidence = _agent_run_with_verifier(root, monkeypatch)
+
+    # held.py keeps its retry, catchup and start date findings, partial.py its tags and start date findings.
+    assert _after_the_fix(evidence) == ["scan complete: yes", "blocking findings after re-scan: 5"]
+    assert (root / "dags/held.py").read_text(encoding="utf-8") == HELD_BACK
+
+
+def test_the_verifier_is_not_told_about_suppressed_findings_as_open_ones(
+    build_repository: Callable[[Path], Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _partly_fixable(build_repository, tmp_path)
+    (root / "dags/held.py").unlink()
+    [start_date] = [
+        finding
+        for finding in scan_repository(root, root / "policies/pack.yaml").findings
+        if finding.policy_id == "AIR-DET-007"
+    ]
+    (root / ".conformdag").mkdir()
+    (root / ".conformdag/suppressions.yaml").write_text(
+        f"suppressions:\n  - fingerprint: {start_date.fingerprint}\n    policy_id: AIR-DET-007\n"
+        "    reason: backfill\n    owner: platform\n"
+        "    created_at: '2026-01-01T00:00:00Z'\n    expires_at: '2099-01-01T00:00:00Z'\n",
+        encoding="utf-8",
+    )
+
+    evidence = _agent_run_with_verifier(root, monkeypatch)
+
+    assert _after_the_fix(evidence) == ["scan complete: yes", "blocking findings after re-scan: 1"]
+
+
+@pytest.mark.parametrize(
+    ("source", "code", "count"),
+    [
+        pytest.param('PASSWORD = "quarterly_numbers" =\n', "PARSE_ERROR", 2, id="a file that does not parse"),
+        pytest.param(
+            "from helpers import COUNT\nfrom datetime import timedelta\n"
+            "from airflow.providers.standard.operators.bash import BashOperator\nfrom airflow.sdk import DAG\n\n"
+            'with DAG("v", default_args={"owner": "platform"}, tags=["domain:data", "owner:platform"]):\n'
+            '    BashOperator(task_id="v", bash_command="true", execution_timeout=timedelta(seconds=60),\n'
+            "                 retries=COUNT)\n",
+            "EVALUATION_ERROR",
+            4,
+            id="a value that cannot be read",
+        ),
+    ],
+)
+def test_an_incomplete_scan_after_the_fix_is_not_shown_as_clean(
+    build_repository: Callable[[Path], Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    source: str,
+    code: str,
+    count: int,
+) -> None:
+    root = _partly_fixable(build_repository, tmp_path)
+    (root / "dags/held.py").write_text(source, encoding="utf-8")
+
+    evidence = _agent_run_with_verifier(root, monkeypatch)
+
+    assert _after_the_fix(evidence) == [
+        f"scan complete: no ({code}); the repository is not fully checked",
+        f"blocking findings after re-scan: at least {count}",
+    ]
+    assert "quarterly_numbers" not in evidence
+
+
+def test_a_long_patch_does_not_cut_off_what_the_verifier_is_told_about_the_repository(
+    build_repository: Callable[[Path], Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _partly_fixable(build_repository, tmp_path)
+    monkeypatch.setattr("conformdag.agent.VerifierRequest", partial(VerifierRequest, max_input_chars=600))
+
+    evidence = _agent_run_with_verifier(root, monkeypatch)
+
+    assert len(evidence) == 600
+    assert _after_the_fix(evidence) == ["scan complete: yes", "blocking findings after re-scan: 5"]
 
 
 def test_policy_review_aggregates_reports(tmp_path: Path) -> None:
