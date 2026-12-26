@@ -91,6 +91,28 @@ class DagRecord:
     factory_function: str | None = None
     # ``owner=`` written on the DAG call. Airflow does not accept it, so it never sets ``owner``.
     owner_argument: StaticValue = StaticValue(ValueState.ABSENT)
+    # (setting, name, line) for each value that depends on a name that is not certain.
+    doubts: tuple[tuple[str, str, int], ...] = ()
+    # Lines of parts of default_args or of ** arguments that cannot be read.
+    unread: tuple[int, ...] = ()
+    # Settings a fix must not write into the call, because a ** argument gives them or may.
+    unwritable: tuple[str, ...] = ()
+    # A part of the default_args literal that cannot be read may set the owner.
+    owner_hidden: bool = False
+    # Of tags, catchup and start_date, those that are given but cannot be read in full.
+    unknown: tuple[str, ...] = ()
+    # Where catchup is given as something that cannot be read.
+    catchup_line: int | None = None
+    # default_args as read by following every name to its last assignment, and the keys that
+    # reading could not resolve. A task with a part of its own that cannot be read gets these.
+    earlier_defaults: dict[str, object] = field(default_factory=dict[str, object])
+    earlier_unresolved: tuple[str, ...] = ()
+    # What finding fingerprints are made of. Both stay as they were before more could be read.
+    anchor_tags: tuple[str, ...] = ()
+    start_date_written: bool = False
+
+    def doubtful(self, setting: str) -> bool:
+        return any(setting == name for name, _, _ in self.doubts)
 
 
 @dataclass
@@ -103,6 +125,17 @@ class TaskRecord:
     taskflow: bool = False
     dag_line: int | None = None
     unresolved_kwargs: tuple[str, ...] = ()
+    # As on DagRecord.
+    doubts: tuple[tuple[str, str, int], ...] = ()
+    unread: tuple[int, ...] = ()
+    unwritable: tuple[str, ...] = ()
+    # What the task groups around the task and its own default_args certainly give it. These come
+    # before the DAG's. The second lists the keys they give without a readable value.
+    defaults: dict[str, object] | None = None
+    unresolved_defaults: tuple[str, ...] = ()
+
+    def doubtful(self, setting: str) -> bool:
+        return any(setting == name for name, _, _ in self.doubts)
 
 
 def _empty_secrets() -> list[SecretAssignment]:

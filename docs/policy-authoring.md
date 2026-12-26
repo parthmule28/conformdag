@@ -137,6 +137,9 @@ List one check per policy.
 
 Before you rely on a check:
 
+- `retry-bounds` uses what Airflow gives a task that sets nothing: no retries, and a
+  `retry_delay` of 300 seconds. A task with no retries and no `retry_delay` is not held to the
+  delay bounds.
 - `approved_default_seconds` is assumed for a task that gets no `execution_timeout` from itself
   or `default_args`, so that task passes when the default is within the bounds. Leave the
   setting out to require an explicit timeout.

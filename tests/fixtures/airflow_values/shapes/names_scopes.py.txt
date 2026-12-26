@@ -1,0 +1,38 @@
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG
+
+FUNCTION_LOCAL = 3
+CLASS_ATTRIBUTE = 3
+ANNOTATED: int = 4
+REASSIGNED = 9
+REASSIGNED = 2
+PARAMETER = 1
+OUTER = 2
+REBOUND_LATER = 1
+
+
+def helper():
+    FUNCTION_LOCAL = 50
+    return FUNCTION_LOCAL
+
+
+class Config:
+    CLASS_ATTRIBUTE = 50
+
+
+with DAG("a"):
+    BashOperator(task_id="function_local", bash_command="true", retries=FUNCTION_LOCAL)
+    BashOperator(task_id="class_attribute", bash_command="true", retries=CLASS_ATTRIBUTE)
+    BashOperator(task_id="annotated", bash_command="true", retries=ANNOTATED)
+    BashOperator(task_id="reassigned", bash_command="true", retries=REASSIGNED)
+
+
+def build(PARAMETER):
+    with DAG("b"):
+        BashOperator(task_id="parameter", bash_command="true", retries=PARAMETER)
+        BashOperator(task_id="outer", bash_command="true", retries=OUTER)
+        BashOperator(task_id="rebound_later", bash_command="true", retries=REBOUND_LATER)
+
+
+REBOUND_LATER = 5
+build(7)

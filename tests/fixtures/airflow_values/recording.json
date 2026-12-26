@@ -1,0 +1,1430 @@
+{
+  "airflow_version": "3.3.0",
+  "shapes": {
+    "airflow_defaults": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "none_defaults",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "none_in_defaults": {
+              "execution_timeout": null,
+              "retries": 0,
+              "retry_delay": 300.0
+            }
+          }
+        },
+        {
+          "catchup": false,
+          "id": "plain",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "delay_none": {
+              "execution_timeout": null,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "delay_only": {
+              "execution_timeout": null,
+              "retries": 0,
+              "retry_delay": 30.0
+            },
+            "nothing_set": {
+              "execution_timeout": null,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "retries_none": {
+              "execution_timeout": null,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "retries_only": {
+              "execution_timeout": null,
+              "retries": 2,
+              "retry_delay": 300.0
+            }
+          }
+        },
+        {
+          "catchup": false,
+          "id": "with_defaults",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "delay_none_over_defaults": {
+              "execution_timeout": null,
+              "retries": 3,
+              "retry_delay": 300.0
+            },
+            "retries_none_over_defaults": {
+              "execution_timeout": null,
+              "retries": 0,
+              "retry_delay": 45.0
+            }
+          }
+        }
+      ]
+    },
+    "dag_catchup": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "absent",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "both",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "both_stops",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "chosen",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": true,
+          "id": "compared",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": true,
+          "id": "either",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": true,
+          "id": "either_first",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "from_environment",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "in_defaults",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": true,
+          "id": "literal",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": true,
+          "id": "named",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": true,
+          "id": "negated",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        }
+      ]
+    },
+    "dag_start_date": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "airflow_compat",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "airflow_default",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "airflow_naive",
+          "owner": null,
+          "start_aware": false,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "argument_beats_defaults",
+          "owner": null,
+          "start_aware": false,
+          "start_date": "2024-01-01",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "from_defaults",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2022-03-04",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "keywords",
+          "owner": null,
+          "start_aware": false,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "module",
+          "owner": null,
+          "start_aware": false,
+          "start_date": "2021-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "naive",
+          "owner": null,
+          "start_aware": false,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "named",
+          "owner": null,
+          "start_aware": false,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "no_zone",
+          "owner": null,
+          "start_aware": false,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "none_beats_defaults",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "pendulum_default",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "pendulum_none",
+          "owner": null,
+          "start_aware": false,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "pendulum_text",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "pendulum_zone",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "positional_zone",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "text_in_defaults",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2023-05-06",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "timezone_utc",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "today",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2026-12-25",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "unpacked",
+          "owner": null,
+          "start_aware": false,
+          "start_date": "2019-06-07",
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "utc",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2020-01-02",
+          "tags": [],
+          "tasks": {}
+        }
+      ]
+    },
+    "dag_tags": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "added",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "env:prod",
+            "team:data"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "added_through_alias",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "env:prod",
+            "team:data"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "appended",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "env:prod",
+            "team:data"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "constant",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "team:data"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "extended",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "env:prod",
+            "team:data"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "formatted",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "env:prod",
+            "team:data"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "none",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "partly_known",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "prod",
+            "team:data"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "partly_summed",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "prod",
+            "team:data"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "setted",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "env:prod",
+            "team:data"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "starred",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "env:prod",
+            "team:data"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "summed",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "env:prod",
+            "team:data"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "tupled",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "env:prod",
+            "team:data"
+          ],
+          "tasks": {}
+        }
+      ]
+    },
+    "defaults_built": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "assigned",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "assigned": {
+              "execution_timeout": null,
+              "retries": 8,
+              "retry_delay": 300.0
+            }
+          }
+        },
+        {
+          "catchup": false,
+          "id": "called",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "called": {
+              "execution_timeout": 7200.0,
+              "retries": 3,
+              "retry_delay": 300.0
+            }
+          }
+        },
+        {
+          "catchup": false,
+          "id": "cleared",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "cleared": {
+              "execution_timeout": null,
+              "retries": 0,
+              "retry_delay": 300.0
+            }
+          }
+        },
+        {
+          "catchup": false,
+          "id": "copied",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "copied": {
+              "execution_timeout": null,
+              "retries": 7,
+              "retry_delay": 60.0
+            }
+          }
+        },
+        {
+          "catchup": false,
+          "id": "defaulted",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "defaulted": {
+              "execution_timeout": 10800.0,
+              "retries": 2,
+              "retry_delay": 60.0
+            }
+          }
+        },
+        {
+          "catchup": false,
+          "id": "extended",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "extended": {
+              "execution_timeout": null,
+              "retries": 4,
+              "retry_delay": 60.0
+            }
+          }
+        },
+        {
+          "catchup": false,
+          "id": "merged",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "merged": {
+              "execution_timeout": null,
+              "retries": 10,
+              "retry_delay": 60.0
+            }
+          }
+        },
+        {
+          "catchup": false,
+          "id": "popped",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "popped": {
+              "execution_timeout": null,
+              "retries": 0,
+              "retry_delay": 300.0
+            }
+          }
+        },
+        {
+          "catchup": false,
+          "id": "shared",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "shared": {
+              "execution_timeout": null,
+              "retries": 11,
+              "retry_delay": 300.0
+            }
+          }
+        },
+        {
+          "catchup": false,
+          "id": "spread",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "spread": {
+              "execution_timeout": null,
+              "retries": 5,
+              "retry_delay": 60.0
+            }
+          }
+        },
+        {
+          "catchup": false,
+          "id": "spread_last",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "spread_last": {
+              "execution_timeout": null,
+              "retries": 2,
+              "retry_delay": 60.0
+            }
+          }
+        },
+        {
+          "catchup": false,
+          "id": "unchanged",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "unchanged": {
+              "execution_timeout": null,
+              "retries": 2,
+              "retry_delay": 60.0
+            }
+          }
+        },
+        {
+          "catchup": false,
+          "id": "union",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "union": {
+              "execution_timeout": null,
+              "retries": 6,
+              "retry_delay": 60.0
+            }
+          }
+        },
+        {
+          "catchup": false,
+          "id": "updated",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "updated": {
+              "execution_timeout": 3600.0,
+              "retries": 9,
+              "retry_delay": 60.0
+            }
+          }
+        }
+      ]
+    },
+    "duration_arithmetic": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "a",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "difference": {
+              "execution_timeout": 82800.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "exact_product": {
+              "execution_timeout": 330.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "factor_first": {
+              "execution_timeout": 7200.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "halved": {
+              "execution_timeout": 1800.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "literals": {
+              "execution_timeout": 3600.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "quotient_argument": {
+              "execution_timeout": 1800.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "ratio": {
+              "execution_timeout": 60.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "sum": {
+              "execution_timeout": 3900.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "summed_argument": {
+              "execution_timeout": 840.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "times": {
+              "execution_timeout": 1800.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            }
+          }
+        }
+      ]
+    },
+    "duration_calendar_units": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "a",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "month": {
+              "execution_timeout": 2592000.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "year": {
+              "execution_timeout": 31622400.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            }
+          }
+        }
+      ]
+    },
+    "duration_constant": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "a",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "constant": {
+              "execution_timeout": 3600.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "constant_argument": {
+              "execution_timeout": 1800.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            }
+          }
+        }
+      ]
+    },
+    "duration_default_args": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "a",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "inherits": {
+              "execution_timeout": 86400.0,
+              "retries": 1,
+              "retry_delay": 120.0
+            }
+          }
+        }
+      ]
+    },
+    "duration_keywords": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "a",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "float_hours": {
+              "execution_timeout": 5400.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "microseconds": {
+              "execution_timeout": 60.000005,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "milliseconds": {
+              "execution_timeout": 90.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "minus_sign": {
+              "execution_timeout": 3600.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "negative_part": {
+              "execution_timeout": 5400.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "weeks": {
+              "execution_timeout": 691200.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            }
+          }
+        }
+      ]
+    },
+    "duration_named": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "a",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "name": {
+              "execution_timeout": 1800.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "ratio": {
+              "execution_timeout": 1800.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "rounded": {
+              "execution_timeout": 2e-06,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "scaled": {
+              "execution_timeout": 0.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "summed": {
+              "execution_timeout": 3600.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            }
+          }
+        }
+      ]
+    },
+    "duration_names": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "a",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "imported": {
+              "execution_timeout": 3600.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "imported_alias": {
+              "execution_timeout": 7200.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "module": {
+              "execution_timeout": 10800.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "module_alias": {
+              "execution_timeout": 14400.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            }
+          }
+        }
+      ]
+    },
+    "duration_pendulum": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "a",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "imported": {
+              "execution_timeout": 5400.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "keyword": {
+              "execution_timeout": 3600.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "positional": {
+              "execution_timeout": 86430.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            }
+          }
+        }
+      ]
+    },
+    "duration_positional": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "a",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "every_unit": {
+              "execution_timeout": 713109.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "one_day": {
+              "execution_timeout": 86400.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "seconds": {
+              "execution_timeout": 3600.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            }
+          }
+        }
+      ]
+    },
+    "duration_retry_delay": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "a",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "number": {
+              "execution_timeout": null,
+              "retries": 2,
+              "retry_delay": 30.0
+            },
+            "number_expression": {
+              "execution_timeout": null,
+              "retries": 2,
+              "retry_delay": 120.0
+            },
+            "positional": {
+              "execution_timeout": null,
+              "retries": 2,
+              "retry_delay": 90.0
+            }
+          }
+        }
+      ]
+    },
+    "duration_unknown_argument": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "a",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "added": {
+              "execution_timeout": 3600.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "keyword": {
+              "execution_timeout": 3600.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "positional": {
+              "execution_timeout": 3600.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            },
+            "unpacked": {
+              "execution_timeout": 3600.0,
+              "retries": 0,
+              "retry_delay": 300.0
+            }
+          }
+        }
+      ]
+    },
+    "names_branches": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "a",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "augmented": {
+              "execution_timeout": null,
+              "retries": 4,
+              "retry_delay": 300.0
+            },
+            "branch": {
+              "execution_timeout": null,
+              "retries": 3,
+              "retry_delay": 300.0
+            },
+            "deleted_then_set": {
+              "execution_timeout": null,
+              "retries": 4,
+              "retry_delay": 300.0
+            },
+            "global_statement": {
+              "execution_timeout": null,
+              "retries": 9,
+              "retry_delay": 300.0
+            },
+            "looped": {
+              "execution_timeout": null,
+              "retries": 6,
+              "retry_delay": 300.0
+            },
+            "same_in_every_branch": {
+              "execution_timeout": null,
+              "retries": 4,
+              "retry_delay": 300.0
+            },
+            "suppressed": {
+              "execution_timeout": null,
+              "retries": 1,
+              "retry_delay": 300.0
+            },
+            "tried": {
+              "execution_timeout": null,
+              "retries": 5,
+              "retry_delay": 300.0
+            },
+            "unpacked": {
+              "execution_timeout": null,
+              "retries": 1,
+              "retry_delay": 300.0
+            },
+            "walrus": {
+              "execution_timeout": null,
+              "retries": 7,
+              "retry_delay": 300.0
+            }
+          }
+        }
+      ]
+    },
+    "names_changed_dicts": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "function",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "changed_by_function": {
+              "execution_timeout": null,
+              "retries": 6,
+              "retry_delay": 300.0
+            }
+          }
+        },
+        {
+          "catchup": false,
+          "id": "loop",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "set_in_loop": {
+              "execution_timeout": null,
+              "retries": 3,
+              "retry_delay": 300.0
+            }
+          }
+        },
+        {
+          "catchup": false,
+          "id": "popped",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "popped": {
+              "execution_timeout": null,
+              "retries": 0,
+              "retry_delay": 300.0
+            }
+          }
+        },
+        {
+          "catchup": false,
+          "id": "read",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "only_read": {
+              "execution_timeout": null,
+              "retries": 3,
+              "retry_delay": 300.0
+            }
+          }
+        }
+      ]
+    },
+    "names_scopes": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "a",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "annotated": {
+              "execution_timeout": null,
+              "retries": 4,
+              "retry_delay": 300.0
+            },
+            "class_attribute": {
+              "execution_timeout": null,
+              "retries": 3,
+              "retry_delay": 300.0
+            },
+            "function_local": {
+              "execution_timeout": null,
+              "retries": 3,
+              "retry_delay": 300.0
+            },
+            "reassigned": {
+              "execution_timeout": null,
+              "retries": 2,
+              "retry_delay": 300.0
+            }
+          }
+        },
+        {
+          "catchup": false,
+          "id": "b",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "outer": {
+              "execution_timeout": null,
+              "retries": 2,
+              "retry_delay": 300.0
+            },
+            "parameter": {
+              "execution_timeout": null,
+              "retries": 7,
+              "retry_delay": 300.0
+            },
+            "rebound_later": {
+              "execution_timeout": null,
+              "retries": 5,
+              "retry_delay": 300.0
+            }
+          }
+        }
+      ]
+    },
+    "task_groups": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "a",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "after": {
+              "execution_timeout": 3600.0,
+              "retries": 1,
+              "retry_delay": 300.0
+            },
+            "after_decorated_group": {
+              "execution_timeout": 3600.0,
+              "retries": 1,
+              "retry_delay": 300.0
+            },
+            "by_argument": {
+              "execution_timeout": 3600.0,
+              "retries": 8,
+              "retry_delay": 300.0
+            },
+            "decorated_in_group": {
+              "execution_timeout": 600.0,
+              "retries": 4,
+              "retry_delay": 45.0
+            },
+            "explicit": {
+              "execution_timeout": 3600.0,
+              "retries": 7,
+              "retry_delay": 45.0
+            },
+            "explicit_none": {
+              "execution_timeout": null,
+              "retries": 4,
+              "retry_delay": 45.0
+            },
+            "in_decorated_group": {
+              "execution_timeout": 3600.0,
+              "retries": 9,
+              "retry_delay": 300.0
+            },
+            "inside": {
+              "execution_timeout": 3600.0,
+              "retries": 4,
+              "retry_delay": 45.0
+            },
+            "joined": {
+              "execution_timeout": 10800.0,
+              "retries": 1,
+              "retry_delay": 300.0
+            },
+            "nested": {
+              "execution_timeout": 3600.0,
+              "retries": 2,
+              "retry_delay": 45.0
+            },
+            "nested_plain": {
+              "execution_timeout": 3600.0,
+              "retries": 4,
+              "retry_delay": 45.0
+            },
+            "outside": {
+              "execution_timeout": 3600.0,
+              "retries": 1,
+              "retry_delay": 300.0
+            },
+            "own_defaults": {
+              "execution_timeout": 3600.0,
+              "retries": 6,
+              "retry_delay": 45.0
+            },
+            "with_name": {
+              "execution_timeout": 3600.0,
+              "retries": 8,
+              "retry_delay": 300.0
+            }
+          }
+        }
+      ]
+    },
+    "unpacked_arguments": {
+      "dags": [
+        {
+          "catchup": true,
+          "id": "a",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "team:data"
+          ],
+          "tasks": {
+            "from_dag": {
+              "execution_timeout": null,
+              "retries": 3,
+              "retry_delay": 300.0
+            },
+            "literal": {
+              "execution_timeout": null,
+              "retries": 5,
+              "retry_delay": 300.0
+            },
+            "two_parts": {
+              "execution_timeout": 600.0,
+              "retries": 6,
+              "retry_delay": 300.0
+            },
+            "unpacked": {
+              "execution_timeout": 7200.0,
+              "retries": 4,
+              "retry_delay": 300.0
+            }
+          }
+        }
+      ]
+    }
+  }
+}

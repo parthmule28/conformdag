@@ -1,0 +1,9 @@
+from datetime import timedelta
+
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG
+
+with DAG("a"):
+    BashOperator(task_id="number", bash_command="true", retries=2, retry_delay=30)
+    BashOperator(task_id="number_expression", bash_command="true", retries=2, retry_delay=60 * 2)
+    BashOperator(task_id="positional", bash_command="true", retries=2, retry_delay=timedelta(0, 90))

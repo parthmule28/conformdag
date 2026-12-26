@@ -336,8 +336,24 @@ the stable `/api/v1` contract, and the single-admin authentication posture.
   their `default_args` from `DAG(...)` calls only. A `@dag`-decorated function is not
   read as a DAG: owner, tag, start-date and catchup checks report nothing for it, and
   its `default_args` are ignored.
+- Settings are read without running the file: constants, names, dicts, lists, durations,
+  dates and simple expressions built from them, `**` arguments, and the `default_args` of
+  task groups. Nothing is imported from other files.
+- A name is certain only in simple code. A number, string or date is certain when it is
+  bound in straight-line code. A dict or list is certain when it is bound once and every use
+  of it only reads it, or is `NAME[key] = value` or `NAME.update(...)` in straight-line code.
+  Passing it to a function, giving it a second name, or `pop`, `append` or `+=` makes it
+  uncertain.
+- Where a setting depends on a name that is not certain, it is taken to be the value last
+  assigned to the name. A finding on it is left for you to fix.
+- The report has a `SETTINGS_NOT_CHECKED` issue for a DAG or task with such a setting, with a
+  part of `default_args` or `**` that cannot be read, or with a `catchup` that cannot. The
+  issue does not change the exit code.
 - An unresolved retry or timeout setting is reported as an error and leaves the scan
-  incomplete. A non-literal `catchup` reads as not set, so it is not flagged.
+  incomplete.
+- Changes to `dag.default_args` or `dag.tags` after the DAG is made are not followed.
+- A `@task` function defined outside a task group and called inside it does not get the
+  group's `default_args`.
 - Runtime mode requires Docker and does not replace review of untrusted code.
 - Semantic findings depend on the configured provider and remain advisory unless their
   policy contract declares blocking behavior or an `always-block` gate lists the policy.

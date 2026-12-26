@@ -1,0 +1,33 @@
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG
+
+POPPED = {"retries": 3}
+POPPED.pop("retries")
+
+SET_IN_LOOP = {"retries": 1}
+for value in (2, 3):
+    SET_IN_LOOP["retries"] = value
+
+CHANGED_BY_FUNCTION = {"retries": 1}
+
+
+def raise_retries():
+    CHANGED_BY_FUNCTION["retries"] = 6
+
+
+raise_retries()
+
+ONLY_READ = {"retries": 3}
+print(ONLY_READ)
+
+with DAG("popped", default_args=POPPED):
+    BashOperator(task_id="popped", bash_command="true")
+
+with DAG("loop", default_args=SET_IN_LOOP):
+    BashOperator(task_id="set_in_loop", bash_command="true")
+
+with DAG("function", default_args=CHANGED_BY_FUNCTION):
+    BashOperator(task_id="changed_by_function", bash_command="true")
+
+with DAG("read", default_args=ONLY_READ):
+    BashOperator(task_id="only_read", bash_command="true")

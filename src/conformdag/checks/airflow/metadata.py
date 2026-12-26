@@ -81,7 +81,14 @@ class OwnerEvaluator:
         if status is FindingStatus.FAIL:
             target = fix_target(dag.line, dag.variable_name or f"dag@{dag.line}", "dag-call")
             value = _replacement_owner(configuration, dag)
-            if value is not None:
+            if dag.doubtful("owner") or dag.owner_hidden or dag.doubtful("default_args"):
+                payload = RemediationPayload(
+                    fix_kind="required-owner",
+                    action=RemediationAction.MANUAL,
+                    target=target,
+                    hint="default_args may differ when Airflow runs; check the owner and set it by hand",
+                )
+            elif value is not None:
                 removal = " and removes DAG(owner=...)" if on_call else ""
                 payload = RemediationPayload(
                     fix_kind="required-owner",
@@ -150,6 +157,8 @@ class TagEvaluator:
                     if status is FindingStatus.PASS
                     else f"missing tags={missing!r}; invalid tags={invalid!r}"
                 )
+                if status is FindingStatus.FAIL and "tags" in dag.unknown:
+                    detail += "; some tags cannot be read"
                 payload: RemediationPayload | None = None
                 if status is FindingStatus.FAIL:
                     enclosing = dag.variable_name or f"dag@{dag.line}"
@@ -159,6 +168,13 @@ class TagEvaluator:
                             action=RemediationAction.MANUAL,
                             target=fix_target(dag.line, enclosing, "dag-call"),
                             hint="tags carry disallowed values; choose compliant values from policy",
+                        )
+                    elif missing and (dag.doubtful("tags") or "tags" in (*dag.unwritable, *dag.unknown)):
+                        payload = RemediationPayload(
+                            fix_kind="required-tags",
+                            action=RemediationAction.MANUAL,
+                            target=fix_target(dag.line, enclosing, "dag-call"),
+                            hint="not all tags of this DAG are certain; check them and add the missing ones by hand",
                         )
                     elif missing:
                         additions = [
@@ -182,7 +198,7 @@ class TagEvaluator:
                         dag.line,
                         status,
                         detail,
-                        f"dag:{dag.variable_name or dag.line}:tags:{','.join(sorted(dag.tags))}",
+                        f"dag:{dag.variable_name or dag.line}:tags:{','.join(sorted(dag.anchor_tags))}",
                         fix_payload=payload,
                     )
                 )

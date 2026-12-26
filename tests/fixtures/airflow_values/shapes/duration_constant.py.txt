@@ -1,0 +1,11 @@
+from datetime import timedelta
+
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG
+
+TIMEOUT = timedelta(hours=1)
+MINUTES = 30
+
+with DAG("a"):
+    BashOperator(task_id="constant", bash_command="true", execution_timeout=TIMEOUT)
+    BashOperator(task_id="constant_argument", bash_command="true", execution_timeout=timedelta(minutes=MINUTES))

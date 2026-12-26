@@ -1,0 +1,80 @@
+from datetime import timedelta
+
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG
+
+BASE = {"retries": 2, "retry_delay": timedelta(minutes=1)}
+HOUR = {"execution_timeout": timedelta(hours=1)}
+KEY = "retries"
+
+CALLED = dict(retries=3, execution_timeout=timedelta(hours=2))
+EXTENDED = dict(BASE, retries=4)
+SPREAD = {**BASE, "retries": 5}
+SPREAD_LAST = {"retries": 9, **BASE}
+UNION = BASE | {"retries": 6}
+COPIED = BASE.copy()
+COPIED["retries"] = 7
+ASSIGNED = {}
+ASSIGNED[KEY] = 8
+UPDATED = dict(BASE)
+UPDATED.update({"retries": 9}, **HOUR)
+MERGED = dict(BASE)
+MERGED |= {"retries": 10}
+POPPED = dict(BASE)
+POPPED.pop("retry_delay")
+del POPPED["retries"]
+DEFAULTED = dict(BASE)
+DEFAULTED.setdefault("retries", 50)
+DEFAULTED.setdefault("execution_timeout", timedelta(hours=3))
+CLEARED = dict(BASE)
+CLEARED.clear()
+SHARED = {"retries": 1}
+ALIAS = SHARED
+ALIAS["retries"] = 11
+
+
+def one_task(name, default_args):
+    pass
+
+
+with DAG("called", default_args=CALLED):
+    BashOperator(task_id="called", bash_command="true")
+
+with DAG("extended", default_args=EXTENDED):
+    BashOperator(task_id="extended", bash_command="true")
+
+with DAG("spread", default_args=SPREAD):
+    BashOperator(task_id="spread", bash_command="true")
+
+with DAG("spread_last", default_args=SPREAD_LAST):
+    BashOperator(task_id="spread_last", bash_command="true")
+
+with DAG("union", default_args=UNION):
+    BashOperator(task_id="union", bash_command="true")
+
+with DAG("copied", default_args=COPIED):
+    BashOperator(task_id="copied", bash_command="true")
+
+with DAG("assigned", default_args=ASSIGNED):
+    BashOperator(task_id="assigned", bash_command="true")
+
+with DAG("updated", default_args=UPDATED):
+    BashOperator(task_id="updated", bash_command="true")
+
+with DAG("merged", default_args=MERGED):
+    BashOperator(task_id="merged", bash_command="true")
+
+with DAG("popped", default_args=POPPED):
+    BashOperator(task_id="popped", bash_command="true")
+
+with DAG("defaulted", default_args=DEFAULTED):
+    BashOperator(task_id="defaulted", bash_command="true")
+
+with DAG("cleared", default_args=CLEARED):
+    BashOperator(task_id="cleared", bash_command="true")
+
+with DAG("shared", default_args=SHARED):
+    BashOperator(task_id="shared", bash_command="true")
+
+with DAG("unchanged", default_args=BASE):
+    BashOperator(task_id="unchanged", bash_command="true")

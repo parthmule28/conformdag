@@ -1,0 +1,16 @@
+from datetime import timedelta
+
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG
+
+with DAG("a"):
+    BashOperator(task_id="literals", bash_command="true", execution_timeout=timedelta(seconds=60 * 60))
+    BashOperator(task_id="times", bash_command="true", execution_timeout=timedelta(minutes=1) * 30)
+    BashOperator(task_id="factor_first", bash_command="true", execution_timeout=2 * timedelta(hours=1))
+    BashOperator(task_id="sum", bash_command="true", execution_timeout=timedelta(hours=1) + timedelta(minutes=5))
+    BashOperator(task_id="difference", bash_command="true", execution_timeout=timedelta(days=1) - timedelta(hours=1))
+    BashOperator(task_id="summed_argument", bash_command="true", execution_timeout=timedelta(minutes=10 + 5 - 1))
+    BashOperator(task_id="halved", bash_command="true", execution_timeout=timedelta(hours=1) / 2)
+    BashOperator(task_id="ratio", bash_command="true", execution_timeout=timedelta(seconds=timedelta(hours=1) / timedelta(minutes=1)))
+    BashOperator(task_id="quotient_argument", bash_command="true", execution_timeout=timedelta(minutes=120 / 4))
+    BashOperator(task_id="exact_product", bash_command="true", execution_timeout=timedelta(seconds=300) * 1.1)

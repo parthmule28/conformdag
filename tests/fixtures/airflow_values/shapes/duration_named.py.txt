@@ -1,0 +1,16 @@
+from datetime import timedelta
+
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG
+
+PULSE = timedelta(microseconds=1)
+HALF_HOUR = timedelta(minutes=30)
+TWO_HALF_HOURS = HALF_HOUR + HALF_HOUR
+SETTINGS = {"execution_timeout": PULSE}
+
+with DAG("a"):
+    BashOperator(task_id="name", bash_command="true", execution_timeout=HALF_HOUR)
+    BashOperator(task_id="scaled", bash_command="true", execution_timeout=PULSE * 0.5)
+    BashOperator(task_id="rounded", bash_command="true", execution_timeout=PULSE * 2.5)
+    BashOperator(task_id="summed", bash_command="true", execution_timeout=TWO_HALF_HOURS - PULSE * 0.5)
+    BashOperator(task_id="ratio", bash_command="true", execution_timeout=timedelta(seconds=HALF_HOUR / PULSE / 1000000))

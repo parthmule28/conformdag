@@ -33,7 +33,7 @@ def test_taskflow_tasks_inherit_with_dag_default_args() -> None:
     findings, model = _evaluate(RetryBoundsConfig(max_retries=1), "retry-bounds", source)
 
     assert findings[0].status is FindingStatus.FAIL
-    assert findings[0].explanation == "task extract effective retries=3 retry_delay=0 seconds"
+    assert findings[0].explanation == "task extract effective retries=3 retry_delay=300 seconds"
     assert model.dags[0].variable_name == "dag"
 
 
@@ -49,7 +49,7 @@ def test_explicit_operator_dag_binding_wins_over_enclosing_context() -> None:
     findings, _ = _evaluate(RetryBoundsConfig(max_retries=1), "retry-bounds", source)
 
     assert [finding.status for finding in findings] == [FindingStatus.FAIL]
-    assert findings[0].explanation == "task t effective retries=99 retry_delay=0 seconds"
+    assert findings[0].explanation == "task t effective retries=99 retry_delay=300 seconds"
 
 
 def test_operator_tasks_resolve_defaults_by_enclosing_context_line() -> None:
@@ -65,4 +65,4 @@ def test_operator_tasks_resolve_defaults_by_enclosing_context_line() -> None:
     findings, _ = _evaluate(RetryBoundsConfig(max_retries=1), "retry-bounds", source)
 
     assert [finding.status for finding in findings] == [FindingStatus.PASS, FindingStatus.FAIL]
-    assert findings[1].explanation == "task second effective retries=5 retry_delay=0 seconds"
+    assert findings[1].explanation == "task second effective retries=5 retry_delay=300 seconds"
