@@ -20,6 +20,7 @@ def agent_run(
 ) -> None:
     """Fix findings deterministically, verify semantically, and optionally open a PR."""
     from conformdag.agent import AgentSettings, PrClient, Verifier, VerifierRequest, run_agent_pipeline
+    from conformdag.agent.verifier import default_verdict_cache_path
 
     try:
         settings = AgentSettings.from_environment(require_verifier=not no_verifier, require_github=open_pr)
@@ -31,7 +32,7 @@ def agent_run(
                 settings.base_url,
                 settings.api_key,
                 VerifierRequest(model=settings.model),
-                cache_path=root / ".conformdag" / "agent-verdict-cache.json",
+                cache_path=default_verdict_cache_path(),
             )
         pull_requests = None
         if open_pr:
@@ -58,12 +59,20 @@ def agent_run(
         typer.echo(f"pull request: {outcome.pull_request_url}", err=True)
     elif outcome.blocked:
         typer.echo("pull request blocked by verifier verdict", err=True)
-        raise typer.Exit(code=ExitCode.COMMAND_FAILURE)
+    last: list[str] = []
     if not outcome.changed:
-        last = "nothing to fix"
         if outcome.held_back:
-            last = f"nothing fixed; {outcome.held_back} finding(s) refused or held back"
-        typer.echo(f"agent run: {last}", err=True)
+            last.append(f"nothing fixed; {outcome.held_back} finding(s) refused or held back")
+        else:
+            # Only a complete scan shows that there is nothing to fix.
+            last.append("nothing fixed" if outcome.not_checked else "nothing to fix")
+    if outcome.not_checked:
+        last.append(f"the scan is incomplete; not checked: {', '.join(outcome.not_checked)}")
+        last.append("run conformdag scan for details")
+    if last:
+        typer.echo(f"agent run: {'; '.join(last)}", err=True)
+    if outcome.blocked:
+        raise typer.Exit(code=ExitCode.COMMAND_FAILURE)
 
 
 def agent_policy_review(

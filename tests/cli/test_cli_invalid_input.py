@@ -119,9 +119,10 @@ def test_agent_run_ignores_a_verdict_cache_that_is_not_utf8(
     build_repository: Callable[[Path], Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = build_repository(tmp_path / "repo")
-    cache = root / ".conformdag" / "agent-verdict-cache.json"
-    cache.parent.mkdir()
+    cache = tmp_path / "cache" / "conformdag" / "agent-verdicts.json"
+    cache.parent.mkdir(parents=True)
     cache.write_bytes(b"\xff\xfe\x00")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     verdict = {"verdict": "approve", "reason_code": "no-semantic-change", "confidence": "high"}
     answer = {"choices": [{"message": {"content": json.dumps(verdict)}}]}
     transport = httpx.MockTransport(lambda _: httpx.Response(200, json=answer))

@@ -340,6 +340,10 @@ Configure through namespaced environment variables:
 request lists the same findings. A finding that could be fixed but was refused or held back is
 printed with the `manual` lines, with the reason.
 
+`agent run: nothing to fix` is printed only after a complete scan. When the first scan could not
+check everything, for example because a file does not parse, the last line says that the scan is
+incomplete and names the files. This does not change the exit code.
+
 The pull request targets `main`. `--open-pr` pushes the branch with your own Git
 credentials and opens the pull request with the token, which is meant to be a
 GitHub App installation token with `pull_requests: write`. There is no merge,
@@ -355,10 +359,20 @@ mise exec -- uvx --from conformdag==1.0.0b1 conformdag agent run --path . --open
 
 Safety properties: every mechanical patch comes from the deterministic codemod
 registry; a PR holds only patches that the re-scan verified and, unless you pass
-`--no-verifier`, needs the verifier's approval; diff content is credential-redacted and
-delimited as untrusted evidence before a model call; a patch that is too long to show in
-full is marked as cut off; a cached verdict is used only for the same patch and the same
-evidence.
+`--no-verifier`, needs the verifier's approval.
+
+The verifier is sent the result of the re-scan, the fixed findings and the patch,
+credential-redacted and delimited as untrusted evidence. At most 20 findings are listed, one
+line each, with a count of the rest. File names, explanations and patch lines cannot contain
+the delimiters or pass for a line of the evidence itself. A patch that is too long to show in
+full is marked as cut off.
+
+Verdicts are cached in `$XDG_CACHE_HOME/conformdag/agent-verdicts.json`, by default
+`~/.cache/conformdag/agent-verdicts.json`, never in the scanned repository. A relative
+`XDG_CACHE_HOME` is ignored. A cached verdict is used only for the same patch, evidence, model
+and endpoint (scheme, host, port and path). The file holds verdicts and their redacted reasons,
+and only you can read it; delete it to ask the model again. Without a home directory, or when
+the file cannot be written, the run works without a cache.
 
 `conformdag agent policy-review` aggregates scan reports on disk into a
 governance proposal (fail rates, suppression rates, stale suppressions) for the

@@ -125,8 +125,9 @@ The HTTP request and response models live in `platform/contracts.py`. Old import
 
 ## State and transactions
 
-The CLI keeps state only in files: the reports and scaffolds it writes, its caches and pulled
-packs under `.conformdag/`, and source files patched by `fix --apply` or `agent run`.
+The CLI keeps state only in files: the reports and scaffolds it writes, its scan caches and pulled
+packs under `.conformdag/`, the verifier verdicts in the user's cache directory, and source files
+patched by `fix --apply` or `agent run`.
 
 Platform state lives in the database (`repos`, `scans`, `findings`, `suppressions`) and in the
 policy pack files that the pack routes edit. The API process keeps the list of registered packs in
