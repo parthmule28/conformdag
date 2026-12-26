@@ -59,12 +59,20 @@ def agent_run(
         typer.echo(f"pull request: {outcome.pull_request_url}", err=True)
     elif outcome.blocked:
         typer.echo("pull request blocked by verifier verdict", err=True)
-        raise typer.Exit(code=ExitCode.COMMAND_FAILURE)
+    last: list[str] = []
     if not outcome.changed:
-        last = "nothing to fix"
         if outcome.held_back:
-            last = f"nothing fixed; {outcome.held_back} finding(s) refused or held back"
-        typer.echo(f"agent run: {last}", err=True)
+            last.append(f"nothing fixed; {outcome.held_back} finding(s) refused or held back")
+        else:
+            # Only a complete scan shows that there is nothing to fix.
+            last.append("nothing fixed" if outcome.not_checked else "nothing to fix")
+    if outcome.not_checked:
+        last.append(f"the scan is incomplete; not checked: {', '.join(outcome.not_checked)}")
+        last.append("run conformdag scan for details")
+    if last:
+        typer.echo(f"agent run: {'; '.join(last)}", err=True)
+    if outcome.blocked:
+        raise typer.Exit(code=ExitCode.COMMAND_FAILURE)
 
 
 def agent_policy_review(

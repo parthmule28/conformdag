@@ -340,6 +340,10 @@ Configure through namespaced environment variables:
 request lists the same findings. A finding that could be fixed but was refused or held back is
 printed with the `manual` lines, with the reason.
 
+`agent run: nothing to fix` is printed only after a complete scan. When the first scan could not
+check everything, for example because a file does not parse, the last line says that the scan is
+incomplete and names the files. This does not change the exit code.
+
 The pull request targets `main`. `--open-pr` pushes the branch with your own Git
 credentials and opens the pull request with the token, which is meant to be a
 GitHub App installation token with `pull_requests: write`. There is no merge,

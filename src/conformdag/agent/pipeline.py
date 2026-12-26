@@ -11,7 +11,7 @@ from conformdag.agent.pr import PrClient
 from conformdag.agent.triage import Triage, summary_lines, triage_report
 from conformdag.agent.verifier import Verdict, Verifier
 from conformdag.fixing import FixOutcome, run_fix
-from conformdag.models import Finding, ScanReport
+from conformdag.models import Finding, FindingStatus, ScanReport
 from conformdag.scan import scan_repository
 
 BRANCH_PREFIX = "conformdag/fix"
@@ -49,6 +49,8 @@ class AgentOutcome:
     manual_findings: list[str] = field(default_factory=_empty_lines)
     # How many of the manual lines are findings that a codemod can fix but that are in no patch.
     held_back: int = 0
+    # What the first scan could not check, as ``path [CODE]``. Empty when that scan was complete.
+    not_checked: list[str] = field(default_factory=_empty_lines)
 
     def pr_body(self, repo_label: str) -> str:
         """Render the evidence-rich PR body from this outcome."""
@@ -102,6 +104,7 @@ def run_agent_pipeline(
         fixed_findings=fixed_findings,
         manual_findings=manual_findings,
         held_back=held_back,
+        not_checked=_not_checked(outcome.initial_report),
     )
     if not outcome.patches:
         return pipeline
@@ -141,6 +144,29 @@ def _finding_lines(outcome: FixOutcome) -> tuple[list[str], list[str], int]:
         for line in summary_lines(_triage(report, [finding]).fixable):
             held.append(f"{line} — not fixed: {reason}" if reason else line)
     return summary_lines(_triage(report, outcome.fixed).fixable), manual + held, len(held)
+
+
+def _not_checked(report: ScanReport) -> list[str]:
+    """Return what a scan could not check, as ``path [CODE]``, or ``[CODE]`` where there is no file."""
+    unevaluated = [
+        finding.location.file
+        for finding in report.findings
+        if finding.status is FindingStatus.ERROR and not finding.suppressed
+    ]
+    entries: list[str] = []
+    for issue in report.issues:
+        if not issue.fatal:
+            continue
+        # The evaluation issue only counts its findings, so their files are named here.
+        paths = (unevaluated if issue.code == "EVALUATION_ERROR" else [issue.path]) or [None]
+        entries.extend(f"{_one_line(path)} [{issue.code}]" if path else f"[{issue.code}]" for path in paths)
+    return list(dict.fromkeys(entries))
+
+
+def _one_line(path: Path) -> str:
+    """Name a file on one line, whatever characters its name holds."""
+    name = path.as_posix()
+    return name if name.isprintable() else repr(name)[1:-1]
 
 
 def _triage(report: ScanReport, findings: Sequence[Finding]) -> Triage:

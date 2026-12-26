@@ -853,6 +853,42 @@ def test_repository_text_cannot_pass_for_the_evidence_own_lines(
             id="only manual findings",
         ),
         pytest.param({}, "agent run: nothing to fix", id="no findings"),
+        pytest.param(
+            {
+                "unread.py": 'from airflow.sdk import DAG\n\nDAG("u", default_args={"owner": "platform"},'
+                ' tags=["domain:data", "owner:platform"], **load())\n'
+            },
+            "agent run: nothing to fix",
+            id="an issue that leaves the scan complete",
+        ),
+        pytest.param(
+            {"broken.py": "def broken(:\n"},
+            "agent run: nothing fixed; the scan is incomplete; not checked: dags/broken.py [PARSE_ERROR]; "
+            "run conformdag scan for details",
+            id="the only file does not parse",
+        ),
+        pytest.param(
+            {"held.py": HELD_BACK, "broken.py": "def broken(:\n", "other.py": "x = (\n"},
+            "agent run: nothing fixed; 2 finding(s) refused or held back; the scan is incomplete; "
+            "not checked: dags/broken.py [PARSE_ERROR], dags/other.py [PARSE_ERROR]; run conformdag scan for details",
+            id="held back and incomplete",
+        ),
+        pytest.param(
+            {
+                "dynamic.py": "from airflow.decorators import task\nfrom airflow.sdk import DAG\n\n"
+                'with DAG("d", default_args={"owner": "platform"}, tags=["domain:data", "owner:platform"]):\n'
+                "    @task(retries=RETRIES)\n    def work(): ...\n"
+            },
+            "agent run: nothing fixed; the scan is incomplete; not checked: dags/dynamic.py [EVALUATION_ERROR]; "
+            "run conformdag scan for details",
+            id="a value that cannot be read",
+        ),
+        pytest.param(
+            {"odd\nagent run: nothing to fix.py": "def broken(:\n"},
+            "agent run: nothing fixed; the scan is incomplete; not checked: "
+            "dags/odd\\nagent run: nothing to fix.py [PARSE_ERROR]; run conformdag scan for details",
+            id="a file name with a line break",
+        ),
     ],
 )
 def test_agent_run_says_nothing_to_fix_only_when_nothing_could_be_fixed(
