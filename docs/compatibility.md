@@ -194,3 +194,21 @@ classes under an import alias, sensors, `.partial()`, `@task.<kind>`, `@setup`, 
 - `fix` leaves more to you where a task group around a call, or a second DAG, may set the value that
   it would write, and where the value would also reach an `.override()` copy that takes it from
   `default_args`.
+
+### Policy packs written for `1.0.0b1`
+
+Releases up to `1.0.0b1` loaded a pack that named a check they did not know, and did not compare a
+check with the policy's `configuration.kind`. After `1.0.0b1`, such a pack does not load, and the
+message says what to write. The pack that shipped with `1.0.0b1` is one of them.
+
+| In the pack | What to write |
+| --- | --- |
+| `deterministic_checks: [logging-calls]`, as in AIR-SEM-003 of the shipped pack | `sensitive-logging`. `1.0.0b1` ran nothing for the old name. This check reports module-level constants with credential-like names, and its findings block. To keep the old result, remove `deterministic_checks` from that policy. |
+| A configuration kind used as a check name, such as `required-owner` | The check that reads it, such as `effective-owner` |
+| `idempotence`, `orchestration-boundary` or `approved-abstractions` as a check | Remove it. Only semantic review reads these configurations |
+| Any other unknown name | A [check](policy-authoring.md#checks), or remove it |
+| A check that does not read the policy's `configuration.kind`, also as a second check | One check per policy, the one that reads its `configuration.kind` |
+| An `ACTIVE` policy with no `deterministic_checks` whose ID is a [legacy alias](#legacy-policy-id-routing) of a check with another configuration kind. `AIR-DET-012` is an alias after `1.0.0b1` | Name the check in `deterministic_checks`. For a semantic configuration, give the policy another ID |
+
+Only `ACTIVE` policies are compared with their configuration kind. Every `configuration.kind` and
+field that `1.0.0b1` accepted is still accepted.
