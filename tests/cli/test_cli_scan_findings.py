@@ -26,6 +26,7 @@ def _finding(
     line: int | None,
     explanation: str,
     severity: Severity = Severity.MEDIUM,
+    enforcement: EnforcementType = EnforcementType.DETERMINISTIC,
     blocking: bool = False,
     suppressed: bool = False,
     evidence: str | None = None,
@@ -35,7 +36,7 @@ def _finding(
         policy_version="1.0.0",
         status=status,
         severity=severity,
-        enforcement=EnforcementType.DETERMINISTIC,
+        enforcement=enforcement,
         location=FindingLocation(file=file, start_line=line),
         explanation=explanation,
         evidence=FindingEvidence(text=evidence) if evidence is not None else None,
@@ -50,6 +51,7 @@ def _scan(
     root: Path,
     findings: list[Finding],
     *,
+    expected_exit: int = 0,
     no_evidence: bool = False,
 ) -> str:
     report = application_report().model_copy(
@@ -64,11 +66,6 @@ def _scan(
     if no_evidence:
         arguments.append("--no-evidence")
     result = CliRunner().invoke(app, arguments)
-    expected_exit = int(
-        any(
-            finding.status is FindingStatus.FAIL and finding.blocking and not finding.suppressed for finding in findings
-        )
-    )
     assert result.exit_code == expected_exit, result.stderr
     assert result.stderr == f"scan complete: 2 files, {len(findings)} findings\n"
     return result.stdout
@@ -93,6 +90,7 @@ def test_terminal_lists_actionable_findings_by_file_and_counts_all_statuses(
             file=Path("dags/a.py"),
             line=12,
             explanation="Review the task settings",
+            blocking=True,
         ),
         _finding(
             "AIR-DET-004",
@@ -117,22 +115,31 @@ def test_terminal_lists_actionable_findings_by_file_and_counts_all_statuses(
             explanation="Suppressed finding",
             suppressed=True,
         ),
+        _finding(
+            "AIR-SEM-001",
+            FindingStatus.FAIL,
+            file=Path("dags/b.py"),
+            line=10,
+            explanation="Advisory policy",
+            enforcement=EnforcementType.SEMANTIC,
+        ),
     ]
 
-    output = _scan(monkeypatch, tmp_path, findings)
+    output = _scan(monkeypatch, tmp_path, findings, expected_exit=1)
 
     assert output.splitlines() == [
         "ConformDAG scan complete",
         "Files: 2",
-        "Findings: 5",
+        "Findings: 6",
         "Result fingerprint: application-service-fingerprint",
-        "Findings needing action: 3",
+        "Findings needing action: 4",
         "  dags/a.py",
-        "    line 4 | ERROR | critical | AIR-DET-001 | Unable to evaluate",
+        "    line 4 | ERROR | critical | AIR-DET-001 [BLOCKING] | Unable to evaluate",
         "    line 12 | NEEDS_REVIEW | medium | AIR-DET-003 | Review the task settings",
         "  dags/b.py",
         "    line 9 | FAIL | high | AIR-DET-002 [BLOCKING] | Missing retries",
-        "Status counts (all findings, including suppressed): ERROR=1 FAIL=2 NEEDS_REVIEW=1 PASS=1 "
+        "    line 10 | FAIL | medium | AIR-SEM-001 | Advisory policy",
+        "Status counts (all findings, including suppressed): ERROR=1 FAIL=3 NEEDS_REVIEW=1 PASS=1 "
         "NOT_APPLICABLE=0 SKIPPED=0; suppressed=1",
     ]
 
@@ -157,11 +164,10 @@ def test_terminal_limit_keeps_blocking_findings_and_explains_how_to_see_all(
             file=Path("dags/z.py"),
             line=99,
             explanation="This blocks the scan",
-            blocking=True,
         )
     )
 
-    output = _scan(monkeypatch, tmp_path, findings)
+    output = _scan(monkeypatch, tmp_path, findings, expected_exit=1)
     lines = output.splitlines()
     finding_lines = [line for line in lines if line.startswith("    line ")]
 
@@ -185,7 +191,7 @@ def test_terminal_escapes_and_redacts_finding_text_and_keeps_explanation_without
         evidence="PRIVATE_EVIDENCE",
     )
 
-    output = _scan(monkeypatch, tmp_path, [finding], no_evidence=True)
+    output = _scan(monkeypatch, tmp_path, [finding], expected_exit=1, no_evidence=True)
 
     assert "hunter2" not in output
     assert "\x1b" not in output

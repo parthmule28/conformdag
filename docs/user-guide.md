@@ -131,15 +131,17 @@ mise exec -- uvx --from conformdag==1.0.0b1 conformdag scan --path . --format ht
 
 The terminal command above uses `1.0.0b1`, which prints scan metadata but not individual
 findings. After `1.0.0b1`, terminal output lists up to 50 unsuppressed `ERROR`, `FAIL` and
-`NEEDS_REVIEW` findings, grouped by file. Blocking findings take priority when the list is
-limited. The final status counts include suppressed findings, whose details are not listed.
+`NEEDS_REVIEW` findings, grouped by file. `[BLOCKING]` marks findings that would block a scan
+without a quality gate, and those findings take priority when the list is limited. A configured
+gate can change the overall scan outcome. If any findings are omitted, use `--format json` to
+see all of them. The final status counts include suppressed findings, whose details are not listed.
 This output excerpt comes from a copy of `examples/sample-repository` with its task timeout
 set to two days:
 
 ```text
 Findings needing action: 1
   dags/valid_example.py
-    line 18 | FAIL | high | COM-DET-001 | task start effective timeout=172800.0 seconds
+    line 18 | FAIL | high | COM-DET-001 [BLOCKING] | task start effective timeout=172800.0 seconds
 Status counts (all findings, including suppressed): ERROR=0 FAIL=1 NEEDS_REVIEW=0 PASS=1 NOT_APPLICABLE=0 SKIPPED=0; suppressed=0
 ```
 
@@ -178,10 +180,6 @@ other formats also print them on stderr before the summary line, as
 
 - Terminal: under `Why the scan is incomplete` and `Other issues`. Every fatal issue is listed. Of
   each non-fatal code, the first 20 are listed and the rest are counted.
-- Terminal findings: unsuppressed `ERROR`, `FAIL` and `NEEDS_REVIEW` findings are listed by file.
-  Up to 50 are shown to keep large results bounded and leave the status counts at the bottom;
-  blocking findings are prioritized. The omitted count points to `--format json` for the full
-  report. The last line counts every status and gives the suppressed count separately.
 - HTML: tables above the findings.
 - SARIF: `executionSuccessful` and `toolExecutionNotifications` in the run's `invocations`. A fatal
   issue has level `error`, a non-fatal one `warning`. GitHub code scanning does not show them.

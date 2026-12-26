@@ -3,11 +3,13 @@
 import json
 from collections import Counter
 from enum import StrEnum
+from itertools import groupby
 from pathlib import Path
 
 import typer
 
 from conformdag.application import ExecutionOutcome, classify_report
+from conformdag.gates import blocking_findings
 from conformdag.models import Finding, FindingStatus, RunIssue, ScanReport
 from conformdag.reporting import render_html, render_sarif
 from conformdag.reporting.issues import (
@@ -108,9 +110,8 @@ def _finding_path(finding: Finding) -> str:
     return finding.location.file.as_posix() if finding.location.file else ""
 
 
-def _finding_order(finding: Finding) -> tuple[bool, str, int, str, str, str, str, str]:
+def _finding_order(finding: Finding) -> tuple[str, int, str, str, str, str, str, bool]:
     return (
-        not finding.blocking,
         _finding_path(finding),
         finding.location.start_line or 0,
         finding.policy_id,
@@ -118,36 +119,26 @@ def _finding_order(finding: Finding) -> tuple[bool, str, int, str, str, str, str
         finding.severity.value,
         finding.fingerprint,
         finding.explanation or "",
+        finding.blocking,
     )
 
 
-def _terminal_findings(findings: list[Finding]) -> str:
-    actionable = [finding for finding in findings if finding.status in _ACTIONABLE_STATUSES and not finding.suppressed]
-    prioritized = sorted(actionable, key=_finding_order)
+def _terminal_findings(report: ScanReport) -> str:
+    actionable = [
+        finding for finding in report.findings if finding.status in _ACTIONABLE_STATUSES and not finding.suppressed
+    ]
+    blockers = {id(finding) for finding in blocking_findings(report)}
+    prioritized = sorted(actionable, key=lambda finding: (id(finding) not in blockers, _finding_order(finding)))
     visible, hidden = limit_items(prioritized, _TERMINAL_FINDING_LIMIT)
-    by_file: dict[str, list[Finding]] = {}
-    for finding in visible:
-        by_file.setdefault(_finding_path(finding), []).append(finding)
 
     lines = [f"Findings needing action: {len(actionable)}"]
-    for path in sorted(by_file):
+    for path, findings in groupby(sorted(visible, key=_finding_order), key=_finding_path):
         lines.append(f"  {display_path(Path(path)) if path else '(no file)'}")
-        for finding in sorted(
-            by_file[path],
-            key=lambda item: (
-                item.location.start_line or 0,
-                item.policy_id,
-                item.status.value,
-                item.severity.value,
-                item.fingerprint,
-                item.explanation or "",
-                item.blocking,
-            ),
-        ):
+        for finding in findings:
             line = finding.location.start_line if finding.location.start_line is not None else "?"
             policy_id = display_text(finding.policy_id, one_line=True) or "(no policy ID)"
             explanation = display_text(finding.explanation or "", one_line=True) or "(no explanation)"
-            blocking = " [BLOCKING]" if finding.blocking else ""
+            blocking = " [BLOCKING]" if id(finding) in blockers else ""
             lines.append(
                 f"    line {line} | {finding.status.value} | {finding.severity.value} | "
                 f"{policy_id}{blocking} | {explanation}"
@@ -179,7 +170,7 @@ def render_scan_report(report: ScanReport, report_format: ReportFormat, *, no_ev
         f"Files: {len(report.files_scanned)}\n"
         f"Findings: {len(report.findings)}\n"
         f"Result fingerprint: {report.result_fingerprint}\n"
-        f"{_terminal_findings(projected.findings)}"
+        f"{_terminal_findings(projected)}"
         f"{_terminal_issues(report.issues)}"
         f"{_terminal_status_counts(report.findings)}"
     )

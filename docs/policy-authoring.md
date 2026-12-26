@@ -108,13 +108,14 @@ conformdag scan --path . --format terminal
 
 The scan exits `1`, because the gate fails on the `high` owner finding. Change the owner to
 `analytics` and it exits `0`, although the `medium` retry finding is still reported. After
-`1.0.0b1`, the terminal output lists both findings:
+`1.0.0b1`, the terminal output lists both findings. `[BLOCKING]` shows which findings would
+block by default, before the quality gate is applied:
 
 ```text
 Findings needing action: 2
   dags/example.py
-    line 4 | FAIL | high | ORG-DET-001 | effective owner='nobody' source=DAG.default_args.owner is absent or not approved by policy
-    line 5 | FAIL | medium | ORG-DET-002 | task run effective retries=10 retry_delay=300 seconds
+    line 4 | FAIL | high | ORG-DET-001 [BLOCKING] | effective owner='nobody' source=DAG.default_args.owner is absent or not approved by policy
+    line 5 | FAIL | medium | ORG-DET-002 [BLOCKING] | task run effective retries=10 retry_delay=300 seconds
 Status counts (all findings, including suppressed): ERROR=0 FAIL=2 NEEDS_REVIEW=0 PASS=0 NOT_APPLICABLE=0 SKIPPED=0; suppressed=0
 ```
 

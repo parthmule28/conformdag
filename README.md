@@ -90,7 +90,7 @@ Findings: 2
 Result fingerprint: baf5785b59513c8835331283fe6075b6f7ecb32befa72bcf47ec15e29f547ee2
 Findings needing action: 1
   dags/valid_example.py
-    line 18 | FAIL | high | COM-DET-001 | task start effective timeout=172800.0 seconds
+    line 18 | FAIL | high | COM-DET-001 [BLOCKING] | task start effective timeout=172800.0 seconds
 Status counts (all findings, including suppressed): ERROR=0 FAIL=1 NEEDS_REVIEW=0 PASS=1 NOT_APPLICABLE=0 SKIPPED=0; suppressed=0
 ```
 
