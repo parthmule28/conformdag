@@ -12,6 +12,7 @@ from conformdag.agent.triage import Triage, summary_lines, triage_report
 from conformdag.agent.verifier import Verdict, Verifier
 from conformdag.fixing import FixOutcome, run_fix
 from conformdag.models import Finding, ScanReport
+from conformdag.scan import scan_repository
 
 BRANCH_PREFIX = "conformdag/fix"
 BRANCH_MAX_LENGTH = 240
@@ -46,6 +47,8 @@ class AgentOutcome:
     pull_request_url: str | None = None
     fixed_findings: list[str] = field(default_factory=_empty_lines)
     manual_findings: list[str] = field(default_factory=_empty_lines)
+    # How many of the manual lines are findings that a codemod can fix but that are in no patch.
+    held_back: int = 0
 
     def pr_body(self, repo_label: str) -> str:
         """Render the evidence-rich PR body from this outcome."""
@@ -91,18 +94,20 @@ def run_agent_pipeline(
         The complete agent outcome including the verdict and PR URL.
     """
     outcome = run_fix(root, policy_pack, apply=True)
-    fixed_findings, manual_findings = _finding_lines(outcome)
+    fixed_findings, manual_findings, held_back = _finding_lines(outcome)
     pipeline = AgentOutcome(
         changed=bool(outcome.patches),
         diff="".join(patch.diff for patch in outcome.patches),
         applied_files=list(outcome.applied_files),
         fixed_findings=fixed_findings,
         manual_findings=manual_findings,
+        held_back=held_back,
     )
     if not outcome.patches:
         return pipeline
-    after = outcome.verification_report or outcome.initial_report
     if verifier is not None:
+        # Not outcome.verification_report: its copy can still hold edits of a file that was then given up.
+        after = scan_repository(root, policy_pack)
         pipeline.verdict = verifier.verify(pipeline.diff, outcome.initial_report, after)
         if pipeline.verdict.verdict in {"reject", "escalate"}:
             pipeline.blocked = True
@@ -119,8 +124,8 @@ def run_agent_pipeline(
     return pipeline
 
 
-def _finding_lines(outcome: FixOutcome) -> tuple[list[str], list[str]]:
-    """Return the ``fixed`` lines and the ``manual`` lines of a run.
+def _finding_lines(outcome: FixOutcome) -> tuple[list[str], list[str], int]:
+    """Return the ``fixed`` lines and the ``manual`` lines of a run, and how many findings were held back.
 
     A finding that a codemod can fix but that is in no patch is listed with the manual ones, with the reason.
     """
@@ -128,13 +133,14 @@ def _finding_lines(outcome: FixOutcome) -> tuple[list[str], list[str]]:
     fixed = {id(finding) for finding in outcome.fixed}
     reasons = {id(item.finding): " ".join(item.reason.split()) for item in outcome.residuals}
     manual = summary_lines(triage_report(report).manual)
+    held: list[str] = []
     for finding in report.findings:
         if id(finding) in fixed:
             continue
         reason = reasons.get(id(finding))
         for line in summary_lines(_triage(report, [finding]).fixable):
-            manual.append(f"{line} — not fixed: {reason}" if reason else line)
-    return summary_lines(_triage(report, outcome.fixed).fixable), manual
+            held.append(f"{line} — not fixed: {reason}" if reason else line)
+    return summary_lines(_triage(report, outcome.fixed).fixable), manual + held, len(held)
 
 
 def _triage(report: ScanReport, findings: Sequence[Finding]) -> Triage:

@@ -10,6 +10,7 @@ from typing import Any, Final, Literal, cast
 import httpx
 from pydantic import BaseModel, Field
 
+from conformdag.gates import blocking_findings
 from conformdag.models import ScanReport
 from conformdag.security.redaction import redact_credentials
 
@@ -72,28 +73,26 @@ def build_verifier_evidence(
     max_chars: int,
 ) -> str:
     """Build the delimited, redacted, bounded evidence block for verification."""
-    sections = [
+    unchecked = sorted({issue.code for issue in after_report.issues if issue.fatal})
+    completeness = f"no ({', '.join(unchecked)}); the repository is not fully checked" if unchecked else "yes"
+    header = [
         UNTRUSTED_OPEN,
         "FIXED FINDINGS:",
         before_report.result_fingerprint or "unknown-before-fingerprint",
-        "PROPOSED PATCH (unified diff):",
-        redact_credentials(diff),
+        # Ahead of the patch, so that a long patch cannot cut these lines off.
         "AFTER RE-SCAN RESULT:",
         after_report.result_fingerprint or "unknown-after-fingerprint",
-        f"blocking failures after re-scan: {after_blocking(after_report)}",
-        UNTRUSTED_CLOSE,
+        f"scan complete: {completeness}",
+        f"blocking findings after re-scan: {'at least ' if unchecked else ''}{len(blocking_findings(after_report))}",
+        "PROPOSED PATCH (unified diff):",
     ]
-    evidence = "\n".join(sections)
-    return evidence[:max_chars]
-
-
-def after_blocking(report: ScanReport) -> int:
-    """Count blocking failures remaining after the fix."""
-    return sum(
-        1
-        for finding in report.findings
-        if finding.status.value == "FAIL" and not finding.suppressed and finding.enforcement.value == "deterministic"
-    )
+    patch = redact_credentials(diff)
+    evidence = "\n".join([*header, patch, UNTRUSTED_CLOSE])
+    if len(evidence) <= max_chars:
+        return evidence
+    notice = f"PATCH CUT OFF: only the start of its {len(patch)} characters is shown"
+    ending = "\n".join(["", notice, UNTRUSTED_CLOSE])
+    return "\n".join([*header, patch])[: max(max_chars - len(ending), 0)] + ending
 
 
 class Verifier:
@@ -126,7 +125,7 @@ class Verifier:
         Args:
             diff: The combined unified diff of all verified patches.
             before_report: The report before the fix.
-            after_report: The re-scan report of the patched copy.
+            after_report: A scan of the repository with the verified patches in it.
 
         Returns:
             A schema-validated verdict; reject and escalate block the PR.
@@ -134,11 +133,11 @@ class Verifier:
         Raises:
             VerdictError: If no schema-valid verdict is produced within bounds.
         """
-        cache_key = self._cache_key(diff, before_report, after_report)
+        evidence = build_verifier_evidence(diff, before_report, after_report, self._limits.max_input_chars)
+        cache_key = self._cache_key(diff, evidence)
         cached = self._cache_read(cache_key)
         if cached is not None:
             return _sanitize_verdict(cached)
-        evidence = build_verifier_evidence(diff, before_report, after_report, self._limits.max_input_chars)
         messages = [
             {"role": "system", "content": VERDICT_SYSTEM_PROMPT},
             {"role": "user", "content": evidence},
@@ -187,12 +186,13 @@ class Verifier:
         except ValueError as exc:
             raise VerdictError("verifier response is not JSON") from exc
 
-    def _cache_key(self, diff: str, before_report: ScanReport, after_report: ScanReport) -> str:
+    def _cache_key(self, diff: str, evidence: str) -> str:
+        """Identify a verdict by the whole patch and by everything the model is shown."""
         identity = json.dumps(
             {
                 "diff": hashlib.sha256(diff.encode("utf-8")).hexdigest(),
-                "before": before_report.result_fingerprint,
-                "after": after_report.result_fingerprint,
+                "prompt": hashlib.sha256(VERDICT_SYSTEM_PROMPT.encode("utf-8")).hexdigest(),
+                "evidence": hashlib.sha256(evidence.encode("utf-8")).hexdigest(),
                 "model": self._limits.model,
             },
             sort_keys=True,

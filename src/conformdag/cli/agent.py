@@ -60,7 +60,10 @@ def agent_run(
         typer.echo("pull request blocked by verifier verdict", err=True)
         raise typer.Exit(code=ExitCode.COMMAND_FAILURE)
     if not outcome.changed:
-        typer.echo("agent run: nothing to fix", err=True)
+        last = "nothing to fix"
+        if outcome.held_back:
+            last = f"nothing fixed; {outcome.held_back} finding(s) refused or held back"
+        typer.echo(f"agent run: {last}", err=True)
 
 
 def agent_policy_review(

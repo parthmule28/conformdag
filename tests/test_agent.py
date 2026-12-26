@@ -4,6 +4,7 @@ import json
 import subprocess
 from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import cast
 
@@ -260,21 +261,62 @@ def test_verifier_redacts_diff_before_bounding_evidence(
 ) -> None:
     root = build_repository(tmp_path)
     report = scan_repository(root, root / "policies/pack.yaml")
-    marker = "C15_DIFF_BOUNDARY"
-    unbounded = build_verifier_evidence(marker, report, report, max_chars=10_000)
-    diff_start = unbounded.index(marker)
-    partial_credential = 'credential="c15-test-diff-'
-    diff = 'credential="c15-test-diff-credential-value"'
+    diff = 'credential="c15-test-diff-credential-value"\n' + "+ line\n" * 40
+    whole = len(build_verifier_evidence(diff, report, report, max_chars=10_000))
 
-    evidence = build_verifier_evidence(
-        diff,
-        report,
-        report,
-        max_chars=diff_start + len(partial_credential),
+    bounded = [build_verifier_evidence(diff, report, report, max_chars=size) for size in range(whole)]
+
+    assert not any("c15-test-diff-" in evidence for evidence in bounded)
+    # Some of the limits fall inside the redacted value.
+    assert any('credential="[RED\n' in evidence for evidence in bounded)
+
+
+def test_a_patch_that_is_too_long_is_marked_as_cut_off(
+    build_repository: Callable[[Path], Path], tmp_path: Path
+) -> None:
+    root = build_repository(tmp_path)
+    report = scan_repository(root, root / "policies/pack.yaml")
+    diff = "+ first line\n" + "+ line\n" * 100 + "+ last line\n"
+    whole = build_verifier_evidence(diff, report, report, max_chars=10_000)
+
+    cut = build_verifier_evidence(diff, report, report, max_chars=len(whole) - 1)
+
+    assert "+ last line" in whole and "CUT OFF" not in whole
+    assert len(cut) == len(whole) - 1
+    assert "+ first line" in cut and "+ last line" not in cut
+    assert cut.splitlines()[-2:] == [
+        f"PATCH CUT OFF: only the start of its {len(diff)} characters is shown",
+        "<<<END_UNTRUSTED_EVIDENCE>>>",
+    ]
+
+
+@pytest.mark.parametrize("change", ["what is shown", "the end of a patch that is cut off"])
+def test_a_cached_verdict_is_not_used_for_anything_else(
+    build_repository: Callable[[Path], Path], tmp_path: Path, change: str
+) -> None:
+    root = build_repository(tmp_path)
+    report = scan_repository(root, root / "policies/pack.yaml")
+    calls: list[str] = []
+    verifier = Verifier(
+        "https://verifier.test/api",
+        "key",
+        VerifierRequest(model="m", max_input_chars=600),
+        cache_path=tmp_path / "verdict-cache.json",
+        transport=_capturing_verifier_transport(calls),
     )
+    diff = "+ line\n" * 200
+    verifier.verify(diff + "+ one\n", report, report)
+    verifier.verify(diff + "+ one\n", report, report)
+    assert len(calls) == 1
 
-    assert "c15-test-diff-credential-value" not in evidence
-    assert "c15-test-diff-" not in evidence
+    if change == "what is shown":
+        # The fingerprint is a field of the report, so it stays the same here.
+        verifier.verify(diff + "+ one\n", report, report.model_copy(update={"findings": []}))
+    else:
+        verifier.verify(diff + "+ two\n", report, report)
+    verifier.close()
+
+    assert len(calls) == 2
 
 
 def test_verifier_sanitizes_provider_verdict_before_return_and_cache(
@@ -635,6 +677,142 @@ def test_agent_run_prints_a_held_back_finding_with_its_reason(
         "manual: AIR-DET-004 dags/held.py:6",
         "manual: AIR-DET-008 dags/held.py:5",
     ]
+
+
+def _agent_run_with_verifier(root: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Run ``agent run`` against a stub verifier and return the evidence the model received."""
+    received: list[str] = []
+    for name, value in (("AGENT_BASE_URL", "https://verifier.test/api"), ("AGENT_MODEL", "m"), ("MODEL_API_KEY", "k")):
+        monkeypatch.setenv(f"CONFORMDAG_{name}", value)
+    monkeypatch.setattr(
+        "conformdag.agent.Verifier", partial(Verifier, transport=_capturing_verifier_transport(received))
+    )
+
+    result = CliRunner().invoke(_cli_app(), ["agent", "run", "--path", str(root)])
+
+    assert result.exit_code == 0, result.stderr
+    assert "verifier: approve" in result.stderr
+    [evidence] = received
+    return evidence
+
+
+def _after_the_fix(evidence: str) -> list[str]:
+    """Return what the verifier is told about the repository after the fix."""
+    return [line for line in evidence.splitlines() if line.startswith(("scan complete:", "blocking "))]
+
+
+def test_the_verifier_counts_a_file_that_was_given_up_as_it_is(
+    build_repository: Callable[[Path], Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _partly_fixable(build_repository, tmp_path)
+
+    evidence = _agent_run_with_verifier(root, monkeypatch)
+
+    # held.py keeps its retry, catchup and start date findings, partial.py its tags and start date findings.
+    assert _after_the_fix(evidence) == ["scan complete: yes", "blocking findings after re-scan: 5"]
+    assert (root / "dags/held.py").read_text(encoding="utf-8") == HELD_BACK
+
+
+def test_the_verifier_is_not_told_about_suppressed_findings_as_open_ones(
+    build_repository: Callable[[Path], Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _partly_fixable(build_repository, tmp_path)
+    (root / "dags/held.py").unlink()
+    [start_date] = [
+        finding
+        for finding in scan_repository(root, root / "policies/pack.yaml").findings
+        if finding.policy_id == "AIR-DET-007"
+    ]
+    (root / ".conformdag").mkdir()
+    (root / ".conformdag/suppressions.yaml").write_text(
+        f"suppressions:\n  - fingerprint: {start_date.fingerprint}\n    policy_id: AIR-DET-007\n"
+        "    reason: backfill\n    owner: platform\n"
+        "    created_at: '2026-01-01T00:00:00Z'\n    expires_at: '2099-01-01T00:00:00Z'\n",
+        encoding="utf-8",
+    )
+
+    evidence = _agent_run_with_verifier(root, monkeypatch)
+
+    assert _after_the_fix(evidence) == ["scan complete: yes", "blocking findings after re-scan: 1"]
+
+
+@pytest.mark.parametrize(
+    ("source", "code", "count"),
+    [
+        pytest.param('PASSWORD = "quarterly_numbers" =\n', "PARSE_ERROR", 2, id="a file that does not parse"),
+        pytest.param(
+            "from helpers import COUNT\nfrom datetime import timedelta\n"
+            "from airflow.providers.standard.operators.bash import BashOperator\nfrom airflow.sdk import DAG\n\n"
+            'with DAG("v", default_args={"owner": "platform"}, tags=["domain:data", "owner:platform"]):\n'
+            '    BashOperator(task_id="v", bash_command="true", execution_timeout=timedelta(seconds=60),\n'
+            "                 retries=COUNT)\n",
+            "EVALUATION_ERROR",
+            4,
+            id="a value that cannot be read",
+        ),
+    ],
+)
+def test_an_incomplete_scan_after_the_fix_is_not_shown_as_clean(
+    build_repository: Callable[[Path], Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    source: str,
+    code: str,
+    count: int,
+) -> None:
+    root = _partly_fixable(build_repository, tmp_path)
+    (root / "dags/held.py").write_text(source, encoding="utf-8")
+
+    evidence = _agent_run_with_verifier(root, monkeypatch)
+
+    assert _after_the_fix(evidence) == [
+        f"scan complete: no ({code}); the repository is not fully checked",
+        f"blocking findings after re-scan: at least {count}",
+    ]
+    assert "quarterly_numbers" not in evidence
+
+
+def test_a_long_patch_does_not_cut_off_what_the_verifier_is_told_about_the_repository(
+    build_repository: Callable[[Path], Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _partly_fixable(build_repository, tmp_path)
+    monkeypatch.setattr("conformdag.agent.VerifierRequest", partial(VerifierRequest, max_input_chars=600))
+
+    evidence = _agent_run_with_verifier(root, monkeypatch)
+
+    assert len(evidence) == 600
+    assert _after_the_fix(evidence) == ["scan complete: yes", "blocking findings after re-scan: 5"]
+
+
+@pytest.mark.parametrize(
+    ("files", "last_line"),
+    [
+        pytest.param(
+            {"held.py": HELD_BACK}, "agent run: nothing fixed; 2 finding(s) refused or held back", id="held back"
+        ),
+        pytest.param(
+            {
+                "manual.py": 'from airflow.sdk import DAG\n\nDAG("m", default_args={"owner": "platform"},'
+                ' tags=["domain:data", "owner:platform"])\n'
+            },
+            "agent run: nothing to fix",
+            id="only manual findings",
+        ),
+        pytest.param({}, "agent run: nothing to fix", id="no findings"),
+    ],
+)
+def test_agent_run_says_nothing_to_fix_only_when_nothing_could_be_fixed(
+    build_repository: Callable[[Path], Path], tmp_path: Path, files: dict[str, str], last_line: str
+) -> None:
+    root = build_repository(tmp_path)
+    (root / "dags/violations.py").unlink()
+    for name, source in files.items():
+        (root / "dags" / name).write_text(source, encoding="utf-8")
+
+    result = CliRunner().invoke(_cli_app(), ["agent", "run", "--path", str(root), "--no-verifier"])
+
+    assert result.exit_code == 0, result.stderr
+    assert result.stderr.splitlines()[-1] == last_line
 
 
 def test_policy_review_aggregates_reports(tmp_path: Path) -> None:
