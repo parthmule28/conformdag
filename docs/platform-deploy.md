@@ -41,6 +41,27 @@ The dashboard API is served on `http://127.0.0.1:8642/api/v1`. Bind it to a team
 interface only when the exposure model is understood: reads are open and mutations
 require the single-admin bearer token; there is no multi-user RBAC.
 
+## Host names
+
+The server answers a request only when its `Host` header names `localhost` or a name under it,
+an IP address, or a name in `CONFORMDAG_PLATFORM_ALLOWED_HOSTS`. A request without the header is
+answered too. Any other name gets status 400.
+
+To reach the server by another name, list it before you start the API:
+
+```bash
+export CONFORMDAG_PLATFORM_ALLOWED_HOSTS="conformdag.example.com"
+```
+
+Separate names with commas. Give plain host names, without scheme, port, path or wildcard.
+A container on the Compose network that calls `http://api:8642` needs `api` in the list.
+
+Behind a reverse proxy, the server checks the `Host` header that the proxy sends:
+
+- If the proxy forwards the public name, list the public name.
+- If the proxy sends its upstream name, list that name unless it is `localhost` or an IP address.
+  The server then never sees the public name, so the proxy itself must reject other names.
+
 ## Startup contract
 
 - Database schema migrations run once when the API (`serve`) or worker (`worker`)
@@ -83,8 +104,8 @@ content-hash parse cache.
   suppressed findings remain visible with their suppression state. `expires_at` is
   stored as a UTC instant; a timestamp without an offset is read as UTC
 
-The OpenAPI document at `GET /api/v1/docs` is the API contract; it is stable within
-a major platform version.
+The OpenAPI document at `GET /openapi.json` is the API contract; it is stable within
+a major platform version. `/docs` and `/redoc` show it in a browser.
 
 ## Environment variables
 
@@ -92,6 +113,7 @@ a major platform version.
 |---|---|---|
 | `CONFORMDAG_PLATFORM_DSN` | api, worker | Required database URL (Postgres in production) |
 | `CONFORMDAG_PLATFORM_TOKEN` | api | Single-admin bearer token; unset disables mutations |
+| `CONFORMDAG_PLATFORM_ALLOWED_HOSTS` | api | Host names answered besides `localhost` and IP addresses (default none) |
 | `CONFORMDAG_POSTGRES_USER` | Compose | Required Postgres username |
 | `CONFORMDAG_POSTGRES_PASSWORD` | Compose | Required Postgres password; no Compose default is provided |
 | `CONFORMDAG_POSTGRES_DB` | Compose | Required Postgres database name |
