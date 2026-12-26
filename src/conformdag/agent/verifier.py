@@ -74,7 +74,7 @@ def build_verifier_evidence(
     """Build the delimited, redacted, bounded evidence block for verification."""
     unchecked = sorted({issue.code for issue in after_report.issues if issue.fatal})
     completeness = f"no ({', '.join(unchecked)}); the repository is not fully checked" if unchecked else "yes"
-    sections = [
+    header = [
         UNTRUSTED_OPEN,
         "FIXED FINDINGS:",
         before_report.result_fingerprint or "unknown-before-fingerprint",
@@ -84,11 +84,14 @@ def build_verifier_evidence(
         f"scan complete: {completeness}",
         f"blocking findings after re-scan: {'at least ' if unchecked else ''}{len(blocking_findings(after_report))}",
         "PROPOSED PATCH (unified diff):",
-        redact_credentials(diff),
-        UNTRUSTED_CLOSE,
     ]
-    evidence = "\n".join(sections)
-    return evidence[:max_chars]
+    patch = redact_credentials(diff)
+    evidence = "\n".join([*header, patch, UNTRUSTED_CLOSE])
+    if len(evidence) <= max_chars:
+        return evidence
+    notice = f"PATCH CUT OFF: only the start of its {len(patch)} characters is shown"
+    ending = "\n".join(["", notice, UNTRUSTED_CLOSE])
+    return "\n".join([*header, patch])[: max(max_chars - len(ending), 0)] + ending
 
 
 class Verifier:
@@ -125,11 +128,11 @@ class Verifier:
         Raises:
             VerdictError: If no schema-valid verdict is produced within bounds.
         """
-        cache_key = self._cache_key(diff, before_report, after_report)
+        evidence = build_verifier_evidence(diff, before_report, after_report, self._limits.max_input_chars)
+        cache_key = self._cache_key(diff, evidence)
         cached = self._cache_read(cache_key)
         if cached is not None:
             return _sanitize_verdict(cached)
-        evidence = build_verifier_evidence(diff, before_report, after_report, self._limits.max_input_chars)
         messages = [
             {"role": "system", "content": VERDICT_SYSTEM_PROMPT},
             {"role": "user", "content": evidence},
@@ -159,12 +162,13 @@ class Verifier:
             return verdict
         raise VerdictError("verifier did not return a schema-valid verdict")
 
-    def _cache_key(self, diff: str, before_report: ScanReport, after_report: ScanReport) -> str:
+    def _cache_key(self, diff: str, evidence: str) -> str:
+        """Identify a verdict by the whole patch and by everything the model is shown."""
         identity = json.dumps(
             {
                 "diff": hashlib.sha256(diff.encode("utf-8")).hexdigest(),
-                "before": before_report.result_fingerprint,
-                "after": after_report.result_fingerprint,
+                "prompt": hashlib.sha256(VERDICT_SYSTEM_PROMPT.encode("utf-8")).hexdigest(),
+                "evidence": hashlib.sha256(evidence.encode("utf-8")).hexdigest(),
                 "model": self._limits.model,
             },
             sort_keys=True,

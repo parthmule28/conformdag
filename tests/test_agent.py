@@ -261,21 +261,62 @@ def test_verifier_redacts_diff_before_bounding_evidence(
 ) -> None:
     root = build_repository(tmp_path)
     report = scan_repository(root, root / "policies/pack.yaml")
-    marker = "C15_DIFF_BOUNDARY"
-    unbounded = build_verifier_evidence(marker, report, report, max_chars=10_000)
-    diff_start = unbounded.index(marker)
-    partial_credential = 'credential="c15-test-diff-'
-    diff = 'credential="c15-test-diff-credential-value"'
+    diff = 'credential="c15-test-diff-credential-value"\n' + "+ line\n" * 40
+    whole = len(build_verifier_evidence(diff, report, report, max_chars=10_000))
 
-    evidence = build_verifier_evidence(
-        diff,
-        report,
-        report,
-        max_chars=diff_start + len(partial_credential),
+    bounded = [build_verifier_evidence(diff, report, report, max_chars=size) for size in range(whole)]
+
+    assert not any("c15-test-diff-" in evidence for evidence in bounded)
+    # Some of the limits fall inside the redacted value.
+    assert any('credential="[RED\n' in evidence for evidence in bounded)
+
+
+def test_a_patch_that_is_too_long_is_marked_as_cut_off(
+    build_repository: Callable[[Path], Path], tmp_path: Path
+) -> None:
+    root = build_repository(tmp_path)
+    report = scan_repository(root, root / "policies/pack.yaml")
+    diff = "+ first line\n" + "+ line\n" * 100 + "+ last line\n"
+    whole = build_verifier_evidence(diff, report, report, max_chars=10_000)
+
+    cut = build_verifier_evidence(diff, report, report, max_chars=len(whole) - 1)
+
+    assert "+ last line" in whole and "CUT OFF" not in whole
+    assert len(cut) == len(whole) - 1
+    assert "+ first line" in cut and "+ last line" not in cut
+    assert cut.splitlines()[-2:] == [
+        f"PATCH CUT OFF: only the start of its {len(diff)} characters is shown",
+        "<<<END_UNTRUSTED_EVIDENCE>>>",
+    ]
+
+
+@pytest.mark.parametrize("change", ["what is shown", "the end of a patch that is cut off"])
+def test_a_cached_verdict_is_not_used_for_anything_else(
+    build_repository: Callable[[Path], Path], tmp_path: Path, change: str
+) -> None:
+    root = build_repository(tmp_path)
+    report = scan_repository(root, root / "policies/pack.yaml")
+    calls: list[str] = []
+    verifier = Verifier(
+        "https://verifier.test/api",
+        "key",
+        VerifierRequest(model="m", max_input_chars=600),
+        cache_path=tmp_path / "verdict-cache.json",
+        transport=_capturing_verifier_transport(calls),
     )
+    diff = "+ line\n" * 200
+    verifier.verify(diff + "+ one\n", report, report)
+    verifier.verify(diff + "+ one\n", report, report)
+    assert len(calls) == 1
 
-    assert "c15-test-diff-credential-value" not in evidence
-    assert "c15-test-diff-" not in evidence
+    if change == "what is shown":
+        # The fingerprint is a field of the report, so it stays the same here.
+        verifier.verify(diff + "+ one\n", report, report.model_copy(update={"findings": []}))
+    else:
+        verifier.verify(diff + "+ two\n", report, report)
+    verifier.close()
+
+    assert len(calls) == 2
 
 
 def test_verifier_sanitizes_provider_verdict_before_return_and_cache(
