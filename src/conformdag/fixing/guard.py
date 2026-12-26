@@ -31,6 +31,9 @@ _SETTINGS = {
     "catchup-policy": "catchup",
 }
 _Path = tuple[tuple[str, int | None], ...]
+_Index = dict[tuple[str, int], list[tuple[str | None, ast.expr]]]
+# Calls of a class with such a name, or of its partial(), make a task.
+_TASK_CLASSES = ("Operator", "Sensor", "SensorAsync")
 
 
 class PatchRefused(ValueError):
@@ -156,15 +159,11 @@ def _dotted(node: ast.AST) -> str:
     return ""
 
 
-def _leaf(node: ast.AST) -> str:
-    return _dotted(node).rsplit(".", 1)[-1]
-
-
 def _keyword(call: ast.Call, name: str) -> ast.keyword | None:
     return next((keyword for keyword in call.keywords if keyword.arg == name), None)
 
 
-def _task_name(node: ast.expr, otherwise: str) -> str | None:
+def _task_name(node: ast.expr, otherwise: str | None) -> str | None:
     """Return the name a finding gives a task, or None if its ``task_id`` is not written as a string."""
     keyword = _keyword(node, "task_id") if isinstance(node, ast.Call) else None
     if keyword is None:
@@ -184,27 +183,61 @@ def _bound_names(tree: ast.Module) -> dict[ast.expr, str]:
     return bound
 
 
-def _reportable(tree: ast.Module) -> dict[tuple[str, int], list[tuple[str | None, ast.expr]]]:
-    """Index the DAG calls and tasks by node kind and line, each with the name a finding gives it."""
-    names = _bound_names(tree)
-    found: dict[tuple[str, int], list[tuple[str | None, ast.expr]]] = {}
+def _imported(tree: ast.Module) -> dict[str, str]:
+    """Map each name that an import of Airflow gives to something else back to what it imports."""
+    found: dict[str, str] = {}
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            leaf = _leaf(node.func)
-            if leaf == "DAG":
-                found.setdefault(("dag-call", node.lineno), []).append((names.get(node), node))
-            elif leaf.endswith("Operator"):
-                found.setdefault(("task-call", node.lineno), []).append((_task_name(node, _dotted(node.func)), node))
-        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            for item in node.decorator_list:
-                if _leaf(item.func if isinstance(item, ast.Call) else item) == "task":
-                    found.setdefault(("task-call", node.lineno), []).append((_task_name(item, node.name), item))
+        if isinstance(node, ast.ImportFrom) and node.level == 0 and f"{node.module}.".startswith("airflow."):
+            found.update((alias.asname, alias.name) for alias in node.names if alias.asname)
     return found
 
 
-def _reported_node(
-    index: dict[tuple[str, int], list[tuple[str | None, ast.expr]]], payload: RemediationPayload
-) -> ast.expr | None:
+def _called(node: ast.expr, imported: dict[str, str]) -> list[str]:
+    """Return the parts of the name that a call or a decorator calls, the first as Airflow names it."""
+    first, *rest = _dotted(node.func if isinstance(node, ast.Call) else node).split(".")
+    return [imported.get(first, first), *rest]
+
+
+def _task_decorator(function: ast.FunctionDef | ast.AsyncFunctionDef, imported: dict[str, str]) -> ast.expr | None:
+    """Return the decorator nearest the function that takes its task's settings, or None."""
+    for item in reversed(function.decorator_list):
+        *_, parent, leaf = ["", *_called(item, imported)]
+        if leaf == "task" or (parent == "task" and leaf not in ("skip_if", "run_if")):
+            return item
+        if leaf in ("setup", "teardown"):
+            break
+    return None
+
+
+def _reportable(tree: ast.Module) -> _Index:
+    """Index the DAGs and tasks by node kind and line, each with the name a finding gives it."""
+    names = _bound_names(tree)
+    imported = _imported(tree)
+    found: _Index = {}
+    # What an override() is called on. Only the last override() of a row is where a setting goes.
+    overridden: set[ast.expr] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            parts = _called(node, imported)
+            if parts[-1] == "DAG":
+                found.setdefault(("dag-call", node.lineno), []).append((names.get(node), node))
+            elif isinstance(node.func, ast.Attribute) and node.func.attr == "override":
+                overridden.add(node.func.value)
+                if node not in overridden:
+                    found.setdefault(("task-call", node.lineno), []).append((_task_name(node, None), node))
+            elif (parts[:-1] if parts[1:] and parts[-1] == "partial" else parts)[-1].endswith(_TASK_CLASSES):
+                found.setdefault(("task-call", node.lineno), []).append((_task_name(node, _dotted(node.func)), node))
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            for item in node.decorator_list:
+                if _called(item, imported)[-1] == "dag":
+                    found.setdefault(("dag-call", item.lineno), []).append((node.name, item))
+            item = _task_decorator(node, imported)
+            if item is not None:
+                found.setdefault(("task-call", node.lineno), []).append((_task_name(item, node.name), item))
+    return found
+
+
+def _reported_node(index: _Index, payload: RemediationPayload) -> ast.expr | None:
     """Return the call or decorator a finding was reported on, or None if the line and name do not settle it."""
     target = payload.target
     if target is None:
@@ -220,12 +253,15 @@ def _reported_node(
     return found[0][1] if len(found) == 1 else None
 
 
-def _concerns(
-    index: dict[tuple[str, int], list[tuple[str | None, ast.expr]]], payload: RemediationPayload, call: ast.Call
-) -> bool:
+def _concerns(index: _Index, payload: RemediationPayload, call: ast.expr) -> bool:
     """Return whether a finding is about ``call``, or may be: the line and name do not always settle it."""
     node = _reported_node(index, payload)
     return node is call or (node is None and payload.target is not None and payload.target.line == call.lineno)
+
+
+def _as_call(node: ast.expr) -> ast.Call:
+    """Read a decorator written without parentheses as a call with no arguments."""
+    return node if isinstance(node, ast.Call) else ast.Call(node, [], [])
 
 
 def _adds_owner_tag(old: ast.Call, new: ast.Call) -> bool:
@@ -268,7 +304,7 @@ def _take_out_reported_settings(
     owners = {path: _default_owner(after, _follow(after, path)) for path in settings}
     for path, wanted in settings.items():
         old, new = _follow(before, path), _follow(after, path)
-        if not (isinstance(old, ast.Call) and isinstance(new, ast.Call) and _adds_owner_tag(old, new)):
+        if not (isinstance(old, ast.expr) and isinstance(new, ast.Call) and _adds_owner_tag(_as_call(old), new)):
             continue
         mine = [payload for payload in owner_findings if _concerns(index, payload, old)]
         fixed = (
@@ -280,13 +316,13 @@ def _take_out_reported_settings(
             raise PatchRefused("the patch would tag a DAG with its owner while an owner finding is not fixed")
     for path, wanted in settings.items():
         old, new = _follow(before, path), _follow(after, path)
-        if not isinstance(new, ast.Call):
+        if not (isinstance(old, ast.expr) and isinstance(new, ast.Call)):
             continue
         for name, values in wanted.items():
             if name != "default_args":
                 _take_out_keyword(old, new, name, values, owners[path])
-            elif isinstance(old, ast.Call):
-                lines.update(_take_out_owner(before, after, paths, old, new, values))
+            else:
+                lines.update(_take_out_owner(before, after, paths, _as_call(old), new, values))
         # A bare decorator may gain parentheses for the reported keyword, and nothing more.
         if not isinstance(old, ast.Call) and not new.args and not new.keywords:
             function = _follow(after, path[:-1])

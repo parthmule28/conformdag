@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Final, cast
 
@@ -24,17 +25,21 @@ def _dag_for_task(model: SourceModel, task: TaskRecord) -> DagRecord | None:
         for dag in model.dags:
             if dag.line == task.dag_line:
                 return dag
+    # A DAG of the dag decorator has only the tasks made where its function runs.
     for dag in model.dags:
-        if task.dag_name is None or task.dag_name == dag.variable_name:
+        if not dag.decorated and (task.dag_name is None or task.dag_name == dag.variable_name):
             return dag
     return None
 
 
-def _doubtful(model: SourceModel, task: TaskRecord, name: str) -> bool:
-    """Whether the value of this setting depends on a name that is not certain."""
+def _doubtful(model: SourceModel, task: TaskRecord, name: str, *, placement: bool = True) -> bool:
+    """Whether the value of this setting depends on a name that is not certain.
+
+    With ``placement``, so does a setting that only a DAG or task group the task runs in may give.
+    """
     if name in task.values:
         return task.doubtful(name)
-    if name in task.unwritable:
+    if name in task.unwritable or (placement and name in task.uncertain):
         return True
     if task.defaults and name in task.defaults:
         return False
@@ -48,22 +53,76 @@ def _doubtful(model: SourceModel, task: TaskRecord, name: str) -> bool:
     return dag.doubtful(name) or (name not in dag.defaults and bool(dag.unread))
 
 
-def _by_hand(fix_kind: str, task: TaskRecord) -> RemediationPayload:
-    """The remediation where a value is doubtful: nothing is written over it."""
+def _judged(model: SourceModel, settings: tuple[str, ...]) -> Iterator[TaskRecord]:
+    """Yield the records a check of these settings judges.
+
+    A copy made by override() that takes them from the decorator is judged with the function, so that
+    they are reported once. A function used only through override() is judged only for such copies.
+    """
+    covered: set[int] = set()
+    shared: set[int] = set()
+    for index, task in enumerate(model.tasks):
+        if task.override_of is None:
+            continue
+        function = model.tasks[task.override_of]
+        if all(
+            name not in task.overridden and _reading(model, task, name) == _reading(model, function, name)
+            for name in settings
+        ):
+            covered.add(index)
+            shared.add(task.override_of)
+    for index, task in enumerate(model.tasks):
+        if index not in covered and (not task.definition_only or index in shared):
+            yield task
+
+
+def _reading(model: SourceModel, task: TaskRecord, name: str) -> tuple[StaticValue, bool]:
+    return _written_value(model, task, name), _doubtful(model, task, name)
+
+
+def _reaches_other_copies(model: SourceModel, task: TaskRecord, name: str) -> bool:
+    """Whether writing the setting for this record also sets it on a copy that gets it from elsewhere.
+
+    An argument of a decorator or of override() comes before any default_args.
+    """
+    made: set[int | None] = set()
+    for index, copy in enumerate(model.tasks):  # a copy comes after what it copies
+        if copy is task:
+            made.add(index)
+        elif copy.override_of in made:
+            made.add(index)
+            given = name in copy.values or name in copy.unresolved_kwargs
+            if not given and _reading(model, copy, name) != _reading(model, task, name):
+                return True
+    return False
+
+
+_COPY_HINT: Final = "an override() of this task gets the setting from elsewhere; change it by hand"
+
+
+def _manual(fix_kind: str, task: TaskRecord, hint: str) -> RemediationPayload:
     return RemediationPayload(
         fix_kind=fix_kind,
         action=RemediationAction.MANUAL,
         target=fix_target(task.line, task.task_id or task.qualified_name, "task-call"),
-        hint="the value may differ when Airflow runs; check it and change it by hand",
+        hint=hint,
     )
 
 
+def _action(task: TaskRecord, name: str) -> RemediationAction:
+    """Whether a fix replaces the setting in the call or decorator, or adds it there."""
+    written = name in task.values and name not in task.inherited
+    return RemediationAction.SET_KWARG if written else RemediationAction.ADD_KWARG
+
+
+def _by_hand(fix_kind: str, task: TaskRecord) -> RemediationPayload:
+    """The remediation where a value is doubtful: nothing is written over it."""
+    return _manual(fix_kind, task, "the value may differ when Airflow runs; check it and change it by hand")
+
+
 def _not_writable(fix_kind: str, task: TaskRecord) -> RemediationPayload:
-    return RemediationPayload(
-        fix_kind=fix_kind,
-        action=RemediationAction.MANUAL,
-        target=fix_target(task.line, task.task_id or task.qualified_name, "task-call"),
-        hint="a ** argument of this call gives the setting, or may; change it where it is defined",
+    return _manual(
+        fix_kind, task, "a ** argument of this call gives the setting, or may; change it where it is defined"
     )
 
 
@@ -78,7 +137,8 @@ def _effective_value(model: SourceModel, task: TaskRecord, name: str) -> StaticV
     """
     written = _written_value(model, task, name)
     unset = written.state is ValueState.ABSENT or (written.state is ValueState.RESOLVED and written.value is None)
-    if unset and name in _AIRFLOW_DEFAULTS and not _doubtful(model, task, name):
+    # What only placement leaves open stops a fix, but is read as if the places gave nothing.
+    if unset and name in _AIRFLOW_DEFAULTS and not _doubtful(model, task, name, placement=False):
         return StaticValue(ValueState.RESOLVED, _AIRFLOW_DEFAULTS[name])
     return written
 
@@ -113,7 +173,7 @@ class TimeoutEvaluator:
         configuration = cast(ExecutionTimeoutConfig, context.policy.configuration)
         findings: list[Finding] = []
         for model in context.models:
-            for task in model.tasks:
+            for task in _judged(model, ("execution_timeout",)):
                 resolved = _effective_value(model, task, "execution_timeout")
                 if resolved.state is ValueState.UNRESOLVED:
                     findings.append(
@@ -153,11 +213,14 @@ class TimeoutEvaluator:
                         payload = _not_writable("execution-timeout", task)
                     elif _doubtful(model, task, "execution_timeout"):
                         payload = _by_hand("execution-timeout", task)
+                    elif task.manual_hint:
+                        payload = _manual("execution-timeout", task, task.manual_hint)
+                    elif _reaches_other_copies(model, task, "execution_timeout"):
+                        payload = _manual("execution-timeout", task, _COPY_HINT)
                     else:
-                        present = "execution_timeout" in task.values
                         payload = RemediationPayload(
                             fix_kind="execution-timeout",
-                            action=RemediationAction.SET_KWARG if present else RemediationAction.ADD_KWARG,
+                            action=_action(task, "execution_timeout"),
                             kwarg="execution_timeout",
                             target=fix_target(task.line, task.task_id or task.qualified_name, "task-call"),
                             value=str(int(target_seconds)),
@@ -200,7 +263,7 @@ class RetryEvaluator:
         configuration = cast(RetryBoundsConfig, context.policy.configuration)
         findings: list[Finding] = []
         for model in context.models:
-            for task in model.tasks:
+            for task in _judged(model, ("retries", "retry_delay")):
                 retries_value = _effective_value(model, task, "retries")
                 delay_value = _effective_value(model, task, "retry_delay")
                 unresolved = [
@@ -222,7 +285,7 @@ class RetryEvaluator:
                 # A task that is never retried never waits, so an unset delay is not held to the bounds.
                 unset_delay = _written_value(model, task, "retry_delay").value is None
                 never_waits = unset_delay and retries == 0
-                if unset_delay and _doubtful(model, task, "retries"):
+                if unset_delay and _doubtful(model, task, "retries", placement=False):
                     # It may never be retried, so it is not failed for a delay it may never wait.
                     delay, never_waits = 0, configuration.min_delay_seconds <= 0
                 valid = (
@@ -249,12 +312,16 @@ class RetryEvaluator:
                     # The setting that is written, and any value the choice of it rests on.
                     if any(
                         _doubtful(model, task, name)
-                        and (name == payload.kwarg or _effective_value(model, task, name).value is not None)
+                        and (name == payload.kwarg or _written_value(model, task, name).value is not None)
                         for name in ("retries", "retry_delay")
                     ):
                         payload = _by_hand("retry-bounds", task)
                     elif payload.kwarg in task.unwritable:
                         payload = _not_writable("retry-bounds", task)
+                    elif task.manual_hint and payload.action is not RemediationAction.MANUAL:
+                        payload = _manual("retry-bounds", task, task.manual_hint)
+                    elif payload.kwarg and _reaches_other_copies(model, task, payload.kwarg):
+                        payload = _manual("retry-bounds", task, _COPY_HINT)
                 findings.append(
                     finding(
                         context.policy,
@@ -326,17 +393,16 @@ class RetryEvaluator:
                 hint += f" and retry_delay=timedelta(seconds={new_delay})"
             return RemediationPayload(
                 fix_kind="retry-bounds",
-                action=(RemediationAction.SET_KWARG if "retries" in task.values else RemediationAction.ADD_KWARG),
+                action=_action(task, "retries"),
                 kwarg="retries",
                 target=fix_target(task.line, enclosing, "task-call"),
                 value=str(new_retries),
                 hint=hint,
             )
         if new_delay is not None:
-            present = "retry_delay" in task.values
             return RemediationPayload(
                 fix_kind="retry-bounds",
-                action=RemediationAction.SET_KWARG if present else RemediationAction.ADD_KWARG,
+                action=_action(task, "retry_delay"),
                 kwarg="retry_delay",
                 target=fix_target(task.line, enclosing, "task-call"),
                 value=str(new_delay),

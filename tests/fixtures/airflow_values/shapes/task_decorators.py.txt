@@ -1,0 +1,106 @@
+"""One task per decorated function, with the settings of the decorator that makes it."""
+
+from datetime import timedelta
+
+import airflow.sdk as sdk
+from airflow.decorators import task as legacy_task
+from airflow.sdk import DAG, setup, task, teardown
+from airflow.sdk import task as step
+
+with DAG("decorated", default_args={"retries": 2}):
+
+    @task.bash
+    def bash_without_settings():
+        return "true"
+
+    @task.bash(retries=3, execution_timeout=timedelta(seconds=30))
+    def bash_with_settings():
+        return "true"
+
+    @task.branch(retry_delay=timedelta(seconds=10))
+    def branching():
+        return "branching"
+
+    @task.short_circuit(retries=1)
+    def short():
+        return True
+
+    @task.virtualenv(requirements=[], retries=4)
+    def virtual():
+        return 1
+
+    @task.sensor(retries=5, execution_timeout=timedelta(seconds=40))
+    def waiting():
+        return True
+
+    @task.python(retries=1)
+    def named_kind():
+        return 1
+
+    @step(retries=3)
+    def aliased():
+        return 1
+
+    @legacy_task(retries=4)
+    def from_decorators():
+        return 1
+
+    @sdk.task.bash(retries=1)
+    def through_the_module():
+        return "true"
+
+    @setup
+    def prepare():
+        return 1
+
+    @teardown
+    def clean_up():
+        return 1
+
+    @teardown(on_failure_fail_dagrun=True)
+    def clean_up_strictly():
+        return 1
+
+    @setup
+    @task(retries=5)
+    def setup_over_task():
+        return 1
+
+    @task(retries=5)
+    @setup
+    def task_over_setup():
+        return 1
+
+    @teardown
+    @task.bash(retries=4)
+    def teardown_over_bash():
+        return "true"
+
+    @task.skip_if(lambda context: False)
+    @task.bash(retries=3)
+    def skipped_sometimes():
+        return "true"
+
+    @task.run_if(lambda context: True)
+    @task(execution_timeout=timedelta(seconds=50))
+    def run_sometimes():
+        return 1
+
+    bash_without_settings()
+    bash_with_settings()
+    branching()
+    short()
+    virtual()
+    waiting()
+    named_kind()
+    aliased()
+    from_decorators()
+    through_the_module()
+    prepare()
+    clean_up()
+    clean_up_strictly()
+    setup_over_task()
+    task_over_setup()
+    teardown_over_bash()
+    skipped_sometimes()
+    run_sometimes()

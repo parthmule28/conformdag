@@ -1,0 +1,29 @@
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.providers.standard.sensors.bash import BashSensor
+from airflow.sdk import DAG, dag, task
+
+
+@task
+def extract():
+    return 1
+
+
+@task.bash(retries=1)
+def load():
+    return "true"
+
+
+@dag(default_args={"owner": "platform", "retries": 50}, tags=["domain:data", "owner:platform"])
+def shape_decorator_dag_tasks():
+    BashSensor(task_id="waiting", bash_command="true")
+    BashOperator.partial(task_id="mapped").expand(bash_command=["true"])
+    extract()
+    load()
+    load.override(task_id="load_again")()
+    load.override(task_id="load_often", retries=50)()
+
+
+shape_decorator_dag_tasks()
+
+with DAG("shape_dag_tasks_literal", default_args={"owner": "platform"}, tags=["domain:data", "owner:platform"]):
+    BashOperator(task_id="start", bash_command="true")

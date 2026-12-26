@@ -331,3 +331,104 @@ def test_a_new_default_args_holds_the_reported_owner_alone(
     assert bool(outcome.applied_files) is accepted
     assert target.read_text(encoding="utf-8") == (fixed if accepted else source)
     assert accepted or "not reported" in outcome.residuals[0].reason
+
+
+def overridden(in_decorator: int, in_override: int) -> str:
+    """Return a task made by a decorator and a copy of it made by override(), with these retries."""
+    return (
+        "from airflow.sdk import DAG, task\n"
+        "\n" + DAG_LINE + "\n"
+        "    @task.skip_if(bool)\n"
+        f"    @task(retries={in_decorator})\n"
+        "    def step():\n"
+        "        pass\n"
+        "\n"
+        "    @task(retries=1)\n"
+        "    def other():\n"
+        "        pass\n"
+        "\n"
+        "    step()\n"
+        "    other()\n"
+        f'    step.override(task_id="copy", retries={in_override})()\n'
+    )
+
+
+BY_DECORATOR = overridden(50, 1)
+BY_OVERRIDE = overridden(1, 50)
+
+
+@pytest.mark.parametrize(
+    ("source", "line"),
+    [pytest.param(BY_DECORATOR, 6, id="the decorator"), pytest.param(BY_OVERRIDE, 16, id="the override call")],
+)
+def test_the_reported_decorator_or_override_call_is_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str, line: int
+) -> None:
+    target = repository(tmp_path, source)
+    wrong_codemod(monkeypatch, change(source, line, "50", "5"))
+
+    outcome = run_fix(tmp_path, tmp_path / "policies/pack.yaml", apply=True)
+
+    assert outcome.residuals == []
+    assert target.read_text(encoding="utf-8") == source.replace("retries=50", "retries=5")
+
+
+@pytest.mark.parametrize(
+    ("source", "spans"),
+    [
+        pytest.param(
+            BY_DECORATOR,
+            [change(BY_DECORATOR, 16, "retries=1", "retries=5")],
+            id="the override call for the decorator",
+        ),
+        pytest.param(
+            BY_OVERRIDE,
+            [change(BY_OVERRIDE, 6, "retries=1", "retries=5")],
+            id="the decorator for the override call",
+        ),
+        pytest.param(
+            BY_DECORATOR,
+            [change(BY_DECORATOR, 6, "50", "5"), change(BY_DECORATOR, 16, "retries=1", "retries=5")],
+            id="the override call as well",
+        ),
+        pytest.param(BY_DECORATOR, [change(BY_DECORATOR, 5, "bool", "bool, retries=5")], id="the decorator above"),
+        pytest.param(BY_DECORATOR, [change(BY_DECORATOR, 10, "retries=1", "retries=5")], id="another decorator"),
+    ],
+)
+def test_a_codemod_that_changes_the_wrong_decorator_or_call_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str, spans: list[EditSpan]
+) -> None:
+    target = repository(tmp_path, source)
+    wrong_codemod(monkeypatch, *spans)
+
+    assert "outside the reported" in refused(tmp_path, target, source)
+
+
+def test_a_codemod_that_writes_into_expand_instead_of_partial_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    line = '    BashOperator.partial(task_id="loud", retries=50).expand(bash_command=["true"])\n'
+    source = SOURCE.replace('    BashOperator(task_id="loud", bash_command="true", retries=50)\n', line)
+    target = repository(tmp_path, source)
+    wrong_codemod(monkeypatch, change(source, 6, '["true"]', '["true"], retries=5'))
+
+    assert "other than the reported" in refused(tmp_path, target, source)
+
+
+def test_an_owner_tag_on_a_bare_dag_decorator_waits_for_the_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = "from airflow.sdk import dag\n\n\n@dag\ndef etl():\n    pass\n\n\netl()\n"
+    target = repository(tmp_path, source)
+    owner_fix_changes_nothing(monkeypatch)
+
+    def tags(_source: str, _payload: RemediationPayload) -> list[EditSpan]:
+        return [change(source, 4, "@dag", '@dag(tags=["domain:data", "owner:platform"])')]
+
+    monkeypatch.setitem(FIXERS, "required-tags", tags)
+
+    result = CliRunner().invoke(app, ["fix", "--path", str(tmp_path), "--apply"])
+
+    assert result.exit_code == 1, result.stderr
+    assert target.read_bytes() == source.encode("utf-8")
+    assert "would tag a DAG with its owner while an owner finding is not fixed" in result.stderr

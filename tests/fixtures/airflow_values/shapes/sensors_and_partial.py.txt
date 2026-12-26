@@ -1,0 +1,42 @@
+"""Sensors, operators under another name, and mapped tasks."""
+
+from datetime import timedelta
+
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.providers.standard.operators.bash import BashOperator as Shell
+from airflow.providers.standard.operators.python import PythonOperator
+from airflow.providers.standard.sensors.bash import BashSensor
+from airflow.providers.standard.sensors.date_time import DateTimeSensorAsync
+from airflow.providers.standard.sensors.filesystem import FileSensor
+from airflow.providers.standard.sensors.python import PythonSensor
+from airflow.providers.standard.sensors.python import PythonSensor as Poll
+from airflow.sdk import DAG, TaskGroup, task
+
+with DAG("sensors", default_args={"retries": 2}):
+    FileSensor(task_id="file", filepath="/data")
+    BashSensor(task_id="bash_sensor", bash_command="true", retries=1, execution_timeout=timedelta(seconds=20))
+    DateTimeSensorAsync(task_id="deferred", target_time="2030-01-01T00:00:00+00:00")
+    Poll(task_id="aliased_sensor", python_callable=bool, retries=3)
+    Shell(task_id="aliased_operator", bash_command="true", retries=4)
+
+    BashOperator.partial(task_id="mapped_without_settings").expand(bash_command=["true"])
+    BashOperator.partial(task_id="mapped_with_settings", retries=5, execution_timeout=timedelta(seconds=30)).expand(
+        bash_command=["true"]
+    )
+    PythonOperator.partial(task_id="mapped_by_kwargs", python_callable=print, retries=1).expand_kwargs(
+        [{"op_args": [1]}]
+    )
+    PythonSensor.partial(task_id="mapped_sensor", python_callable=bool, retry_delay=timedelta(seconds=9)).expand(
+        op_args=[[1]]
+    )
+    Shell.partial(task_id="mapped_alias", retries=1).expand(bash_command=["true"])
+
+    with TaskGroup("g", default_args={"retries": 3}):
+        BashOperator.partial(task_id="mapped_in_group").expand(bash_command=["true"])
+        FileSensor(task_id="sensor_in_group", filepath="/data")
+
+    @task(retries=4)
+    def mapped_function(value, other):
+        return value
+
+    mapped_function.partial(other=1).expand(value=[1, 2])

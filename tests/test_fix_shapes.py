@@ -76,6 +76,8 @@ OWNERS: dict[str, str] = dict.fromkeys(
         "argument_owner_beside_default",
         "argument_owner_name_shared",
         "catchup_enabled",
+        "decorator_dag_tasks",
+        "decorator_task_settings",
         "import_after_a_try",
         "import_after_the_first_use",
         "import_below_its_use",
@@ -112,8 +114,12 @@ def _repository(root: Path, shape: Path) -> Path:
 
 
 def _dag_keywords(source: str) -> set[str]:
-    calls = [node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Call)]
-    dags = [call for call in calls if ast.unparse(call.func).rsplit(".", 1)[-1] == "DAG"]
+    """Return the keywords of every ``DAG(...)`` call and ``@dag(...)`` decorator, under any name it is imported as."""
+    tree = ast.parse(source)
+    imports = [alias for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names]
+    names = {"DAG", "dag"} | {alias.asname for alias in imports if alias.name in ("DAG", "dag") and alias.asname}
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+    dags = [call for call in calls if ast.unparse(call.func).rsplit(".", 1)[-1] in names]
     return {keyword.arg for call in dags for keyword in call.keywords if keyword.arg is not None}
 
 
@@ -168,19 +174,23 @@ def test_fix_apply_writes_only_what_airflow_accepts(shape: Path, tmp_path: Path)
     assert target.read_text(encoding="utf-8") == fixed
 
 
-def _settings(source: str) -> tuple[list[tuple[int, DagRecord]], list[tuple[int, object]]]:
-    """Return each DAG and task with its line, which is left out of the record so that records compare."""
+def _settings(source: str) -> tuple[list[tuple[int, DagRecord]], list[tuple[set[int], object]]]:
+    """Return each DAG and task with its line, which is left out of the record so that records compare.
+
+    A copy made by override() also has the line of its decorated function, whose settings it takes.
+    """
     model, issue = analyze_source(SourceFile(Path("dag.py"), "dag.py", source, "0" * 64))
     assert issue is None and model is not None
     defaults = {dag.line: dag.defaults for dag in model.dags}
     dags = [(dag.line, replace(dag, line=0)) for dag in model.dags]
-    tasks: list[tuple[int, object]] = []
+    tasks: list[tuple[set[int], object]] = []
     for task in model.tasks:
         inherited = defaults.get(task.dag_line or 0, {})
         effective = [
             task.values.get(name, inherited.get(name)) for name in ("retries", "retry_delay", "execution_timeout")
         ]
-        tasks.append((task.line, (replace(task, line=0, dag_line=None), effective)))
+        definition = task if task.override_of is None else model.tasks[task.override_of]
+        tasks.append(({task.line, definition.line}, (replace(task, line=0, dag_line=None), effective)))
     return dags, tasks
 
 
@@ -202,5 +212,5 @@ def test_fix_apply_changes_nothing_about_a_dag_or_task_without_a_finding(shape: 
     assert len(after_dags) == len(before_dags) and len(after_tasks) == len(before_tasks)
     for (line, before), (_, after) in zip(before_dags, after_dags, strict=True):
         assert ("dag-call", line) in reported or after == before, f"DAG on line {line}"
-    for (line, before), (_, after) in zip(before_tasks, after_tasks, strict=True):
-        assert ("task-call", line) in reported or after == before, f"task on line {line}"
+    for (lines, before), (_, after) in zip(before_tasks, after_tasks, strict=True):
+        assert any(("task-call", line) in reported for line in lines) or after == before, f"task on lines {lines}"

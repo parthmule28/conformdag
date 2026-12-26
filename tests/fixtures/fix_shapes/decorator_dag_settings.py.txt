@@ -1,0 +1,27 @@
+import airflow.sdk as sdk
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG
+from airflow.sdk import DAG as Workflow
+from airflow.sdk import dag as pipeline
+
+default_args = {"retries": 1}
+
+
+@pipeline(default_args=default_args, catchup=True)
+def shape_decorator_dag_alias():
+    EmptyOperator(task_id="start")
+
+
+@sdk.dag(dag_id="shape_decorator_dag_module", default_args={"owner": "analytics"}, tags=["domain:data"])
+def module_form():
+    EmptyOperator(task_id="start")
+
+
+with Workflow("shape_decorator_dag_workflow", default_args=default_args):
+    EmptyOperator(task_id="start")
+
+with DAG("shape_decorator_dag_literal", default_args=default_args, tags=["domain:data"], catchup=True):
+    EmptyOperator(task_id="start")
+
+shape_decorator_dag_alias()
+module_form()

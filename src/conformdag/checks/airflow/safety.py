@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, cast
 
-from conformdag.analysis import CallRecord, SourceModel
+from conformdag.analysis import SourceModel
 from conformdag.checks.common import (
     EvaluationContext,
     finding,
@@ -91,14 +91,14 @@ class TopLevelIOEvaluator:
         return findings
 
 
-def _resolve_imported_call(model: SourceModel, call: CallRecord) -> str:
+def _resolve_imported_call(model: SourceModel, name: str) -> str:
     for item in model.imports:
         local_name = item.alias or item.module.rsplit(".", 1)[-1]
-        if call.qualified_name == local_name:
+        if name == local_name:
             return item.module
-        if call.qualified_name.startswith(f"{local_name}.") and item.alias:
-            return f"{item.module}{call.qualified_name[len(local_name) :]}"
-    return call.qualified_name
+        if name.startswith(f"{local_name}.") and item.alias:
+            return f"{item.module}{name[len(local_name) :]}"
+    return name
 
 
 def _version_tuple(value: str) -> tuple[int, ...]:
@@ -113,7 +113,10 @@ class ForbiddenOperatorEvaluator:
         findings: list[Finding] = []
         for model in context.models:
             for call in model.calls:
-                resolved = _resolve_imported_call(model, call)
+                resolved = _resolve_imported_call(model, call.qualified_name)
+                if resolved not in configuration.operators:
+                    # A mapped task is made of the same operator.
+                    resolved = _resolve_imported_call(model, call.qualified_name.removesuffix(".partial"))
                 if resolved not in configuration.operators:
                     continue
                 rule = configuration.operators[resolved]

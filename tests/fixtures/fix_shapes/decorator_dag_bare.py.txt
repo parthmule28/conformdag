@@ -1,0 +1,13 @@
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG, dag
+
+with DAG("shape_bare_literal", default_args={"owner": "analytics"}, tags=["domain:analytics", "owner:analytics"]):
+    EmptyOperator(task_id="start")
+
+
+@dag
+def shape_decorator_dag_bare():
+    EmptyOperator(task_id="start")
+
+
+shape_decorator_dag_bare()
