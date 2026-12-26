@@ -138,14 +138,21 @@ List one check per policy.
 
 Before you rely on a check:
 
+- `retry-bounds` uses what Airflow gives a task that sets nothing: no retries, and a
+  `retry_delay` of 300 seconds. A task with no retries and no `retry_delay` is not held to the
+  delay bounds.
 - `approved_default_seconds` is assumed for a task that gets no `execution_timeout` from itself
   or `default_args`, so that task passes when the default is within the bounds. Leave the
   setting out to require an explicit timeout.
 - `forbidden_calls` and `patterns` match a call as written. `requests.get` does not match
   `from requests import get`, so list each spelling.
 - `sensitive-logging` does not inspect logging calls, and `logging_calls` has no effect.
-- Owner, tag, start-date and catchup checks read `DAG(...)` calls only. They report nothing for
-  a `@dag` function.
+- `effective-owner` reads `default_args["owner"]`. It fails a `DAG(owner=...)` argument, which
+  Airflow does not accept.
+- Owner, tag, start-date and catchup checks read `DAG(...)` calls and `@dag` decorators. They
+  report nothing for an `@asset` function.
+- The body of a `@dag` function counts as module level, because Airflow runs it each time it
+  parses the file. The bodies of the functions in it do not.
 - A deterministic policy with no `deterministic_checks` is skipped, unless its ID has a
   [legacy alias](compatibility.md).
 
@@ -197,9 +204,8 @@ suppressions:
     expires_at: "2027-01-31T00:00:00Z"
 ```
 
-All six fields are required. Write both times with an offset, such as `Z` or `+02:00`. The
-platform API reads a time without one as UTC. In this file, a time without an offset makes the
-scan crash when the suppression matches a finding.
+All six fields are required. Write both times with an offset, such as `Z` or `+02:00`. A time
+without one is read as UTC, here and in the platform API.
 
 The fingerprint covers the policy version, the file path and what was found, so a change to any
 of them can end the match. The report's `issues` list expired, unmatched and duplicate entries.

@@ -1,0 +1,44 @@
+from datetime import timedelta
+
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG, TaskGroup, task, task_group
+
+GROUP = {"retries": 4, "retry_delay": timedelta(seconds=45)}
+
+with DAG("a", default_args={"retries": 1, "execution_timeout": timedelta(hours=1)}):
+    BashOperator(task_id="outside", bash_command="true")
+
+    with TaskGroup("outer", default_args=GROUP):
+        BashOperator(task_id="inside", bash_command="true")
+        BashOperator(task_id="explicit", bash_command="true", retries=7)
+        BashOperator(task_id="explicit_none", bash_command="true", execution_timeout=None)
+        BashOperator(task_id="own_defaults", bash_command="true", default_args={"retries": 6})
+        with TaskGroup("inner", default_args={"retries": 2}):
+            BashOperator(task_id="nested", bash_command="true")
+        with TaskGroup("plain"):
+            BashOperator(task_id="nested_plain", bash_command="true")
+
+        @task(execution_timeout=timedelta(minutes=10))
+        def decorated_in_group():
+            return 1
+
+        decorated_in_group()
+
+    BashOperator(task_id="after", bash_command="true")
+
+    later = TaskGroup("later", default_args={"retries": 8})
+    BashOperator(task_id="by_argument", bash_command="true", task_group=later)
+    with later:
+        BashOperator(task_id="with_name", bash_command="true")
+
+    with TaskGroup("named", default_args={"execution_timeout": timedelta(hours=3)}) as named:
+        pass
+    BashOperator(task_id="joined", bash_command="true", task_group=named)
+
+    @task_group(default_args={"retries": 9})
+    def decorated_group():
+        BashOperator(task_id="in_decorated_group", bash_command="true")
+
+    decorated_group()
+
+    BashOperator(task_id="after_decorated_group", bash_command="true")

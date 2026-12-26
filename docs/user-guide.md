@@ -133,6 +133,18 @@ Use `--no-evidence` when a rendered artifact must exclude source excerpts. Gener
 reports should be treated as potentially sensitive even though credential-like values
 are redacted.
 
+Source files are decoded as Python decodes them: a byte order mark, a coding cookie, or
+UTF-8. A file that is not valid in that encoding is reported like a syntax error, even where
+Python's `import` would accept a stray byte in a comment, and the other files are still
+scanned. A file's content hash covers its text without the byte order mark,
+with `\n` line ends, encoded as UTF-8.
+
+Ruff reads only UTF-8. When a `ruff-air` policy meets a file in another encoding, the scan
+reports `RUFF_UNAVAILABLE`, has no Ruff findings for any file and is incomplete (exit 3).
+The message does not name the file; convert such files to UTF-8. If the rules of a
+`ruff-air` policy select `E902` (`E902`, `E9` or `E`), there is no `RUFF_UNAVAILABLE`: that
+policy gets an `E902` finding for the file, and no Ruff rule of any policy checks the file.
+
 Exit codes are `0` for a complete successful run, `1` for a complete blocking policy
 failure, `2` for invalid input/configuration, and `3` for an incomplete or failed phase.
 
@@ -153,7 +165,9 @@ mise exec -- uvx --from conformdag==1.0.0b1 conformdag fix --path .
 mise exec -- uvx --from conformdag==1.0.0b1 conformdag fix --path . --apply
 ```
 
-Dry run prints a unified diff identical to what `--apply` would write. Generation is
+Dry run prints a unified diff identical to what `--apply` would write, in each file's own
+encoding, so `git apply` of the verified diffs writes the same bytes. Proposed-only diffs
+are part of the same output, so remove them before applying it. Generation is
 deterministic: identical inputs produce byte-identical diffs. Every finding carries a
 machine-readable remediation payload (action, target anchor, concrete configured value),
 so agents and other tools can act on the report JSON without re-reading the repository.
@@ -161,16 +175,61 @@ so agents and other tools can act on the report JSON without re-reading the repo
 The fixability matrix is explicit per fix kind:
 
 - `required-owner`, `required-tags`, `execution-timeout`, `retry-bounds` and
-  `catchup-policy` are mechanical autofix; patches are applied only after a clean
-  re-scan of the patched copy. `catchup-policy` is not fixed by `1.0.0b1`.
+  `catchup-policy` are mechanical autofix; a patch is applied only after a re-scan of
+  the patched copy verifies its file. `catchup-policy` is not fixed by `1.0.0b1`.
 - `top-level-io` produces a proposed-only structural move diff that is never applied,
   including under `--apply`.
 - `forbidden-operators` and other judgment-call kinds are reported as not fixable
   with remediation guidance.
 
-`--apply` writes only verified patches. A fixable finding that still fails after the
-bounded verification loop is reported as a residual, blocks the apply exit code, and
-leaves that file untouched.
+A fix edits the call on the reported line. For a DAG or task made by a decorator, that is the `@dag`
+or task decorator, and a bare one gains parentheses. For a copy made by `.override()`, it is that
+call. The call is left as written, with a residual, when the line holds several calls that no name
+tells apart, when the call unpacks a mapping that may already set the keyword, or when the value to
+replace holds a comment.
+
+A timeout or retry finding is reported as not fixable, with what to do, when the value may differ
+when Airflow runs, when `@setup` or `@teardown` has no `@task` below it (neither takes settings), and
+when the new value would also replace what an `.override()` copy takes from `default_args`.
+
+A new `timedelta` value needs `datetime.timedelta`. Unless a module-level import already stands above
+every use, the fix adds one that does, usually after the first run of imports. If the file also binds or
+deletes the name `timedelta`, or star-imports after it is imported, the value is left for you.
+
+The `required-tags` fix appends to a list literal, or adds `tags=[...]`. A missing `owner` key is
+written as `owner:<name>`, with the owner that `default_args` writes as a string. If the DAG has a
+finding from the owner policy, suppressed or not, the name is written only when the same patch fixes
+that finding; otherwise the tags finding is a residual. Other tags values, and a DAG with no such
+owner, are left for you.
+
+The `required-owner` fix writes `default_args["owner"]`, the place Airflow reads the owner from. It
+edits a `default_args` dict literal, or the dict a name stands for when only DAG calls use that name.
+Anything else is left unchanged and reported as a residual. `1.0.0b1` writes `DAG(owner=...)`
+instead, which Airflow does not load; see [compatibility](compatibility.md#the-owner-argument-of-dag).
+
+`--apply` writes only verified patches, and each file is verified on its own:
+
+- The patch changes only the settings being fixed, plus at most one `from datetime import timedelta`.
+  All other code, comments included, stays as written.
+- The findings being fixed are gone, and the re-scan shows no `FAIL` or `ERROR` finding and no
+  fatal issue on the file that the first scan did not show.
+
+A finding that gets no edit is a residual and counts as a problem that was there before, so the other
+findings of its file are still fixed. Some fixes take a second pass, such as `retry_delay` after
+`retries` on one task. If that pass refuses a fix, or a finding is still reported after its edit, the
+file is left untouched and each finding being fixed in it is a residual. Problems in other files do
+not block a file. If the re-scan itself fails, no further file is verified. A residual gives the file
+and line, and says why and what to do by hand. With `--apply`, a residual gives exit code 1, also when
+other fixes were applied.
+
+What the first scan could not check is not fixed either. `fix` prints a `not checked` line for each
+fatal issue of that scan, with the issue code and the path if there is one, such as a file that does
+not parse. `conformdag scan` says what is wrong. These lines do not change the exit code.
+
+A patch keeps the file's encoding, byte order mark and line ends; an added line takes the
+end of the line above it. A fix that the file's encoding cannot hold is a residual. So is
+a file that no longer holds the scanned bytes just before it is written. That check does
+not lock the file, so do not edit sources while `--apply` runs.
 
 ## Semantic review
 
@@ -277,10 +336,17 @@ Configure through namespaced environment variables:
 | `CONFORMDAG_GITHUB_TOKEN` | GitHub App installation token used to open PRs |
 | `CONFORMDAG_GITHUB_REPO` | `owner/name` slug for PR creation |
 
+`agent run` prints a `fixed` line for each finding whose fix is in a verified patch, and the pull
+request lists the same findings. A finding that could be fixed but was refused or held back is
+printed with the `manual` lines, with the reason.
+
 The pull request targets `main`. `--open-pr` pushes the branch with your own Git
 credentials and opens the pull request with the token, which is meant to be a
 GitHub App installation token with `pull_requests: write`. There is no merge,
 approve, or force-push capability in the harness by construction.
+
+The commit holds what `git add` would store for each fixed file, so line end settings,
+`.gitattributes` and filters apply. A fixed file with uncommitted edits is refused.
 
 ```bash
 mise exec -- uvx --from conformdag==1.0.0b1 conformdag agent run --path .
@@ -288,10 +354,11 @@ mise exec -- uvx --from conformdag==1.0.0b1 conformdag agent run --path . --open
 ```
 
 Safety properties: every mechanical patch comes from the deterministic codemod
-registry; no PR is opened unless its re-scan is clean and, unless you pass
-`--no-verifier`, the verifier approves; diff content is credential-redacted and
-delimited as untrusted evidence before a model call; verdicts are cached by diff
-hash and report fingerprints.
+registry; a PR holds only patches that the re-scan verified and, unless you pass
+`--no-verifier`, needs the verifier's approval; diff content is credential-redacted and
+delimited as untrusted evidence before a model call; a patch that is too long to show in
+full is marked as cut off; a cached verdict is used only for the same patch and the same
+evidence.
 
 `conformdag agent policy-review` aggregates scan reports on disk into a
 governance proposal (fail rates, suppression rates, stale suppressions) for the
@@ -307,12 +374,37 @@ the stable `/api/v1` contract, and the single-admin authentication posture.
 
 ## Current limitations
 
-- The scanner reads a bounded subset of Python and Airflow syntax. It reads DAGs and
-  their `default_args` from `DAG(...)` calls only. A `@dag`-decorated function is not
-  read as a DAG: owner, tag, start-date and catchup checks report nothing for it, and
-  its `default_args` are ignored.
+- The scanner reads a bounded subset of Python and Airflow syntax. It reads DAGs from
+  `DAG(...)` calls and `@dag` functions. It reads tasks from operator and sensor calls and
+  their `.partial()`, from `@task`, `@task.<kind>`, `@setup` and `@teardown` functions, and
+  from `.override()` of such a function in the same file.
+- An `*Operator(...)` call, `DAG(...)` and `@task` count wherever they are imported from.
+  The other forms count when the file's imports show that they come from Airflow. Timeout and
+  retry checks therefore skip a sensor class of your own, `.partial()` of your own operator, and
+  `@my_dag.task.bash`. A task group is known by the names `TaskGroup` and `task_group`, not by an
+  alias.
+- `@asset` and `@asset.multi` functions are not read as DAGs, so the owner, tag, start-date
+  and catchup checks report nothing for them.
+- Settings are read without running the file: constants, names, dicts, lists, durations,
+  dates and simple expressions built from them, `**` arguments, and the `default_args` of
+  task groups. Nothing is imported from other files.
+- A name is certain only in simple code. A number, string or date is certain when it is
+  bound in straight-line code. A dict or list is certain when it is bound once and every use
+  of it only reads it, or is `NAME[key] = value` or `NAME.update(...)` in straight-line code.
+  Passing it to a function, giving it a second name, or `pop`, `append` or `+=` makes it
+  uncertain.
+- Where a setting depends on a name that is not certain, it is taken to be the value last
+  assigned to the name. A finding on it is left for you to fix.
+- The report has a `SETTINGS_NOT_CHECKED` issue for a DAG or task with such a setting, with a
+  part of `default_args` or `**` that cannot be read, or with a `catchup` that cannot. The
+  issue does not change the exit code.
 - An unresolved retry or timeout setting is reported as an error and leaves the scan
-  incomplete. A non-literal `catchup` reads as not set, so it is not flagged.
+  incomplete.
+- Changes to `dag.default_args` or `dag.tags` after the DAG is made are not followed.
+- A task function, or a function that makes an operator, does not get the `default_args` of
+  a task group around the place that calls it, or of `.override()` on a task group. A
+  function that several DAGs use is read as part of one of them. A finding on a setting that
+  these may give is left for you to fix.
 - Runtime mode requires Docker and does not replace review of untrusted code.
 - Semantic findings depend on the configured provider and remain advisory unless their
   policy contract declares blocking behavior or an `always-block` gate lists the policy.

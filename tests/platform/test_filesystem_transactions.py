@@ -191,7 +191,7 @@ def test_workspace_pack_registration_survives_late_repository_sql_failure(tmp_pa
         encoding="utf-8",
     )
 
-    with TestClient(app, raise_server_exceptions=False) as client:
+    with TestClient(app, base_url="http://127.0.0.1", raise_server_exceptions=False) as client:
         response = _httpx(client).post(
             "/api/v1/workspace/load",
             json={"path": str(workspace_path)},

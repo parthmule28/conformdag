@@ -115,6 +115,7 @@ Paths are under `src/conformdag/`.
 | `platform/runner.py` | Running one claimed scan and storing the result | Claiming, retries |
 | `platform/worker.py` | Claiming, timeouts, cancellation, retries, retention | Evaluation |
 | `platform/app.py` | App factory, settings, admin check, dashboard files | Queries |
+| `platform/hosts.py` | `Host` header check, allowed host names | Settings |
 | `agent/` | Triage, verifier, fix branch, pull request, policy review | A second evaluation path, merging |
 | `cli/` | Options, phase adapters, output, exit codes | Evaluation rules |
 

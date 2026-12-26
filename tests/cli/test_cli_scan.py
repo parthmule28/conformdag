@@ -284,7 +284,7 @@ def test_semantic_scan_rejects_non_loopback_plain_http() -> None:
 def _write_gate_repo(tmp_path: Path, *, with_gate: bool, owner: str | None, count: int = 1) -> Path:
     """Create a repo + pack with one owner policy and (optionally) a max-findings gate."""
     (tmp_path / "dags").mkdir()
-    owner_kwarg = f", owner='{owner}'" if owner else ""
+    owner_kwarg = f", default_args={{'owner': '{owner}'}}" if owner else ""
     (tmp_path / "dags/dag.py").write_text(
         f"from airflow import DAG\ndag = DAG(dag_id='x'{owner_kwarg})\n", encoding="utf-8"
     )
@@ -1156,8 +1156,8 @@ def test_semantic_credentials_converge_without_changing_nonsecret_fingerprint_in
     credential_free = scan_with_url("https://base.example:8443/v1")
     first_variant = scan_with_url("https://a7-user:a7-pass@base.example:8443/v1")
     second_variant = scan_with_url("https://co15%2Duser:co15%2Fpassword@base.example:8443/v1")
-    expected_fingerprint = "b90024179ea8270d1f3d1092cf3b32d45e2dd3ed5f71516f54cd6c1123c09d4f"
-    baseline_before_a7 = "d87a9265debfe9ee292efc3ae5f73503a4d0e163b37f7541c1fd3615a0ed969e"
+    expected_fingerprint = "0279c471d6268e9a5b5df1e05dcf3f56b15f0f1b33ed84d17e6e1781865c7d90"
+    baseline_before_a7 = "82faa1a8d16ccb81818bf38a35cc299db9d336164cc07c124a6d5777a6692149"
 
     reports = [credential_free, first_variant, second_variant]
     if credential_free["result_fingerprint"] != expected_fingerprint:

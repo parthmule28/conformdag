@@ -1,0 +1,9 @@
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG
+
+with DAG("shape_import_after_the_first_use", default_args={"owner": "platform"}, tags=["domain:data", "owner:platform"]) as dag:
+    EmptyOperator(task_id="slow", retry_delay=99999)
+
+import json
+
+SETTINGS = json.dumps({})

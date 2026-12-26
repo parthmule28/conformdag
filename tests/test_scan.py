@@ -303,7 +303,7 @@ def test_scan_supports_airflow_two_three_style_sources_without_execution(tmp_pat
         encoding="utf-8",
     )
     (tmp_path / "dags" / "airflow3.py").write_text(
-        "from airflow.sdk import DAG\ndag = DAG(owner='unknown')\n",
+        "from airflow.sdk import DAG\ndag = DAG(default_args={'owner': 'unknown'})\n",
         encoding="utf-8",
     )
 
@@ -383,7 +383,7 @@ def test_scan_merges_opt_in_semantic_findings_and_audit_metadata(tmp_path: Path)
     copyfile("policies/pack.yaml", tmp_path / "policies/pack.yaml")
     copyfile("standards/dag-authoring.md", tmp_path / "standards/dag-authoring.md")
     (tmp_path / "dags" / "example.py").write_text(
-        "from airflow import DAG\ndag = DAG(owner='platform')\n",
+        "from airflow import DAG\ndag = DAG(default_args={'owner': 'platform'})\n",
         encoding="utf-8",
     )
 
@@ -410,7 +410,7 @@ def test_scan_delegates_semantic_execution_to_canonical_runner(tmp_path: Path, m
     copyfile("policies/pack.yaml", tmp_path / "policies/pack.yaml")
     copyfile("standards/dag-authoring.md", tmp_path / "standards/dag-authoring.md")
     (tmp_path / "dags" / "example.py").write_text(
-        "from airflow import DAG\ndag = DAG(owner='platform')\n", encoding="utf-8"
+        "from airflow import DAG\ndag = DAG(default_args={'owner': 'platform'})\n", encoding="utf-8"
     )
     calls: list[int] = []
     from conformdag.semantic import SemanticContext
@@ -447,7 +447,7 @@ def test_scan_accepts_external_policy_pack_from_working_directory(tmp_path: Path
     foreign = tmp_path / "foreign-repo"
     (foreign / "dags").mkdir(parents=True)
     (foreign / "dags" / "example.py").write_text(
-        "from airflow import DAG\ndag = DAG(owner='platform', tags=['domain:data', 'owner:platform'])\n",
+        "from airflow import DAG\ndag = DAG(default_args={'owner': 'platform'}, tags=['domain:data', 'owner:platform'])\n",
         encoding="utf-8",
     )
 

@@ -31,6 +31,7 @@ from conformdag.platform.contracts import RepositoryCreate as RepositoryCreate
 from conformdag.platform.contracts import SuppressionCreate as SuppressionCreate
 from conformdag.platform.contracts import SuppressionUpdate as SuppressionUpdate
 from conformdag.platform.contracts import WorkspaceLoadRequest as WorkspaceLoadRequest
+from conformdag.platform.hosts import ALLOWED_HOSTS_VARIABLE, HostCheckMiddleware, parse_allowed_host
 from conformdag.platform.logging import install_json_logging
 from conformdag.platform.packs import PackService
 from conformdag.platform.services.repositories import repository_paths
@@ -70,6 +71,7 @@ class PlatformSettings(BaseModel):
     admin_token: str | None = None
     retention_keep: int = Field(default=50, ge=1)
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+    allowed_hosts: list[str] = Field(default_factory=list[str])
     workspace: Path | None = None
 
     @field_validator("cors_origins")
@@ -91,6 +93,15 @@ class PlatformSettings(BaseModel):
                 raise ValueError(f"invalid CORS origin: {origin}")
         return origins
 
+    @field_validator("allowed_hosts")
+    @classmethod
+    def validate_allowed_hosts(cls, hosts: list[str]) -> list[str]:
+        return [parse_allowed_host(host) for host in hosts]
+
+
+def _comma_separated(raw: str) -> list[str]:
+    return [item.strip() for item in raw.split(",") if item.strip()]
+
 
 def load_settings() -> PlatformSettings:
     """Resolve platform settings from the environment."""
@@ -99,12 +110,17 @@ def load_settings() -> PlatformSettings:
         raise RuntimeError("platform requires CONFORMDAG_PLATFORM_DSN")
     token = os.environ.get("CONFORMDAG_PLATFORM_TOKEN")
     retention = int(os.environ.get("CONFORMDAG_PLATFORM_RETENTION_KEEP", "50"))
-    cors_raw = os.environ.get("CONFORMDAG_PLATFORM_CORS_ORIGINS", "http://localhost:5173")
-    origins = [origin.strip() for origin in cors_raw.split(",") if origin.strip()]
+    origins = _comma_separated(os.environ.get("CONFORMDAG_PLATFORM_CORS_ORIGINS", "http://localhost:5173"))
+    allowed_hosts = _comma_separated(os.environ.get(ALLOWED_HOSTS_VARIABLE, ""))
     workspace_raw = os.environ.get("CONFORMDAG_WORKSPACE")
     workspace = Path(workspace_raw) if workspace_raw else None
     return PlatformSettings(
-        dsn=dsn, admin_token=token, retention_keep=retention, cors_origins=origins, workspace=workspace
+        dsn=dsn,
+        admin_token=token,
+        retention_keep=retention,
+        cors_origins=origins,
+        allowed_hosts=allowed_hosts,
+        workspace=workspace,
     )
 
 
@@ -173,6 +189,8 @@ def create_app(
         allow_headers=["*"],
         expose_headers=["X-Total-Count"],
     )
+    # A middleware added later runs earlier: the host check runs before CORS, and request logging before both.
+    app.add_middleware(HostCheckMiddleware, allowed_hosts=settings.allowed_hosts)
 
     def stored_repositories() -> list[Path]:
         with session_factory() as session:
@@ -204,7 +222,7 @@ def create_app(
                 "event": "unhandled_exception",
                 "request_id": request_id,
                 "method": request.method,
-                "path": request.url.path,
+                "path": request.scope["path"],
                 "status": response.status_code,
                 "duration_ms": duration_ms,
                 "error": str(exc),
@@ -230,7 +248,8 @@ def create_app(
                 "event": "request",
                 "request_id": request_id,
                 "method": request.method,
-                "path": request.url.path,
+                # request.url is built from the Host header and raises on some malformed values.
+                "path": request.scope["path"],
                 "status": response.status_code,
                 "duration_ms": duration_ms,
             },

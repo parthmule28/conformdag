@@ -1,0 +1,7 @@
+from datetime import timedelta
+
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG
+
+with DAG("shape_retries_out_of_bounds", default_args={"owner": "platform"}, tags=["domain:data", "owner:platform"]):
+    EmptyOperator(task_id="start", retries=50, retry_delay=timedelta(days=1))

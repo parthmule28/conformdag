@@ -1,0 +1,7 @@
+from datetime import timedelta
+
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG
+
+with DAG("a", default_args={"execution_timeout": timedelta(1), "retries": 1, "retry_delay": timedelta(0, 120)}):
+    BashOperator(task_id="inherits", bash_command="true")

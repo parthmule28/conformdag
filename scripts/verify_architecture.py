@@ -47,6 +47,7 @@ LAYERS: Final[dict[str, str]] = {
     "platform.db": "platform.persistence",
     "platform.demo": "platform.demo",
     "platform.domain": "platform.domain",
+    "platform.hosts": "platform.hosts",
     "platform.logging": "platform.logging",
     "platform.migrations": "platform.persistence",
     "platform.packs": "platform.services",
@@ -112,6 +113,7 @@ RULES: Final[dict[str, frozenset[str]]] = {
     # Platform.
     "platform": _forbid(*_EVERY_LAYER),
     "platform.domain": _forbid(*_EVERY_LAYER - {"models", "platform.domain"}),
+    "platform.hosts": _forbid(*_EVERY_LAYER - {"platform.hosts"}, allow=("starlette",)),
     "platform.logging": _forbid(*_EVERY_LAYER - {"models", "security", "platform.logging"}),
     "platform.persistence": _forbid(
         *_NOT_FROM_PLATFORM, *_EVALUATION, *_HTTP, *_ENTRY_POINTS, "platform.services", allow=("alembic", "sqlalchemy")

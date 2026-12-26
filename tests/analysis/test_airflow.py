@@ -4,6 +4,8 @@ import ast
 from pathlib import Path
 from typing import cast
 
+import pytest
+
 from conformdag.analysis.airflow import analyze_source, datetime_parts, iter_module_scope_calls
 from conformdag.analysis.models import SourceFile, SourceModel
 
@@ -28,7 +30,7 @@ def test_direct_airflow_analysis_never_executes_source() -> None:
     model = _analyze(
         "raise RuntimeError('source must not execute')\n"
         "from airflow import DAG\n"
-        "dag = DAG(dag_id='x', owner='platform')\n"
+        "dag = DAG(dag_id='x', default_args={'owner': 'platform'})\n"
     )
 
     assert model.dags[0].owner == "platform"
@@ -72,3 +74,17 @@ def test_direct_module_scope_calls_filters_nested_calls() -> None:
     model = _analyze("import requests\nrequests.get('module')\ndef nested():\n    requests.post('nested')\n")
 
     assert [call.qualified_name for call in iter_module_scope_calls(model)] == ["requests.get"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "@retry(on=lambda error: True)\ndef load():\n    pass\n",
+        "@register([name for name in ()])\nclass Loader:\n    pass\n",
+        "def build():\n    @retry(on=lambda error: True)\n    def load():\n        pass\n",
+    ],
+)
+def test_a_lambda_or_comprehension_in_a_decorator_is_analyzed(source: str) -> None:
+    model = _analyze(f"from airflow import DAG\n\n{source}\nDAG('after', default_args={{'owner': 'platform'}})\n")
+
+    assert [dag.owner for dag in model.dags] == ["platform"]

@@ -1,0 +1,9 @@
+import pendulum
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG
+from pendulum import duration
+
+with DAG("a"):
+    BashOperator(task_id="keyword", bash_command="true", execution_timeout=pendulum.duration(hours=1))
+    BashOperator(task_id="positional", bash_command="true", execution_timeout=pendulum.duration(1, 30))
+    BashOperator(task_id="imported", bash_command="true", execution_timeout=duration(minutes=90))

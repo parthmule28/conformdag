@@ -1,0 +1,7 @@
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG
+
+BASE = {"retries": 1}
+
+with DAG("shape_refused_union", default_args=BASE | {"depends_on_past": False}, tags=["domain:data", "owner:platform"]):
+    EmptyOperator(task_id="start")

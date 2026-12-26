@@ -294,7 +294,7 @@ def test_isolated_install_exposes_the_cli_contract_and_console_script(
     dags = repository / "dags"
     dags.mkdir(parents=True)
     (dags / "example.py").write_text(
-        "from airflow import DAG\ndag = DAG(dag_id='installed-smoke', owner='platform')\n",
+        "from airflow import DAG\ndag = DAG(dag_id='installed-smoke', default_args={'owner': 'platform'})\n",
         encoding="utf-8",
     )
     scan = _run_console(

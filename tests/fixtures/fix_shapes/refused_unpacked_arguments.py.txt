@@ -1,0 +1,7 @@
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG
+
+COMMON = {"schedule": None}
+
+with DAG("shape_refused_unpacked_arguments", tags=["domain:data", "owner:platform"], **COMMON):
+    EmptyOperator(task_id="start")

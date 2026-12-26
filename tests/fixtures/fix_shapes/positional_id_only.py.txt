@@ -1,0 +1,5 @@
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG
+
+dag = DAG("shape_positional_id_only")
+EmptyOperator(task_id="start", dag=dag)

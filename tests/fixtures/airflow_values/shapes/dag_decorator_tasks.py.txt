@@ -1,0 +1,59 @@
+"""Tasks made while the body of a dag decorator runs get its default_args."""
+
+from datetime import timedelta
+
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import TaskGroup, dag, task, task_group
+
+DEFAULTS = {"retries": 2, "retry_delay": timedelta(seconds=30), "execution_timeout": timedelta(seconds=600)}
+
+
+@task
+def defined_outside():
+    return 1
+
+
+@task(retries=4)
+def outside_with_retries():
+    return 1
+
+
+def make_operator():
+    EmptyOperator(task_id="made_by_helper")
+
+
+@task_group(default_args={"retries": 5})
+def section():
+    @task
+    def function_in_section():
+        return 1
+
+    function_in_section()
+    EmptyOperator(task_id="operator_in_section")
+
+
+@dag(default_args=DEFAULTS)
+def decorated():
+    @task
+    def defined_in_body():
+        return 1
+
+    defined_in_body()
+    defined_outside()
+    outside_with_retries()
+    make_operator()
+    section()
+    EmptyOperator(task_id="operator_in_body", retries=1)
+
+    with TaskGroup("g", default_args={"retries": 3}):
+        EmptyOperator(task_id="grouped_operator")
+
+        @task
+        def grouped_function():
+            return 1
+
+        grouped_function()
+
+
+instance = decorated()
+EmptyOperator(task_id="added_to_the_instance", dag=instance)

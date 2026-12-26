@@ -7,8 +7,11 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from ruamel.yaml import YAML
+from typer.testing import CliRunner
 
 from conformdag.analysis import SourceFile, analyze_source
+from conformdag.cli import app
 from conformdag.evaluator import (
     CHECK_EVALUATORS,
     EvaluationContext,
@@ -24,6 +27,7 @@ from conformdag.models import (
     FindingStatus,
     LifecycleStatus,
     RequiredTagsConfig,
+    ScanReport,
 )
 from conformdag.policy import PolicyValidationError, load_policy_pack
 from conformdag.ruff_adapter import ruff_rule_matches, run_ruff, validate_ruff_selector
@@ -310,7 +314,7 @@ def test_run_ruff_disables_source_fixes(tmp_path: Path, monkeypatch: pytest.Monk
     assert "--isolated" in arguments
     assert "--no-respect-gitignore" in arguments
     assert "--no-cache" in arguments
-    assert arguments[arguments.index("--select") + 1] == "AIR002"
+    assert arguments[arguments.index("--select") + 1] == "AIR002,E902"
     assert arguments[-1] == str(source)
     assert kwargs["check"] is False
 
@@ -416,3 +420,104 @@ def test_run_ruff_rejects_empty_json_on_violation_exit(tmp_path: Path, monkeypat
     monkeypatch.setattr("conformdag.ruff_adapter.subprocess.run", fake_run)
 
     assert run_ruff(tmp_path, ["AIR002"], [source]) is None
+
+
+DAG_SOURCE = b"from airflow import DAG\ndag = DAG(dag_id='x')\n"
+LATIN_1_SOURCE = b"# coding: latin-1\nfrom airflow import DAG\n# caf\xe9\ndag = DAG(dag_id='x')\n"
+
+
+def _ruff_project(root: Path, policies: dict[str, list[str]], sources: dict[str, bytes]) -> Path:
+    for directory in ("dags", "standards"):
+        (root / directory).mkdir(parents=True)
+    document = root / "standards/dags.md"
+    document.write_bytes(b"# Standards\n\n## Ruff\n")
+    source = {
+        "document": "standards/dags.md",
+        "section": "Ruff",
+        "version": "1",
+        "content_hash": hashlib.sha256(document.read_bytes()).hexdigest(),
+    }
+    pack = [
+        {
+            "id": policy_id,
+            "title": policy_id,
+            "version": "1.0.0",
+            "status": "ACTIVE",
+            "severity": "medium",
+            "airflow_profiles": ["3.3.0"],
+            "ownership": {"owner": "platform"},
+            "source": source,
+            "invariant": "Ruff violations are reported.",
+            "safe_path": "Review the violation.",
+            "enforcement": {"type": "deterministic", "deterministic_checks": ["ruff-air"], "blocking": True},
+            "configuration": {"kind": "ruff-air", "rules": rules},
+        }
+        for policy_id, rules in policies.items()
+    ]
+    with (root / "pack.yaml").open("w", encoding="utf-8") as stream:
+        YAML(typ="safe").dump(  # pyright: ignore[reportUnknownMemberType]
+            {"schema_version": "1", "id": "ruff", "version": "1.0.0", "policies": pack}, stream
+        )
+    (root / "conformdag.yaml").write_text(
+        'config_version: "1"\nruntime:\n  airflow_version: "3.3.0"\n', encoding="utf-8"
+    )
+    for name, data in sources.items():
+        (root / "dags" / name).write_bytes(data)
+    return root
+
+
+def _cli_scan(root: Path) -> tuple[int, ScanReport]:
+    result = CliRunner().invoke(app, ["scan", "--path", str(root), "--policy-pack", str(root / "pack.yaml")])
+    return result.exit_code, ScanReport.model_validate_json(result.stdout)
+
+
+def _ruff_results(report: ScanReport) -> set[tuple[str, str, str]]:
+    """(policy, file, Ruff code) of every finding."""
+    return {
+        (finding.policy_id, str(finding.location.file), str(finding.explanation).split(":")[0])
+        for finding in report.findings
+    }
+
+
+AIR_CODES = ("AIR002", "AIR311")
+
+
+def _air(policy: str, file: str) -> set[tuple[str, str, str]]:
+    return {(policy, file, code) for code in AIR_CODES}
+
+
+def test_cli_scan_is_incomplete_when_ruff_cannot_read_a_file(tmp_path: Path) -> None:
+    sources = {"latin.py": LATIN_1_SOURCE, "plain.py": DAG_SOURCE}
+    root = _ruff_project(tmp_path, {"ORG-AIR": ["AIR"]}, sources)
+
+    code, report = _cli_scan(root)
+
+    assert (code, report.complete) == (3, False)
+    assert [(issue.code, issue.fatal) for issue in report.issues] == [("RUFF_UNAVAILABLE", True)]
+    assert report.findings == []
+
+
+def test_cli_scan_of_utf_8_files_reports_only_the_selected_rules(tmp_path: Path) -> None:
+    sources = {
+        "plain.py": DAG_SOURCE,
+        "bom.py": b"\xef\xbb\xbf" + DAG_SOURCE,
+        "crlf.py": DAG_SOURCE.replace(b"\n", b"\r\n"),
+        "cookie.py": b"# coding: latin-1\n" + DAG_SOURCE,
+    }
+    root = _ruff_project(tmp_path, {"ORG-AIR": ["AIR"]}, sources)
+
+    code, report = _cli_scan(root)
+
+    assert (code, report.complete, report.issues) == (1, True, [])
+    assert _ruff_results(report) == {item for name in sources for item in _air("ORG-AIR", f"dags/{name}")}
+
+
+@pytest.mark.parametrize("selector", ["E902", "E9", "E"])
+def test_a_policy_that_selects_e902_gets_the_unread_file_as_a_finding(tmp_path: Path, selector: str) -> None:
+    sources = {"latin.py": LATIN_1_SOURCE, "plain.py": DAG_SOURCE}
+    root = _ruff_project(tmp_path, {"ORG-AIR": ["AIR"], "ORG-IO": [selector]}, sources)
+
+    code, report = _cli_scan(root)
+
+    assert (code, report.complete, report.issues) == (1, True, [])
+    assert _ruff_results(report) == {("ORG-IO", "dags/latin.py", "E902"), *_air("ORG-AIR", "dags/plain.py")}

@@ -1,0 +1,5 @@
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG
+
+with DAG("shape_catchup_umlaut", description="für", catchup=True):
+    EmptyOperator(task_id="start")

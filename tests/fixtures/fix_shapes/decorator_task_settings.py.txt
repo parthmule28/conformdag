@@ -1,0 +1,47 @@
+from datetime import timedelta
+
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.providers.standard.sensors.bash import BashSensor
+from airflow.sdk import DAG, setup, task, teardown
+
+with DAG("shape_task_forms", default_args={"owner": "platform"}, tags=["domain:data", "owner:platform"]):
+    BashSensor(task_id="waiting", bash_command="true", retries=50)
+    BashOperator.partial(task_id="mapped", execution_timeout=timedelta(days=3)).expand(bash_command=["true"])
+
+    @task.bash(execution_timeout=timedelta(days=3))
+    def run_bash():
+        return "true"
+
+    @setup
+    @task(retries=50)
+    def prepare():
+        pass
+
+    @teardown
+    @task.python(execution_timeout=timedelta(days=3))
+    def clean():
+        pass
+
+    @task(retries=1)
+    def step():
+        pass
+
+    run_bash()
+    prepare() >> step() >> clean()
+    step.override(task_id="again", retries=50)()
+    step.override(task_id="chained", retries=50).override(pool="default_pool")()
+
+with DAG("shape_task_forms_inherited", default_args={"owner": "platform", "retries": 50}, tags=["domain:data", "owner:platform"]):
+    BashSensor(task_id="waiting", bash_command="true")
+    BashOperator.partial(task_id="mapped").expand(bash_command=["true"])
+
+    @task.bash
+    def run_bare():
+        return "true"
+
+    @task.bash()
+    def run_empty():
+        return "true"
+
+    run_bare()
+    run_empty()

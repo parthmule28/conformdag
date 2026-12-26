@@ -152,3 +152,45 @@ Paths that `conformdag.yaml` names, and a policy pack that lies in the repositor
 documents, must also resolve inside the repository. To use a pack kept elsewhere, pass
 `--policy-pack` or register its own path, not a link to it from inside the repository. Move a
 shared suppression file or cache into the repository.
+
+### The `owner` argument of `DAG()`
+
+Airflow reads a DAG's owner from `default_args["owner"]`. Airflow `3.3.0` does not accept `owner` as
+a `DAG()` argument, so such a file does not load. Releases up to `1.0.0b1` accepted `DAG(owner=...)`
+as an approved owner, and `fix --apply` in `1.0.0b1` wrote it.
+
+After `1.0.0b1`, `effective-owner` reports `DAG(owner=...)` as a `FAIL`, whatever else the call says.
+Run `conformdag fix --apply` to move the value into `default_args`; an argument that `1.0.0b1` wrote
+is moved the same way. The fix keeps the value when the policy allows it. If it cannot edit safely,
+it leaves the owner as it is and reports a residual, and you move the value by hand.
+
+- Such a finding has its own fingerprint, so a suppression or baseline entry written for the earlier
+  finding no longer matches it.
+- In the remediation payload of `required-owner`, `kwarg` is now `default_args`.
+- Parse cache entries written by an earlier release are not read. The first scan after an upgrade
+  parses every file again.
+
+### DAGs and tasks made by decorators and sensors
+
+Releases up to `1.0.0b1` read DAGs from `DAG(...)` calls, and tasks from `*Operator(...)` calls and
+`@task` functions. After `1.0.0b1`, these are checked as well: `@dag` functions, `DAG` and operator
+classes under an import alias, sensors, `.partial()`, `@task.<kind>`, `@setup`, `@teardown` and
+`.override()`.
+
+- A repository can get new findings in files that did not change: owner, tags, start date and
+  catchup on the added DAGs, timeout and retries on the added tasks, forbidden operators in
+  `.partial()` calls, loops that make DAGs with `@dag`, and the module-scope checks in the body of
+  a `@dag` function. They are not in your baseline, so a `no-new-findings` gate fails on each new
+  `FAIL` or `ERROR` among them. Fix them, with `conformdag fix --apply` first, or take a new scan
+  report as the baseline.
+- A task inside a `@dag` function, or of a DAG written under an alias of `DAG`, now gets that
+  DAG's `default_args`, so its effective settings and findings can change.
+- Airflow ignores the settings of a `@task(...)` written above `@setup` or `@teardown`. They are no
+  longer read, so the findings of such a task can change.
+- A function used only through `.override()` is no longer reported for a setting that every copy
+  sets itself, and a call of what `.override()` returns is no longer a dynamic call that needs
+  review.
+- Other findings on what was checked before keep their status and fingerprint.
+- `fix` leaves more to you where a task group around a call, or a second DAG, may set the value that
+  it would write, and where the value would also reach an `.override()` copy that takes it from
+  `default_args`.

@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from conformdag.agent.pr import PrClient
-from conformdag.agent.triage import summary_lines, triage_report
+from conformdag.agent.triage import Triage, summary_lines, triage_report
 from conformdag.agent.verifier import Verdict, Verifier
-from conformdag.fixing import run_fix
-from conformdag.models import ScanReport
+from conformdag.fixing import FixOutcome, run_fix
+from conformdag.models import Finding, ScanReport
+from conformdag.scan import scan_repository
 
 BRANCH_PREFIX = "conformdag/fix"
 BRANCH_MAX_LENGTH = 240
@@ -45,6 +47,8 @@ class AgentOutcome:
     pull_request_url: str | None = None
     fixed_findings: list[str] = field(default_factory=_empty_lines)
     manual_findings: list[str] = field(default_factory=_empty_lines)
+    # How many of the manual lines are findings that a codemod can fix but that are in no patch.
+    held_back: int = 0
 
     def pr_body(self, repo_label: str) -> str:
         """Render the evidence-rich PR body from this outcome."""
@@ -90,18 +94,20 @@ def run_agent_pipeline(
         The complete agent outcome including the verdict and PR URL.
     """
     outcome = run_fix(root, policy_pack, apply=True)
-    triage = triage_report(outcome.initial_report)
+    fixed_findings, manual_findings, held_back = _finding_lines(outcome)
     pipeline = AgentOutcome(
         changed=bool(outcome.patches),
         diff="".join(patch.diff for patch in outcome.patches),
         applied_files=list(outcome.applied_files),
-        fixed_findings=summary_lines(triage.fixable),
-        manual_findings=summary_lines(triage.manual),
+        fixed_findings=fixed_findings,
+        manual_findings=manual_findings,
+        held_back=held_back,
     )
     if not outcome.patches:
         return pipeline
-    after = outcome.verification_report or outcome.initial_report
     if verifier is not None:
+        # Not outcome.verification_report: its copy can still hold edits of a file that was then given up.
+        after = scan_repository(root, policy_pack)
         pipeline.verdict = verifier.verify(pipeline.diff, outcome.initial_report, after)
         if pipeline.verdict.verdict in {"reject", "escalate"}:
             pipeline.blocked = True
@@ -111,14 +117,38 @@ def run_agent_pipeline(
         pipeline.pull_request_url = pull_requests.open_pull_request(
             root,
             branch,
-            _title(outcome.initial_report),
+            _title(outcome.fixed),
             pipeline.pr_body(pull_requests.repo),
             verified_patches=outcome.patches,
         )
     return pipeline
 
 
-def _title(report: ScanReport) -> str:
-    policies = sorted({finding.policy_id for finding in report.findings if finding.fix is not None})
+def _finding_lines(outcome: FixOutcome) -> tuple[list[str], list[str], int]:
+    """Return the ``fixed`` lines and the ``manual`` lines of a run, and how many findings were held back.
+
+    A finding that a codemod can fix but that is in no patch is listed with the manual ones, with the reason.
+    """
+    report = outcome.initial_report
+    fixed = {id(finding) for finding in outcome.fixed}
+    reasons = {id(item.finding): " ".join(item.reason.split()) for item in outcome.residuals}
+    manual = summary_lines(triage_report(report).manual)
+    held: list[str] = []
+    for finding in report.findings:
+        if id(finding) in fixed:
+            continue
+        reason = reasons.get(id(finding))
+        for line in summary_lines(_triage(report, [finding]).fixable):
+            held.append(f"{line} — not fixed: {reason}" if reason else line)
+    return summary_lines(_triage(report, outcome.fixed).fixable), manual + held, len(held)
+
+
+def _triage(report: ScanReport, findings: Sequence[Finding]) -> Triage:
+    """Triage some of a report's findings."""
+    return triage_report(report.model_copy(update={"findings": list(findings)}))
+
+
+def _title(fixed: Sequence[Finding]) -> str:
+    policies = sorted({finding.policy_id for finding in fixed})
     label = policies[0] if len(policies) == 1 else f"{len(policies)} policies"
     return f"conformdag: fix policy findings ({label})"

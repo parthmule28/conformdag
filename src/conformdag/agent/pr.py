@@ -5,9 +5,9 @@ The client can open a pull request and nothing else: there is no merge, approve,
 or force-push capability in this module by construction.
 
 Publication is proven, not assumed: every committed blob comes from the
-verified patch set itself, and each patch must be baselined on HEAD. A file
-with pre-existing uncommitted edits is rejected before any git mutation, and
-unrelated dirty files are never staged.
+verified patch set itself, converted as ``git add`` converts it, and each patch
+must be baselined on HEAD. A file with pre-existing uncommitted edits is
+rejected before any git mutation, and unrelated dirty files are never staged.
 """
 
 from __future__ import annotations
@@ -44,14 +44,17 @@ class VerifiedPatch(Protocol):
     @property
     def updated(self) -> str: ...
 
+    @property
+    def codec(self) -> str: ...
+
 
 @dataclass(frozen=True)
 class _PlannedPatch:
-    """One validated patch scheduled for publication."""
+    """One validated patch scheduled for publication, as the file's bytes."""
 
     relative: str
-    original: str
-    updated: str
+    original: bytes
+    updated: bytes
 
 
 def _build_client(api_url: str, token: str, transport: httpx.BaseTransport | None = None) -> httpx.Client:
@@ -72,7 +75,6 @@ def _git(
     arguments: list[str],
     tolerate: str | None = None,
     *,
-    stdin: str | None = None,
     env: dict[str, str] | None = None,
 ) -> str:
     completed = subprocess.run(  # noqa: S603 - fixed argv, no shell
@@ -81,7 +83,6 @@ def _git(
         capture_output=True,
         text=True,
         check=False,
-        input=stdin,
         env={**os.environ, **env} if env else None,
     )
     if completed.returncode != 0 and (tolerate is None or tolerate not in completed.stdout):
@@ -109,8 +110,42 @@ def _plan_verified(repository_root: Path, verified_patches: Sequence[VerifiedPat
         relative = path.as_posix()
         if relative in planned:
             raise PrError(f"verified patch path is duplicated: {relative}")
-        planned[relative] = _PlannedPatch(relative=relative, original=patch.original, updated=patch.updated)
+        planned[relative] = _PlannedPatch(
+            relative=relative,
+            original=patch.original.encode(patch.codec),
+            updated=patch.updated.encode(patch.codec),
+        )
     return [planned[relative] for relative in sorted(planned)]
+
+
+def _blobs(root: Path, relative: str, data: bytes) -> tuple[str, str]:
+    """Store ``data`` as ``relative`` and return its blob as it is and as ``git add`` would make it.
+
+    ``git add`` runs on a copy in a scratch work tree with a scratch index read from HEAD, so
+    line end settings, ``.gitattributes`` and filters apply as they would in ``root``, and
+    neither the work tree nor the index of ``root`` is touched.
+    """
+    git_dir = _git(root, ["rev-parse", "--absolute-git-dir"])
+    with tempfile.TemporaryDirectory(prefix="conformdag-add-") as scratch:
+        tree = Path(scratch) / "tree"
+        target = tree / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        for directory in Path(relative).parents:
+            attributes = root / directory / ".gitattributes"
+            if attributes.is_file():
+                (tree / directory / ".gitattributes").write_bytes(attributes.read_bytes())
+        env = {
+            "GIT_DIR": git_dir,
+            "GIT_WORK_TREE": str(tree),
+            "GIT_INDEX_FILE": str(Path(scratch) / "index"),
+            "GIT_LITERAL_PATHSPECS": "1",
+        }
+        _git(tree, ["read-tree", "HEAD"], env=env)
+        raw = _git(tree, ["hash-object", "-w", "--no-filters", "--", relative], env=env)
+        _git(tree, ["add", "--force", "--", relative], env=env)
+        added = _git(tree, ["ls-files", "--stage", "--", relative], env=env).split()[1]
+    return raw, added
 
 
 def _require_committed_baseline(root: Path, patch: _PlannedPatch) -> None:
@@ -127,11 +162,11 @@ def _require_committed_baseline(root: Path, patch: _PlannedPatch) -> None:
             head_blob = _git(root, ["rev-parse", "--verify", f"HEAD:{relative}"])
         except PrError as exc:
             raise PrError(f"verified patch for {relative} does not exist in HEAD; {baseline}") from exc
-        original_blob = _git(root, ["hash-object", "--stdin"], stdin=patch.original)
-        if head_blob != original_blob:
+        # A checkout may differ from the committed bytes by line end conversion alone.
+        if head_blob not in _blobs(root, relative, patch.original):
             raise PrError(f"verified patch for {relative} is not baselined on HEAD; {baseline}")
         return
-    if patch.original != "":
+    if patch.original:
         raise PrError(f"verified patch for {relative} does not exist in HEAD; {baseline}")
 
 
@@ -161,7 +196,7 @@ def _commit_verified(root: Path, planned: list[_PlannedPatch], title: str) -> st
     try:
         _git(root, ["read-tree", "HEAD"], env=index_env)
         for patch in planned:
-            blob = _git(root, ["hash-object", "-w", "--stdin"], stdin=patch.updated)
+            blob = _blobs(root, patch.relative, patch.updated)[1]
             mode = _head_mode(root, patch.relative)
             staged.append((mode, blob, patch.relative))
             _git(root, ["update-index", "--add", "--cacheinfo", mode, blob, patch.relative], env=index_env)
@@ -226,16 +261,35 @@ class PrClient:
         if commit is not None:
             _git(root, ["reset", "--soft", commit])
         _git(root, ["push", "-u", "origin", head_branch])
-        with _build_client(self.api_url, self.token, transport=self.transport) as client:
-            response = client.post(
-                f"/repos/{self.repo}/pulls",
-                json={
-                    "title": title,
-                    "head": head_branch,
-                    "base": self.base,
-                    "body": body,
-                },
-            )
-            if response.status_code != 201:
-                raise PrError(f"PR creation failed ({response.status_code}): {response.text}")
-            return str(response.json()["html_url"])
+        failed = f"PR creation failed after pushing {head_branch}"
+        try:
+            with _build_client(self.api_url, self.token, transport=self.transport) as client:
+                response = client.post(
+                    f"/repos/{self.repo}/pulls",
+                    json={
+                        "title": title,
+                        "head": head_branch,
+                        "base": self.base,
+                        "body": body,
+                    },
+                )
+        except httpx.LocalProtocolError:
+            # Not chained: the library's message quotes the header, and with it the token.
+            raise PrError(
+                f"{failed}: the request could not be sent; check the GitHub token for spaces or line breaks"
+            ) from None
+        except (httpx.InvalidURL, UnicodeError):
+            # Not chained: the library's message can quote part of the URL's password.
+            raise PrError(f"{failed}: the GitHub URL, repository name or token is not usable") from None
+        except httpx.HTTPError as exc:
+            raise PrError(f"{failed}: {exc}") from exc
+        if response.status_code != 201:
+            raise PrError(f"PR creation failed ({response.status_code}) after pushing {head_branch}")
+        missing_url = f"PR creation returned 201 without a pull request URL on {head_branch}"
+        try:
+            url: object = response.json()["html_url"]
+        except (ValueError, KeyError, TypeError) as exc:
+            raise PrError(missing_url) from exc
+        if not isinstance(url, str) or not url.strip():
+            raise PrError(missing_url)
+        return url

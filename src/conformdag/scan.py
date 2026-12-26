@@ -17,6 +17,7 @@ from conformdag.analysis import (
     analyze_source,
     discover_python_files,
 )
+from conformdag.analysis.airflow import unchecked_settings
 from conformdag.checks.airflow.safety import ruff_rules_for_policies
 from conformdag.checks.common import EvaluationPhaseError
 from conformdag.checks.evaluate import evaluate_deterministic
@@ -127,6 +128,16 @@ def scan_repository(
             )
         elif model:
             models.append(model)
+            issues.extend(
+                RunIssue(
+                    code="SETTINGS_NOT_CHECKED",
+                    message=message,
+                    path=Path(source.relative_path),
+                    phase="analysis",
+                    fatal=False,
+                )
+                for message in unchecked_settings(model)
+            )
 
     selected_airflow_profile = (
         config.runtime.airflow_version if isinstance(airflow_profile, _AirflowProfileUnset) else airflow_profile

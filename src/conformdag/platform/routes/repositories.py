@@ -20,7 +20,8 @@ from conformdag.platform.contracts import (
 from conformdag.platform.packs import PackService
 from conformdag.platform.services import ConflictError, InvalidOperationError
 from conformdag.platform.services import repositories as repository_service
-from conformdag.platform.workspace import WorkspaceFile, load_workspace
+from conformdag.platform.workspace import WorkspaceError, WorkspaceFile, load_workspace
+from conformdag.security.redaction import redact_credentials
 
 _factory = platform_app.session_factory_for
 _register_workspace_packs = cast(
@@ -53,9 +54,12 @@ def register_repository(request: Request, payload: RepositoryCreate) -> Reposito
 def load_workspace_file(request: Request, payload: WorkspaceLoadRequest) -> WorkspaceLoadResponse:
     """Register every workspace repository that is not already present."""
     service: PackService = request.app.state.pack_service
-    workspace, _ = load_workspace(
-        Path(payload.path).resolve() if payload.path else None, registered_repositories=service.repositories()
-    )
+    try:
+        workspace, _ = load_workspace(
+            Path(payload.path) if payload.path else None, registered_repositories=service.repositories()
+        )
+    except WorkspaceError as exc:
+        raise HTTPException(status_code=422, detail=redact_credentials(str(exc))) from exc
     _register_workspace_packs(service, workspace)
     factory = _factory(request)
     with factory() as session:

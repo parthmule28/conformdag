@@ -19,6 +19,8 @@ from typing import Any, cast
 RUNNER_TIMEOUT_SECONDS = 120.0
 _RUFF_SELECTOR_PATTERN = re.compile(r"^[A-Z]+(?:[0-9]{1,3})?$")
 _RUFF_CODE_PATTERN = re.compile(r"^([A-Z]+)([0-9]{3})$")
+# Ruff's code for a file it could not read, for example one that is not UTF-8.
+_UNREAD_FILE_CODE = "E902"
 
 
 def ruff_binary() -> str | None:
@@ -115,7 +117,9 @@ def run_ruff(repository_root: Path, rules: list[str], source_files: Sequence[Pat
     """Run Ruff without source fixes and return its JSON violations.
 
     ``None`` represents an unavailable, failed, timed-out, or malformed
-    invocation so the scan can report a nonfatal structured issue.
+    invocation, or one that could not read every file, so the scan can report
+    a structured issue. Rules that select ``E902`` get the unread files as
+    violations instead.
     """
     binary = ruff_binary()
     if binary is None:
@@ -136,7 +140,7 @@ def run_ruff(repository_root: Path, rules: list[str], source_files: Sequence[Pat
                 "--no-respect-gitignore",
                 "--no-cache",
                 "--select",
-                ",".join(normalized_rules),
+                ",".join(dict.fromkeys([*normalized_rules, _UNREAD_FILE_CODE])),
                 "--output-format",
                 "json",
                 "--no-fix",
@@ -160,4 +164,9 @@ def run_ruff(repository_root: Path, rules: list[str], source_files: Sequence[Pat
     items = cast(list[object], parsed)
     if not all(isinstance(item, dict) for item in items):
         return None
-    return [_with_scan_identity(cast(dict[str, Any], item), identities) for item in items]
+    violations = [cast(dict[str, Any], item) for item in items]
+    if not any(ruff_rule_matches(_UNREAD_FILE_CODE, rule) for rule in normalized_rules) and any(
+        item.get("code") == _UNREAD_FILE_CODE for item in violations
+    ):
+        return None
+    return [_with_scan_identity(item, identities) for item in violations]

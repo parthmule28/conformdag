@@ -10,14 +10,17 @@ from pathlib import Path
 
 from conformdag.analysis.models import SourceModel
 
+# Raise this whenever the same file content can give a different SourceModel, for example when a field is added or
+# the analysis reads a construct differently. Entries written by another version are then never read.
+ANALYSIS_VERSION = 4
+
 
 class ParseCache:
-    """Disk-backed parse cache keyed by file content hash.
+    """Disk-backed parse cache keyed by file content hash and analysis version.
 
-    Entries store pickled SourceModel objects in a trusted local directory and
-    are validated by their content-hash key, so a cache hit is exactly the model
-    a fresh parse of the same bytes would produce. Repeated scans of unchanged
-    trees skip reparsing entirely.
+    Entries store pickled SourceModel objects in a trusted local directory. A
+    cache hit is the model a fresh parse of the same bytes by the same analysis
+    version would produce. Repeated scans of unchanged trees skip reparsing.
     """
 
     def __init__(self, directory: Path, max_entries: int = 50_000) -> None:
@@ -25,8 +28,11 @@ class ParseCache:
         self.max_entries = max_entries
         self._puts_since_prune = 0
 
+    def _entry(self, content_hash: str) -> Path:
+        return self.directory / f"{content_hash}.v{ANALYSIS_VERSION}.pkl"
+
     def get(self, content_hash: str) -> SourceModel | None:
-        entry = self.directory / f"{content_hash}.pkl"
+        entry = self._entry(content_hash)
         try:
             model = pickle.loads(entry.read_bytes())  # noqa: S301 - trusted local cache
         except (OSError, pickle.UnpicklingError, EOFError):
@@ -37,7 +43,7 @@ class ParseCache:
 
     def put(self, content_hash: str, model: SourceModel) -> None:
         self.directory.mkdir(parents=True, exist_ok=True)
-        entry = self.directory / f"{content_hash}.pkl"
+        entry = self._entry(content_hash)
         payload = pickle.dumps(model)
         temporary_path: Path | None = None
         try:

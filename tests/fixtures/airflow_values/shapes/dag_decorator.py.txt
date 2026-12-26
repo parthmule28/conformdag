@@ -1,0 +1,67 @@
+"""A DAG made by the dag decorator, or by an import alias, has the settings written there."""
+
+from datetime import datetime
+
+import airflow.sdk as sdk
+import pendulum
+from airflow.decorators import dag as legacy_dag
+from airflow.sdk import DAG as Workflow
+from airflow.sdk import dag
+from airflow.sdk import dag as pipeline
+
+DEFAULTS = {"owner": "platform", "start_date": datetime(2024, 1, 1)}
+
+
+@dag
+def bare():
+    pass
+
+
+@dag()
+def empty_parentheses():
+    pass
+
+
+@dag(default_args=DEFAULTS, tags=["domain:data"], catchup=True)
+def with_settings():
+    pass
+
+
+@dag("positional_id", start_date=pendulum.datetime(2024, 5, 1, tz="UTC"), tags=["a"])
+def named_by_position():
+    pass
+
+
+@dag(dag_id="keyword_id", catchup=False)
+def named_by_keyword():
+    pass
+
+
+@sdk.dag(tags=["sdk"])
+def through_the_module():
+    pass
+
+
+@pipeline(tags=["aliased"])
+def aliased_decorator():
+    pass
+
+
+@legacy_dag(tags=["legacy"])
+def legacy_path():
+    pass
+
+
+with Workflow("aliased_class", tags=["w"], default_args=DEFAULTS):
+    pass
+
+assigned = Workflow("aliased_class_assigned", catchup=True)
+
+bare()
+empty_parentheses()
+with_settings()
+named_by_position()
+named_by_keyword()
+through_the_module()
+aliased_decorator()
+legacy_path()

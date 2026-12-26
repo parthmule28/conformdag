@@ -1,0 +1,12 @@
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG
+
+with DAG(
+    "shape_defaults_multiline",
+    default_args={
+        "retries": 1,  # one retry is enough
+        "depends_on_past": False,
+    },
+    tags=["domain:data", "owner:platform"],
+):
+    EmptyOperator(task_id="start")

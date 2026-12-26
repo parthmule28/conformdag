@@ -1,4 +1,4 @@
 from airflow import DAG
-dag = DAG("benchmark_air_det_004_11", owner="platform", tags=["domain:data", "owner:platform"])
+dag = DAG("benchmark_air_det_004_11", default_args={"owner": "platform"}, tags=["domain:data", "owner:platform"])
 from airflow.operators.empty import EmptyOperator
 EmptyOperator(task_id="task", dag=dag, retries=6, retry_delay=3601)

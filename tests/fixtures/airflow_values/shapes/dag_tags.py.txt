@@ -1,0 +1,59 @@
+from airflow.sdk import DAG
+
+BASE = ["team:data"]
+ENV = "prod"
+PAIR = ("team:data", f"env:{ENV}")
+
+APPENDED = ["team:data"]
+APPENDED.append("env:prod")
+EXTENDED = ["team:data"]
+EXTENDED.extend(["env:prod"])
+ADDED = ["team:data"]
+ADDED += ["env:prod"]
+ADDED_ALIAS = ["team:data"]
+ALIAS = ADDED_ALIAS
+ALIAS += ["env:prod"]
+
+
+def environment():
+    return "prod"
+
+
+with DAG("constant", tags=BASE):
+    pass
+
+with DAG("tupled", tags=PAIR):
+    pass
+
+with DAG("setted", tags={"team:data", "env:prod"}):
+    pass
+
+with DAG("summed", tags=BASE + ["env:prod"]):
+    pass
+
+with DAG("starred", tags=[*BASE, "env:prod"]):
+    pass
+
+with DAG("formatted", tags=[f"team:{'data'}", f"env:{ENV!s:>4}"]):
+    pass
+
+with DAG("appended", tags=APPENDED):
+    pass
+
+with DAG("extended", tags=EXTENDED):
+    pass
+
+with DAG("added", tags=ADDED):
+    pass
+
+with DAG("added_through_alias", tags=ADDED_ALIAS):
+    pass
+
+with DAG("partly_known", tags=["team:data", environment()]):
+    pass
+
+with DAG("partly_summed", tags=BASE + [environment()]):
+    pass
+
+with DAG("none", tags=None):
+    pass
