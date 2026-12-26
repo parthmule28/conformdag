@@ -38,7 +38,7 @@ from conformdag.models import (
 from conformdag.policy import load_suppressions, resolve_configured_policy_pack
 from conformdag.policy.loading import resolve_project_policy_pack, select_scan_policy_pack
 from conformdag.reporting import apply_suppressions, normalize_report
-from conformdag.ruff_adapter import ruff_binary, run_ruff
+from conformdag.ruff_adapter import RuffError, collect_ruff_violations
 from conformdag.security.filesystem import PathOutsideRootError, resolve_inside
 from conformdag.semantic import SemanticContext, SemanticProviderError, build_context
 from conformdag.semantic.evaluator import run_semantic_evaluation, select_semantic_policies
@@ -145,29 +145,18 @@ def scan_repository(
     ruff_rules = ruff_rules_for_policies(pack.policies, selected_airflow_profile)
     ruff_violations: list[dict[str, Any]] | None = None
     if ruff_rules:
-        ruff_violations = []
-        if ruff_binary() is None:
+        try:
+            ruff_violations = collect_ruff_violations(root, ruff_rules, [source.path for source in files])
+        except RuffError as failure:
+            ruff_violations = []
             issues.append(
                 RunIssue(
                     code="RUFF_UNAVAILABLE",
-                    message="ruff binary not found; the ruff-air check was skipped",
+                    message=f"{failure}; the ruff-air check was skipped",
                     phase="deterministic",
                     fatal=True,
                 )
             )
-        else:
-            result = run_ruff(root, ruff_rules, [source.path for source in files])
-            if result is None:
-                issues.append(
-                    RunIssue(
-                        code="RUFF_UNAVAILABLE",
-                        message="ruff invocation failed; the ruff-air check was skipped",
-                        phase="deterministic",
-                        fatal=True,
-                    )
-                )
-            else:
-                ruff_violations = result
 
     try:
         findings, evaluated, skipped = evaluate_deterministic(

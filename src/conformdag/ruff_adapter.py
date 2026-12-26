@@ -16,11 +16,26 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, cast
 
+from conformdag.security.redaction import redact_evidence
+
 RUNNER_TIMEOUT_SECONDS = 120.0
 _RUFF_SELECTOR_PATTERN = re.compile(r"^[A-Z]+(?:[0-9]{1,3})?$")
 _RUFF_CODE_PATTERN = re.compile(r"^([A-Z]+)([0-9]{3})$")
 # Ruff's code for a file it could not read, for example one that is not UTF-8.
 _UNREAD_FILE_CODE = "E902"
+
+
+class RuffError(RuntimeError):
+    """Ruff did not check every file. The message says why and may go into a report."""
+
+
+def _invocation_failed(reason: str, stderr: str | bytes | None = None, root: Path | None = None) -> RuffError:
+    """Build the error for a failed run, adding what Ruff printed: one line, redacted and shortened."""
+    text = stderr.decode(errors="replace") if isinstance(stderr, bytes) else stderr or ""
+    if root is not None:
+        text = text.replace(f"{root}{os.sep}", "")
+    said = redact_evidence(" ".join(text.split()))
+    return RuffError(f"ruff invocation failed ({reason}{f': {said}' if said else ''})")
 
 
 def ruff_binary() -> str | None:
@@ -66,9 +81,7 @@ def ruff_rule_matches(code: str, selector: str) -> bool:
     return len(digits) < 3 and code_parts.group(2).startswith(digits) or normalized_code == normalized_selector
 
 
-def _validated_source_paths(
-    repository_root: Path, source_files: Sequence[Path]
-) -> tuple[list[str], dict[str, str]] | None:
+def _validated_source_paths(repository_root: Path, source_files: Sequence[Path]) -> tuple[list[str], dict[str, str]]:
     """Return validated Ruff inputs and the scan identity behind each one.
 
     Ruff receives fully resolved absolute paths so symlinked inputs cannot
@@ -76,7 +89,10 @@ def _validated_source_paths(
     The returned mapping records, for each resolved path, the scan-relative
     identity discovery selected for that file (for example ``dags/link.py``
     for a link to ``real/target.py``), so violations can be reported under
-    the identity every other check uses. ``None`` means validation failed.
+    the identity every other check uses.
+
+    Raises:
+        RuffError: A source is not a file inside the repository.
     """
     root = repository_root.resolve()
     validated: list[str] = []
@@ -86,9 +102,10 @@ def _validated_source_paths(
             resolved = source_file.resolve(strict=True)
             resolved.relative_to(root)
         except (OSError, RuntimeError, ValueError):
-            return None
-        if not resolved.is_file():
-            return None
+            resolved = None
+        if resolved is None or not resolved.is_file():
+            name = Path(os.path.relpath(os.path.abspath(source_file), root)).as_posix()
+            raise _invocation_failed(f"{name} is not a file inside the repository")
         absolute = Path(os.path.abspath(source_file))
         try:
             identity = absolute.relative_to(root).as_posix()
@@ -113,24 +130,25 @@ def _with_scan_identity(violation: dict[str, Any], identities: dict[str, str]) -
     return {**violation, "filename": identity}
 
 
-def run_ruff(repository_root: Path, rules: list[str], source_files: Sequence[Path]) -> list[dict[str, Any]] | None:
+def collect_ruff_violations(
+    repository_root: Path, rules: list[str], source_files: Sequence[Path]
+) -> list[dict[str, Any]]:
     """Run Ruff without source fixes and return its JSON violations.
 
-    ``None`` represents an unavailable, failed, timed-out, or malformed
-    invocation, or one that could not read every file, so the scan can report
-    a structured issue. Rules that select ``E902`` get the unread files as
-    violations instead.
+    Rules that select ``E902`` get the files Ruff could not read as violations.
+
+    Raises:
+        RuffError: Ruff is missing, failed, timed out, printed something else,
+            or could not read a file that no rule asks about.
     """
     binary = ruff_binary()
     if binary is None:
-        return None
+        raise RuffError("ruff binary not found")
     normalized_rules = validate_ruff_selectors(rules)
-    validated = _validated_source_paths(repository_root, source_files)
-    if validated is None:
-        return None
-    validated_paths, identities = validated
+    validated_paths, identities = _validated_source_paths(repository_root, source_files)
     if not validated_paths:
         return []
+    root = repository_root.resolve()
     try:
         process = subprocess.run(  # noqa: S603 - fixed argv, no shell
             [
@@ -151,22 +169,37 @@ def run_ruff(repository_root: Path, rules: list[str], source_files: Sequence[Pat
             timeout=RUNNER_TIMEOUT_SECONDS,
             check=False,
         )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if process.returncode not in (0, 1):
-        return None
+    except subprocess.TimeoutExpired as exc:
+        raise _invocation_failed(f"no result after {RUNNER_TIMEOUT_SECONDS:g} seconds", exc.stderr, root) from None
+    except OSError as exc:
+        raise _invocation_failed(f"could not start: {exc.strerror or type(exc).__name__}") from None
+    code = process.returncode
+    if code not in (0, 1):
+        ending = f"killed by signal {-code}" if code < 0 else f"exit status {code}"
+        raise _invocation_failed(ending, process.stderr, root)
     try:
         parsed: object = json.loads(process.stdout)
     except json.JSONDecodeError:
+        parsed = None
+    items = cast(list[object], parsed) if isinstance(parsed, list) else None
+    if items is None or not all(isinstance(item, dict) for item in items):
+        raise _invocation_failed("output is not a list of violations", process.stderr, root)
+    violations = [_with_scan_identity(cast(dict[str, Any], item), identities) for item in items]
+    if not any(ruff_rule_matches(_UNREAD_FILE_CODE, rule) for rule in normalized_rules):
+        unread: dict[str, list[str]] = {}
+        for item in violations:
+            if item.get("code") == _UNREAD_FILE_CODE:
+                reason = redact_evidence(str(item.get("message")))
+                unread.setdefault(reason, []).append(str(item.get("filename")))
+        if unread:
+            named = "; ".join(f"{', '.join(sorted(files))} ({reason})" for reason, files in sorted(unread.items()))
+            raise RuffError(f"ruff cannot read {named}")
+    return violations
+
+
+def run_ruff(repository_root: Path, rules: list[str], source_files: Sequence[Path]) -> list[dict[str, Any]] | None:
+    """Like ``collect_ruff_violations``, but ``None`` when Ruff did not check every file."""
+    try:
+        return collect_ruff_violations(repository_root, rules, source_files)
+    except RuffError:
         return None
-    if not isinstance(parsed, list):
-        return None
-    items = cast(list[object], parsed)
-    if not all(isinstance(item, dict) for item in items):
-        return None
-    violations = [cast(dict[str, Any], item) for item in items]
-    if not any(ruff_rule_matches(_UNREAD_FILE_CODE, rule) for rule in normalized_rules) and any(
-        item.get("code") == _UNREAD_FILE_CODE for item in violations
-    ):
-        return None
-    return [_with_scan_identity(item, identities) for item in violations]

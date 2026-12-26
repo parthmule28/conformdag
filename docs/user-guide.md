@@ -141,9 +141,12 @@ with `\n` line ends, encoded as UTF-8.
 
 Ruff reads only UTF-8. When a `ruff-air` policy meets a file in another encoding, the scan
 reports `RUFF_UNAVAILABLE`, has no Ruff findings for any file and is incomplete (exit 3).
-The message does not name the file; convert such files to UTF-8. If the rules of a
-`ruff-air` policy select `E902` (`E902`, `E9` or `E`), there is no `RUFF_UNAVAILABLE`: that
-policy gets an `E902` finding for the file, and no Ruff rule of any policy checks the file.
+The message names each file Ruff could not read, relative to the repository, and why; convert
+those in another encoding to UTF-8. Any other Ruff failure, such as a rule it does not know, a
+crash or a timeout, reports the same code with what Ruff said, shortened and with credentials
+redacted. If the rules of a `ruff-air` policy select `E902` (`E902`, `E9` or `E`), there is no
+`RUFF_UNAVAILABLE` for a file Ruff cannot read: that policy gets an `E902` finding for it, and
+no Ruff rule of any policy checks it.
 
 Exit codes are `0` for a complete successful run, `1` for a complete blocking policy
 failure, `2` for invalid input/configuration, and `3` for an incomplete or failed phase.
