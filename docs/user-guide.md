@@ -162,8 +162,10 @@ re-scanning an isolated patched copy, and writes nothing unless `--apply` is pas
 
 ```bash
 mise exec -- uvx --from conformdag==1.0.0b1 conformdag fix --path .
-mise exec -- uvx --from conformdag==1.0.0b1 conformdag fix --path . --apply
 ```
+
+**Do not use `--apply` with `1.0.0b1`.** It can write DAG files that Airflow cannot load. The
+[README](../README.md#quick-start) says what to check if you ran it. This section describes `main`.
 
 Dry run prints a unified diff identical to what `--apply` would write, in each file's own
 encoding, so `git apply` of the verified diffs writes the same bytes. Proposed-only diffs
