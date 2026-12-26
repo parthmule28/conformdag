@@ -127,16 +127,16 @@ def _clone(source: str, destination: Path) -> None:
     """
     stored = _stored_source(source)
     if stored == source:
-        _git("clone", "--quiet", source, str(destination), source=source)
+        _git("clone", "--quiet", "--", source, str(destination), source=source)
         return
     rule = _environment_with_git_setting(f"url.{source}.insteadOf", stored)
-    if _git("ls-remote", "--get-url", stored, env=rule, source=source) == source:
-        _git("clone", "--quiet", stored, str(destination), env=rule, source=source)
+    if _git("ls-remote", "--get-url", "--", stored, env=rule, source=source) == source:
+        _git("clone", "--quiet", "--", stored, str(destination), env=rule, source=source)
         return
     # git before 2.31 reads no settings from the environment. With no reflog, which would name
     # ``source``, the address of the remote is the only record of it.
-    _git("clone", "--quiet", "--config", "core.logAllRefUpdates=false", source, str(destination), source=source)
-    _git("remote", "set-url", "origin", stored, cwd=destination, source=source)
+    _git("clone", "--quiet", "--config", "core.logAllRefUpdates=false", "--", source, str(destination), source=source)
+    _git("remote", "set-url", "--", "origin", stored, cwd=destination, source=source)
 
 
 def _environment_with_git_setting(key: str, value: str) -> dict[str, str]:

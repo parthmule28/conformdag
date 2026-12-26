@@ -333,7 +333,7 @@ def test_what_is_stored_for_each_form_of_address(
     assert pulled.source == stored
     assert _manifest_source(pulled) == stored
     command, environment = next(call for call in calls if call[0][1] == "clone")
-    assert command[1:4] == ["clone", "--quiet", stored]
+    assert command[1:5] == ["clone", "--quiet", "--", stored]
     if stored == source:
         assert environment is None
     else:
@@ -376,3 +376,19 @@ def test_an_address_without_a_name_is_reported_without_the_login() -> None:
         pack_name_from_source(f"https://{USER}:{PASSWORD}@host.example/.git")
 
     assert str(failed.value) == "cannot derive a pack name from source: https://host.example/.git"
+
+
+@pytest.mark.parametrize("older_git", [False, True])
+@pytest.mark.parametrize("source", ["--no-such-option", "--no-such-option://user:token@host.example/org.git"])
+def test_a_source_that_begins_with_a_dash_is_an_address_not_an_option(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str, older_git: bool
+) -> None:
+    if older_git:
+        _as_git_before_2_31(monkeypatch)
+
+    with pytest.raises(PackPullError) as failed:
+        pull_pack(source, cache_root=tmp_path / "cache", name="org")
+
+    assert "unknown option" not in str(failed.value)
+    assert "usage:" not in str(failed.value)
+    assert "token" not in str(failed.value)
