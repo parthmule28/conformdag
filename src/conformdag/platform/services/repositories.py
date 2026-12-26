@@ -22,7 +22,8 @@ from conformdag.platform.aggregates import (
 from conformdag.platform.persistence.models import RepositoryRow, new_id
 from conformdag.platform.services import ConflictError, InvalidOperationError, NotFoundError
 from conformdag.platform.services.constraints import violates_unique
-from conformdag.platform.workspace import WorkspaceRepository
+from conformdag.platform.workspace import PACK_LEADS_OUTSIDE, WorkspaceRepository
+from conformdag.policy.loading import pack_leads_outside
 
 _NAME = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 
@@ -56,6 +57,11 @@ def _validate_name_profile(name: str, airflow_profile: str | None) -> None:
         raise InvalidOperationError(str(exc)) from exc
 
 
+def repository_paths(session: Session) -> list[Path]:
+    """Where the registered repositories lie."""
+    return [Path(path) for path in session.scalars(select(RepositoryRow.path))]
+
+
 def register_repository(
     session: Session, *, name: str, path: str, policy_pack: str | None, airflow_profile: str | None
 ) -> RepositoryRegistration:
@@ -64,6 +70,9 @@ def register_repository(
     root = Path(path).resolve()
     if not root.is_dir():
         raise InvalidOperationError(f"repository path does not exist: {root}")
+    # Judged as written, before resolving: the stored path no longer says which links led there.
+    if policy_pack and pack_leads_outside(Path(policy_pack), [root, *repository_paths(session)]):
+        raise InvalidOperationError(f"policy pack {PACK_LEADS_OUTSIDE}")
     pack = Path(policy_pack).resolve() if policy_pack else None
     if pack is not None and not pack.is_file():
         raise InvalidOperationError(f"policy pack path does not exist: {pack}")

@@ -112,7 +112,8 @@ The scan exits `1`, because the gate fails on the `high` owner finding. Change t
 ## Provenance
 
 `source.document` is looked up next to the pack, then one directory up, then in the scanned
-repository. `source.section` must appear in the document. `source.content_hash` must be the
+repository. When the pack lies in the scanned repository, the pack and its documents must resolve
+inside that repository. `source.section` must appear in the document. `source.content_hash` must be the
 SHA-256 of the whole document, which `policy hash` prints. Otherwise validation and scans exit
 `2`, so every edit to a standard needs a new hash in each policy that cites it.
 

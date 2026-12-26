@@ -53,11 +53,14 @@ def register_repository(request: Request, payload: RepositoryCreate) -> Reposito
 
 def load_workspace_file(request: Request, payload: WorkspaceLoadRequest) -> WorkspaceLoadResponse:
     """Register every workspace repository that is not already present."""
+    service: PackService = request.app.state.pack_service
     try:
-        workspace, _ = load_workspace(Path(payload.path) if payload.path else None)
+        workspace, _ = load_workspace(
+            Path(payload.path) if payload.path else None, registered_repositories=service.repositories()
+        )
     except WorkspaceError as exc:
         raise HTTPException(status_code=422, detail=redact_credentials(str(exc))) from exc
-    _register_workspace_packs(request.app.state.pack_service, workspace)
+    _register_workspace_packs(service, workspace)
     factory = _factory(request)
     with factory() as session:
         registered = repository_service.register_workspace_repositories(session, workspace.repositories)

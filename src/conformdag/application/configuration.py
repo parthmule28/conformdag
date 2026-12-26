@@ -8,6 +8,7 @@ from pathlib import Path
 from conformdag.config import load_project_config
 from conformdag.models import AirflowProfile, ProjectConfig, ProjectRuntimeConfig, ProjectSemanticConfig
 from conformdag.policy import resolve_configured_policy_pack
+from conformdag.policy.loading import resolve_project_policy_pack
 
 
 @dataclass(frozen=True)
@@ -47,12 +48,12 @@ class EffectiveScanConfiguration:
     semantic: ProjectSemanticConfig
 
 
-def _first_not_none[ValueT](invocation: ValueT | None, platform: ValueT | None, project: ValueT) -> ValueT:
+def _first_not_none[ValueT](invocation: ValueT | None, platform: ValueT | None, fallback: ValueT) -> ValueT:
     if invocation is not None:
         return invocation
     if platform is not None:
         return platform
-    return project
+    return fallback
 
 
 def resolve_effective_configuration(
@@ -62,42 +63,38 @@ def resolve_effective_configuration(
     platform_overrides: ScanOverrides = _EMPTY_SCAN_OVERRIDES,
     invocation_working_directory: Path | None = None,
 ) -> EffectiveScanConfiguration:
-    """Resolve the four configuration layers once for an application scan."""
+    """Resolve the four configuration layers once for an application scan.
+
+    The project file belongs to the scanned repository, so it cannot start a phase or say where one connects
+    or what it runs: ``semantic.enabled``, ``semantic.base_url``, ``runtime.enabled`` and ``runtime.image``
+    come from the invocation or the platform only.
+    """
     if invocation_overrides.airflow_profile is not None and invocation_overrides.runtime_image is not None:
         raise ValueError("--runtime and --runtime-image cannot be used together")
 
     root = repository_root.resolve()
     project = load_project_config(root / "conformdag.yaml")
 
-    if invocation_overrides.policy_pack is not None:
-        configured_pack = invocation_overrides.policy_pack
-        from_cli = True
-    elif platform_overrides.policy_pack is not None:
-        configured_pack = platform_overrides.policy_pack
-        from_cli = False
+    chosen_pack = invocation_overrides.policy_pack or platform_overrides.policy_pack
+    if chosen_pack is None:
+        resolved_policy_pack = resolve_project_policy_pack(project.scan.policy_pack, scan_root=root)
     else:
-        configured_pack = project.scan.policy_pack
-        from_cli = False
-    resolved_policy_pack = resolve_configured_policy_pack(
-        configured_pack,
-        scan_root=root,
-        from_cli=from_cli,
-        working_directory=invocation_working_directory,
-    )
+        resolved_policy_pack = resolve_configured_policy_pack(
+            chosen_pack,
+            scan_root=root,
+            from_cli=invocation_overrides.policy_pack is not None,
+            working_directory=invocation_working_directory,
+        )
 
     airflow_profile = _first_not_none(
         invocation_overrides.airflow_profile,
         platform_overrides.airflow_profile,
         project.runtime.airflow_version,
     )
-    runtime_image = _first_not_none(
-        invocation_overrides.runtime_image,
-        platform_overrides.runtime_image,
-        project.runtime.image,
-    )
     runtime_updates: dict[str, object] = {
+        "enabled": False,
         "airflow_version": airflow_profile,
-        "image": runtime_image,
+        "image": _first_not_none(invocation_overrides.runtime_image, platform_overrides.runtime_image, None),
     }
     if invocation_overrides.airflow_profile is not None:
         runtime_updates.update(
@@ -112,12 +109,12 @@ def resolve_effective_configuration(
             "enabled": _first_not_none(
                 invocation_overrides.semantic_enabled,
                 platform_overrides.semantic_enabled,
-                project.semantic.enabled,
+                False,
             ),
             "base_url": _first_not_none(
                 invocation_overrides.semantic_base_url,
                 platform_overrides.semantic_base_url,
-                project.semantic.base_url,
+                None,
             ),
             "model": _first_not_none(
                 invocation_overrides.semantic_model,

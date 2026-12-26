@@ -1059,7 +1059,7 @@ def test_runner_uses_resolved_pack_and_passes_stored_profile(
             ScanOverrides(policy_pack=platform_pack, airflow_profile=AirflowProfile.AIRFLOW_3_3_0),
         ),
     ]
-    assert effective_runtime == [(False, AirflowProfile.AIRFLOW_3_3_0, project_image)]
+    assert effective_runtime == [(False, AirflowProfile.AIRFLOW_3_3_0, None)]
     assert core_calls == [
         (
             repository_root,

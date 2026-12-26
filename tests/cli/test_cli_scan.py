@@ -521,11 +521,7 @@ def test_scan_delegates_to_application_service_with_adapter_inputs(
     report_version: str,
 ) -> None:
     root = _write_gate_repo(tmp_path, with_gate=False, owner="platform")
-    if runtime_enabled:
-        _write_yaml(
-            root / "conformdag.yaml",
-            {"config_version": "1", "runtime": {"enabled": True, "airflow_version": "3.3.0"}},
-        )
+    runtime_options = ["--runtime", "3.3.0"] if runtime_enabled else []
     baseline_path = root / "baseline.json"
     expected_baseline = _application_report().model_copy(update={"report_version": report_version})
     baseline_path.write_text(expected_baseline.model_dump_json(), encoding="utf-8")
@@ -588,6 +584,7 @@ def test_scan_delegates_to_application_service_with_adapter_inputs(
             str(baseline_path),
             "--format",
             "json",
+            *runtime_options,
         ],
     )
 
@@ -749,7 +746,7 @@ def test_scan_resolves_once_with_invocation_relative_pack_and_selector_overrides
     assert configuration.resolved_policy_pack == (caller / "local" / "pack.yaml").resolve()
     assert configuration.runtime.enabled is True
     assert configuration.runtime.airflow_version is AirflowProfile.AIRFLOW_3_3_0
-    assert configuration.semantic.base_url == "https://project.example/v1"
+    assert configuration.semantic.base_url is None
     assert configuration.semantic.model == "project-model"
 
 
@@ -773,7 +770,8 @@ def test_scan_semantic_adapter_uses_effective_values_and_api_key_at_adapter_boun
             },
         },
     )
-    monkeypatch.setenv("C07_TEST_MODEL_KEY", "secret-c07-key")
+    monkeypatch.setenv("CONFORMDAG_MODEL_API_KEY", "secret-c07-key")
+    monkeypatch.setenv("C07_TEST_MODEL_KEY", "value-the-file-names")
     provider_inputs: list[tuple[str, str, str, bool]] = []
     cached_provider_calls: list[bool] = []
     cache_paths: list[Path] = []
@@ -847,7 +845,7 @@ def test_scan_semantic_adapter_uses_effective_values_and_api_key_at_adapter_boun
     assert "secret-c07-key" not in repr(configuration)
 
 
-_C29_MODEL_ENV = "TEST_BYOK"
+_C29_MODEL_ENV = "CONFORMDAG_MODEL_API_KEY"
 
 
 _C29_MODEL_VALUE = "demo-key"
@@ -975,14 +973,15 @@ def _assert_no_synthetic_credentials(text: str) -> None:
 def _configure_semantic_integration(
     root: Path,
     origin: str,
-) -> tuple[str, str]:
+) -> tuple[str, str | None]:
+    """Return the credential-bearing URL and the provider identity a scan of this origin reports."""
     if origin == "override":
         base_url = "https://co14%2Duser:co14%2Fpassword@override.example:8443/v1"
         provider_name = "override.example:8443"
         semantic_config: dict[str, Any] = {"enabled": False, "api_key_env": _C29_MODEL_ENV}
     else:
         base_url = "https://co14%2Duser:co14%2Fpassword@project.example:9443/v1"
-        provider_name = "project.example:9443"
+        provider_name = None  # A URL in the project file starts nothing.
         semantic_config = {
             "enabled": True,
             "base_url": base_url,

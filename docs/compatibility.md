@@ -135,6 +135,24 @@ Airflow profile `3.3.0` is the maintained supported runtime profile, with no C30
 
 The stable `/api/v1` contract and its documented field semantics remain supported; no route or field removal is scheduled in C30. The frontend client is an internal consumer ([`frontend/src/api.ts`](../frontend/src/api.ts)); it does not establish the full set of external clients. External repositories, user packs, stored reports, and downstream Python imports are not exhaustively observable, so no external usage count or claim of complete consumer discovery is made. Earliest verified `/api/v1` evidence is `v1.0.0-beta.1`; first-introduced version is unknown.
 
+### Settings read from the scanned repository
+
+In releases after `1.0.0b1`, these settings come from the command line. Files that set the keys
+still load. See [ADR 0005](adr/0005-repository-settings-boundary.md).
+
+| Key | Use instead |
+| --- | --- |
+| `semantic.enabled` | `--semantic` |
+| `semantic.base_url` | `--semantic-base-url` |
+| `semantic.api_key_env` | put the key in `CONFORMDAG_MODEL_API_KEY` |
+| `runtime.enabled` | `--runtime` or `--runtime-image` |
+| `runtime.image` | `--runtime-image` |
+
+Paths that `conformdag.yaml` names, and a policy pack that lies in the repository with its source
+documents, must also resolve inside the repository. To use a pack kept elsewhere, pass
+`--policy-pack` or register its own path, not a link to it from inside the repository. Move a
+shared suppression file or cache into the repository.
+
 ### The `owner` argument of `DAG()`
 
 Airflow reads a DAG's owner from `default_args["owner"]`. Airflow `3.3.0` does not accept `owner` as

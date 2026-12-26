@@ -36,7 +36,8 @@ from conformdag.models import (
     RemediationPayload,
     ScanReport,
 )
-from conformdag.policy import resolve_configured_policy_pack, select_policy_pack
+from conformdag.policy import resolve_configured_policy_pack
+from conformdag.policy.loading import resolve_project_policy_pack, select_scan_policy_pack
 from conformdag.scan import scan_repository
 
 MAX_FIX_ITERATIONS = 3
@@ -208,12 +209,12 @@ def run_fix(
     """
     root = repository_root.resolve()
     config = load_project_config(root / "conformdag.yaml")
-    pack_path = resolve_configured_policy_pack(
-        policy_pack if policy_pack is not None else config.scan.policy_pack,
-        scan_root=root,
-        from_cli=policy_pack is not None,
+    pack_path = (
+        resolve_project_policy_pack(config.scan.policy_pack, scan_root=root)
+        if policy_pack is None
+        else resolve_configured_policy_pack(policy_pack, scan_root=root, from_cli=True)
     )
-    _ = select_policy_pack(pack_path, root)
+    _ = select_scan_policy_pack(pack_path, root)
 
     files, discovery_issues = discover_python_files(
         root,

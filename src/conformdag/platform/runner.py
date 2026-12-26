@@ -37,6 +37,8 @@ from conformdag.platform.persistence.models import (
     utcnow,
 )
 from conformdag.platform.persistence.scans import transition_running_scan
+from conformdag.platform.services.repositories import repository_paths
+from conformdag.policy.loading import require_confined_pack
 from conformdag.security.redaction import redact_credentials
 
 PERSISTENT_FAILURES = (ValueError, OSError, RuntimeError)
@@ -194,6 +196,11 @@ def execute_scan(scan_id: str, dsn: str, claim_attempt: int | None = None) -> in
                     airflow_profile=airflow_profile,
                 ),
             )
+            if repository.policy_pack is not None:
+                # The scan holds a pack inside the scanned repository; it may lie in another registered one.
+                require_confined_pack(
+                    Path(repository.policy_pack), search_root=repository_root, repositories=repository_paths(session)
+                )
             baseline = _baseline(session, scan.repository_id, repository.baseline_scan_id)
             operational_suppressions = _operational_suppressions(session)
             result = execute_application_scan(

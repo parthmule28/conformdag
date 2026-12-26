@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import typer
+
 from conformdag.application import (
     BaselineInput,
     RuntimeExecutionError,
@@ -14,12 +16,14 @@ from conformdag.application import (
     execute_scan,
     resolve_effective_configuration,
 )
-from conformdag.config import semantic_api_key
-from conformdag.models import AirflowProfile, ProjectRuntimeConfig, RuntimeObservation, ScanReport
+from conformdag.config import SEMANTIC_API_KEY_ENV, semantic_api_key
+from conformdag.models import AirflowProfile, ProjectConfig, ProjectRuntimeConfig, RuntimeObservation, ScanReport
 from conformdag.policy import PolicyValidationError
 from conformdag.runtime import RuntimePhaseError, build_runtime_manifest, execute_runtime
 from conformdag.scan import preview_model_context as build_model_context_preview
+from conformdag.security.filesystem import PathOutsideRootError, resolve_inside
 from conformdag.semantic import CachedSemanticProvider, OpenAICompatibleProvider, SemanticCache
+from conformdag.semantic.cache import semantic_cache_lock_path
 
 from .common import (
     BASELINE_OPTION,
@@ -80,6 +84,39 @@ def _validate_semantic_base_url(value: str) -> str:
     return value
 
 
+def _note_undecided_phases(project: ProjectConfig, *, semantic: bool | None, runtime_requested: bool) -> None:
+    """Say which option starts a phase that the project file asks for and the caller did not decide."""
+    if project.semantic.enabled and semantic is None:
+        typer.echo(
+            "note: conformdag.yaml sets semantic.enabled, but semantic review starts only with --semantic",
+            err=True,
+        )
+    if project.runtime.enabled and not runtime_requested:
+        typer.echo(
+            "note: conformdag.yaml sets runtime.enabled, but runtime analysis starts only with "
+            "--runtime or --runtime-image",
+            err=True,
+        )
+
+
+def _requirement(needed: str, *, unused_setting: str | None) -> str:
+    """Describe a missing semantic input, naming a project setting that would not have supplied it."""
+    message = f"semantic evaluation requires {needed}"
+    if unused_setting is not None:
+        message += f"; the {unused_setting} setting in conformdag.yaml is not used"
+    return message
+
+
+def _repository_cache_path(root: Path, configured: Path) -> Path:
+    """Resolve the semantic cache the repository names; it and its lock file must stay inside the repository."""
+    try:
+        cache_path = resolve_inside(root, configured)
+        resolve_inside(root, semantic_cache_lock_path(cache_path))
+    except PathOutsideRootError:
+        raise ValueError("semantic.cache_path leads outside the repository") from None
+    return cache_path
+
+
 def scan(
     path: Path = Path("."),
     policy_pack: Path | None = None,
@@ -127,30 +164,30 @@ def scan(
         config = effective.project
         semantic_config = effective.semantic
         runtime_config = effective.runtime
+        _note_undecided_phases(config, semantic=semantic, runtime_requested=runtime_config.enabled)
         provider = None
         provider_name = None
         if semantic_config.enabled:
             selected_base_url = semantic_config.base_url
             if not selected_base_url:
-                raise ValueError("semantic evaluation requires semantic.base_url or --semantic-base-url")
+                unused = "semantic.base_url" if config.semantic.base_url else None
+                raise ValueError(_requirement("--semantic-base-url", unused_setting=unused))
             selected_base_url = _validate_semantic_base_url(selected_base_url)
             if not semantic_config.model:
                 raise ValueError("semantic evaluation requires semantic.model or --semantic-model")
-            api_key = semantic_api_key(config)
+            api_key = semantic_api_key()
             if not api_key:
-                raise ValueError(f"semantic evaluation requires environment variable {config.semantic.api_key_env}")
+                unused = "semantic.api_key_env" if config.semantic.api_key_env != SEMANTIC_API_KEY_ENV else None
+                raise ValueError(_requirement(f"environment variable {SEMANTIC_API_KEY_ENV}", unused_setting=unused))
             direct_provider = OpenAICompatibleProvider(
                 selected_base_url,
                 semantic_config.model,
                 api_key,
                 native_structured_output=semantic_config.native_structured_output,
             )
-            cache_path = semantic_config.cache_path
-            if not cache_path.is_absolute():
-                cache_path = root / cache_path
             provider = CachedSemanticProvider(
                 direct_provider,
-                SemanticCache(cache_path),
+                SemanticCache(_repository_cache_path(root, semantic_config.cache_path)),
                 semantic_config.model,
                 {
                     "temperature": semantic_config.temperature,

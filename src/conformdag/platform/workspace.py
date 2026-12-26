@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, PrivateAttr, field_validator
 
 from conformdag.application import coerce_platform_airflow_profile
 from conformdag.models import ConformModel
+from conformdag.policy.loading import pack_leads_outside
+
+PACK_LEADS_OUTSIDE = "leads outside the repository; register the path of a pack outside the repository to use it"
 
 
 def _empty_repositories() -> list[WorkspaceRepository]:
@@ -18,7 +22,22 @@ def _empty_policy_packs() -> list[WorkspacePolicyPack]:
     return []
 
 
-class WorkspaceRepository(ConformModel):
+class _NamesAPack(ConformModel):
+    """An entry that names a pack, remembered as written because loading follows its links."""
+
+    _written_pack: Path | None = PrivateAttr(default=None)
+
+    @property
+    def written_pack(self) -> Path | None:
+        """The pack path as the file names it, made absolute."""
+        return self._written_pack
+
+    @written_pack.setter
+    def written_pack(self, path: Path) -> None:
+        self._written_pack = path
+
+
+class WorkspaceRepository(_NamesAPack):
     """One registered DAG repository on local disk."""
 
     name: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]*$")
@@ -33,7 +52,7 @@ class WorkspaceRepository(ConformModel):
         return value
 
 
-class WorkspacePolicyPack(ConformModel):
+class WorkspacePolicyPack(_NamesAPack):
     """One local policy pack registered for organizational governance."""
 
     name: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]*$")
@@ -81,19 +100,24 @@ def default_workspace_path(root: Path) -> Path:
     return root / "conformdag-workspace.yaml"
 
 
-def load_workspace(path: Path | None = None) -> tuple[WorkspaceFile, Path]:
+def load_workspace(
+    path: Path | None = None, *, registered_repositories: Sequence[Path] = ()
+) -> tuple[WorkspaceFile, Path]:
     """Load a workspace file and resolve every registered path against its location.
 
     Args:
         path: Explicit operator-supplied workspace path; defaults to
             ``./conformdag-workspace.yaml`` in the current directory.
+        registered_repositories: Repositories registered earlier. Like those in the
+            file, they keep a pack that lies in them inside them.
 
     Returns:
         The validated workspace model and the resolved absolute file path.
 
     Raises:
-        WorkspaceError: If the file is missing, unreadable, malformed, or
-            registers paths that do not exist.
+        WorkspaceError: If the file is missing, unreadable, malformed,
+            registers paths that do not exist, or registers a pack path that a
+            repository leads out of that repository.
     """
     from ruamel.yaml import YAML
 
@@ -126,13 +150,23 @@ def load_workspace(path: Path | None = None) -> tuple[WorkspaceFile, Path]:
     base = resolved.parent
     for repository in workspace.repositories:
         repository.path = _resolve_existing(base, repository.path, f"repository {repository.name}")
+    repositories = [*registered_repositories, *(repository.path for repository in workspace.repositories)]
+    for repository in workspace.repositories:
         if repository.policy_pack is not None:
-            repository.policy_pack = _resolve_existing(
-                base, repository.policy_pack, f"repository {repository.name} policy pack"
-            )
+            label = f"repository {repository.name} policy pack"
+            repository.written_pack = base / repository.policy_pack
+            repository.policy_pack = _resolve_pack(base, repository.policy_pack, label, repositories)
     for pack in workspace.policy_packs:
-        pack.path = _resolve_existing(base, pack.path, f"policy pack {pack.name}")
+        pack.written_pack = base / pack.path
+        pack.path = _resolve_pack(base, pack.path, f"policy pack {pack.name}", repositories)
     return workspace, resolved
+
+
+def _resolve_pack(base: Path, candidate: Path, label: str, repositories: Sequence[Path]) -> Path:
+    """Resolve a pack path, judged as written first: a resolved path no longer says which links led there."""
+    if pack_leads_outside(base / candidate, repositories):
+        raise WorkspaceError(f"{label} {PACK_LEADS_OUTSIDE}")
+    return _resolve_existing(base, candidate, label)
 
 
 def _resolve_existing(base: Path, candidate: Path, label: str) -> Path:

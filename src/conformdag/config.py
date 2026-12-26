@@ -10,10 +10,21 @@ from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
 from conformdag.models import ProjectConfig
+from conformdag.security.filesystem import PathOutsideRootError, resolve_inside
+
+SEMANTIC_API_KEY_ENV = "CONFORMDAG_MODEL_API_KEY"
 
 
 def load_project_config(path: Path = Path("conformdag.yaml")) -> ProjectConfig:
-    """Load a project config, returning defaults when the file is absent."""
+    """Load a project config, returning defaults when the file is absent.
+
+    A linked file must lead to a place inside the directory it stands in.
+    """
+    if path.is_symlink():
+        try:
+            resolve_inside(path.parent, Path(path.name))
+        except PathOutsideRootError:
+            raise ValueError(f"{path.name} leads outside the repository") from None
     if not path.exists():
         return ProjectConfig()
 
@@ -32,6 +43,6 @@ def load_project_config(path: Path = Path("conformdag.yaml")) -> ProjectConfig:
     return ProjectConfig.model_validate(raw)
 
 
-def semantic_api_key(config: ProjectConfig) -> str | None:
-    """Resolve the semantic key only from the configured environment variable."""
-    return os.environ.get(config.semantic.api_key_env)
+def semantic_api_key() -> str | None:
+    """Read the semantic provider key. The variable name is fixed, so a project file cannot choose it."""
+    return os.environ.get(SEMANTIC_API_KEY_ENV)
