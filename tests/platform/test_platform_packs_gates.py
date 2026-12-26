@@ -993,6 +993,90 @@ def test_pack_policy_delete_endpoint_returns_404_for_unknown_policy(client: Test
     assert pack_path.is_file()
 
 
+def _change_standards(tmp_path: Path) -> None:
+    """Change the standards document, so every hash the pack records for it is out of date."""
+    document = tmp_path / "standards" / "dag-authoring.md"
+    document.write_text(document.read_text(encoding="utf-8") + "\nA new paragraph.\n", encoding="utf-8")
+
+
+def _listed_pack(client: TestClient, name: str) -> dict[str, Any]:
+    packs = cast("list[dict[str, Any]]", _get(client, "/api/v1/packs").json())
+    return next(pack for pack in packs if pack["name"] == name)
+
+
+def _stale_ids(error: str | None) -> list[str]:
+    """The policies a pack's error names for a changed source document, and for nothing else."""
+    issues = [] if error is None else error.split("; ")
+    assert all("source hash mismatch" in issue for issue in issues), error
+    return [issue.split(":", 1)[0] for issue in issues]
+
+
+def _as_it_is(policy: dict[str, Any]) -> dict[str, Any]:
+    """The body that saves a listed policy without changing it."""
+    keys = ("title", "version", "status", "severity", "source_document", "source_section", "invariant")
+    return {key: policy[key] for key in keys}
+
+
+def test_a_stale_pack_is_listed_and_saved_one_policy_at_a_time(client: TestClient, tmp_path: Path) -> None:
+    _register_org_pack(client, tmp_path)
+    _change_standards(tmp_path)
+
+    summary = _listed_pack(client, "org")
+    listed = _get(client, "/api/v1/packs/org/policies")
+    assert listed.status_code == 200, listed.text
+    policies = cast("list[dict[str, Any]]", listed.json())
+    ids = [policy["id"] for policy in policies]
+    assert (summary["id"], summary["version"], summary["policy_count"]) == ("conformdag-default", "0.1.0", len(ids))
+    assert _stale_ids(summary["error"]) == ids
+    assert _get(client, "/api/v1/packs/org/gates").status_code == 200
+    validated = _call(client, "POST", "/api/v1/packs/org/validate").json()
+    assert validated == {"valid": False, "errors": summary["error"].split("; ")}
+
+    for saved, policy in enumerate(policies, start=1):
+        answer = _call(client, "PUT", f"/api/v1/packs/org/policies/{policy['id']}", json=_as_it_is(policy))
+        assert answer.status_code == 200, answer.text
+        assert _stale_ids(_listed_pack(client, "org")["error"]) == ids[saved:]
+
+    assert _call(client, "POST", "/api/v1/packs/org/validate").json() == {"valid": True, "errors": []}
+
+
+def test_a_stale_pack_accepts_deletes_and_gate_edits(client: TestClient, tmp_path: Path) -> None:
+    _register_org_pack(client, tmp_path)
+    _change_standards(tmp_path)
+    before = _stale_ids(_listed_pack(client, "org")["error"])
+
+    gated = _call(client, "PUT", "/api/v1/packs/org/gates/release", json={"rules": [{"type": "no-new-findings"}]})
+    assert gated.status_code == 200, gated.text
+    assert [gate["id"] for gate in _get(client, "/api/v1/packs/org/gates").json()] == ["release"]
+    assert _call(client, "DELETE", "/api/v1/packs/org/gates/release").status_code == 200
+    assert _call(client, "DELETE", "/api/v1/packs/org/policies/AIR-DET-002").status_code == 200
+    assert _call(client, "DELETE", "/api/v1/packs/org/policies/AIR-NOPE-001").status_code == 404
+
+    assert _stale_ids(_listed_pack(client, "org")["error"]) == [name for name in before if name != "AIR-DET-002"]
+
+
+def test_a_pack_with_more_than_stale_hashes_stays_closed(client: TestClient, tmp_path: Path) -> None:
+    pack_path = _write_unknown_check_pack(tmp_path / "packs")
+    cast("FastAPI", client.app).state.pack_service.register("bad", pack_path)
+    _change_standards(tmp_path / "packs")
+    before = pack_path.read_bytes()
+
+    summary = _listed_pack(client, "bad")
+    assert (summary["id"], summary["version"], summary["policy_count"]) == (None, None, 0)
+    assert "source hash mismatch" in summary["error"] and "unknown deterministic check" in summary["error"]
+    calls: list[tuple[str, str, dict[str, Any] | None]] = [
+        ("GET", "policies", None),
+        ("GET", "gates", None),
+        ("PUT", "policies/AIR-TST-100", _UPSERT_PAYLOAD),
+        ("DELETE", "policies/AIR-TST-100", None),
+        ("PUT", "gates/release", {"rules": [{"type": "no-new-findings"}]}),
+    ]
+    for method, path, body in calls:
+        answer = _call(client, method, f"/api/v1/packs/bad/{path}", json=body)
+        assert (answer.status_code, answer.json()) == (422, {"detail": summary["error"]}), path
+    assert pack_path.read_bytes() == before
+
+
 def _workspace_client(
     tmp_path: Path, build_repository: Callable[[Path], Path], *, repositories: list[str], listed: str | None = None
 ) -> TestClient:
