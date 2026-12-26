@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 from shutil import copyfile
 from typing import Any, NoReturn, cast
+from urllib.parse import quote
 
 import pytest
 from fastapi import FastAPI
@@ -990,3 +991,88 @@ def test_pack_policy_delete_endpoint_returns_404_for_unknown_policy(client: Test
     )
     assert result.status_code == 404
     assert pack_path.is_file()
+
+
+def _workspace_client(
+    tmp_path: Path, build_repository: Callable[[Path], Path], *, repositories: list[str], listed: str | None = None
+) -> TestClient:
+    """A platform whose workspace names one pack per repository, and optionally one more pack on its own."""
+    payload: dict[str, Any] = {"schema_version": "1", "repositories": []}
+    for name in repositories:
+        build_repository(tmp_path / name)
+        payload["repositories"].append({"name": name, "path": name, "policy_pack": f"{name}/policies/pack.yaml"})
+    if listed is not None:
+        build_repository(tmp_path / "listed")
+        payload["policy_packs"] = [{"name": listed, "path": "listed/policies/pack.yaml"}]
+    _write_yaml(tmp_path / "workspace.yaml", payload)
+    dsn = f"sqlite:///{tmp_path / 'workspace.db'}"
+    settings = PlatformSettings(dsn=dsn, admin_token="secret-token")
+    app = create_app(initialize_session_factory(dsn), settings, workspace_path=tmp_path / "workspace.yaml")
+    return TestClient(app, base_url="http://127.0.0.1", raise_server_exceptions=False)
+
+
+def _call(client: TestClient, method: str, url: str, **kwargs: Any) -> Any:
+    return _as_httpx(client).request(method, url, headers={"Authorization": "Bearer secret-token"}, **kwargs)
+
+
+@pytest.mark.parametrize("encoded", [True, False], ids=["as-the-dashboard-calls-it", "plain-slash"])
+def test_every_listed_pack_works_in_every_pack_route(
+    tmp_path: Path, build_repository: Callable[[Path], Path], encoded: bool
+) -> None:
+    """A repository's own pack is named ``repo/<name>``; the names here are also parts of the routes."""
+    client = _workspace_client(tmp_path, build_repository, repositories=["core", "gates", "policies"], listed="repo")
+    names = [pack["name"] for pack in _call(client, "GET", "/api/v1/packs").json()]
+    assert names == ["repo", "repo/core", "repo/gates", "repo/policies"]
+
+    for name in names:
+        pack = f"/api/v1/packs/{quote(name, safe='') if encoded else name}"
+        policies = _call(client, "GET", f"{pack}/policies")
+        assert policies.status_code == 200, (name, policies.text)
+        policy = next(item for item in policies.json() if item["id"] == "AIR-DET-001")
+        body = {
+            key: policy[key]
+            for key in ("title", "version", "status", "severity", "source_document", "source_section", "invariant")
+        }
+
+        saved = _call(client, "PUT", f"{pack}/policies/AIR-DET-001", json={**body, "title": f"Owner of {name}"})
+        assert (saved.status_code, saved.json()) == (200, {"status": "saved", "policy_id": "AIR-DET-001"})
+        gated = _call(client, "PUT", f"{pack}/gates/release", json={"rules": [{"type": "no-new-findings"}]})
+        assert (gated.status_code, gated.json()) == (200, {"status": "saved", "gate_id": "release"})
+        assert [gate["id"] for gate in _call(client, "GET", f"{pack}/gates").json()] == ["release"]
+        assert _call(client, "POST", f"{pack}/validate").json() == {"valid": True, "errors": []}
+        removed = _call(client, "DELETE", f"{pack}/gates/release")
+        assert (removed.status_code, removed.json()) == (200, {"status": "deleted", "gate_id": "release"})
+        # Every pack holds this policy, so an edit that reached another pack shows as "not found" later.
+        deleted = _call(client, "DELETE", f"{pack}/policies/AIR-DET-002")
+        assert (deleted.status_code, deleted.json()) == (200, {"status": "deleted", "policy_id": "AIR-DET-002"})
+
+        listed = _call(client, "GET", f"{pack}/policies").json()
+        assert "AIR-DET-002" not in [item["id"] for item in listed]
+        assert next(item for item in listed if item["id"] == "AIR-DET-001")["title"] == f"Owner of {name}"
+
+
+@pytest.mark.parametrize("name", ["repo/core/policies/b", "repo/core/gates/b"])
+def test_a_name_that_reads_like_a_route_path_reaches_no_pack(
+    tmp_path: Path, build_repository: Callable[[Path], Path], name: str
+) -> None:
+    client = _workspace_client(tmp_path, build_repository, repositories=["core"])
+    pack_path = tmp_path / "core" / "policies" / "pack.yaml"
+    before = pack_path.read_bytes()
+    pack = f"/api/v1/packs/{quote(name, safe='')}"
+    rules = {"rules": [{"type": "no-new-findings"}]}
+    policy = dict.fromkeys(("title", "version", "status", "severity", "source_document", "source_section"), "x")
+    calls: list[tuple[str, str, dict[str, Any] | None]] = [
+        ("GET", "policies", None),
+        ("PUT", "policies/AIR-DET-001", {**policy, "invariant": "x"}),
+        ("DELETE", "policies/AIR-DET-001", None),
+        ("POST", "validate", None),
+        ("GET", "gates", None),
+        ("PUT", "gates/release", rules),
+        ("DELETE", "gates/release", None),
+    ]
+
+    for method, suffix, body in calls:
+        answer = _call(client, method, f"{pack}/{suffix}", json=body)
+        assert (answer.status_code, answer.json()) == (404, {"detail": f"pack '{name}' not registered"}), suffix
+
+    assert pack_path.read_bytes() == before
