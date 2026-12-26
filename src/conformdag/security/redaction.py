@@ -14,16 +14,27 @@ CREDENTIAL_NAME_MARKERS: tuple[str, ...] = (
     "credential",
 )
 
-CREDENTIAL_PATTERNS: tuple[str, ...] = (
-    r"(?P<key_quote>['\"]?)(?P<name>[A-Za-z_][A-Za-z0-9_.-]*)(?P=key_quote)\s*[:=]\s*"
+# None of these goes back over text it has read (``*+``, ``(?>...)``), so that the time to redact
+# a long word or a long line grows with its length and not with the square of it.
+_NAME = r"[A-Za-z_][A-Za-z0-9_.-]*+"
+_SEPARATOR = r"\s*+[:=]\s*+"
+_VALUE = (
     r"(?P<value>\[REDACTED\][^\s,'\";}\]\)]+|\[REDACTED\]|"
-    r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|[^\s,'\";}\]\)]+)",
-    r"(?i)(?P<prefix>\bBearer\s+)(?P<value>[A-Za-z0-9._~+/=-]+)",
-    r"(?i)(?P<prefix>\b[a-z][a-z0-9+.-]*://[^:/@\s]+:)(?P<value>[^@/\s]+)(?P<suffix>@)",
+    r"\"(?:\\.|[^\"\\])*+\"|'(?:\\.|[^'\\])*+'|[^\s,'\";}\]\)]+)"
+)
+
+CREDENTIAL_PATTERNS: tuple[str, ...] = (
+    rf"(?P<key_quote>['\"]?)(?P<name>{_NAME})(?P=key_quote){_SEPARATOR}{_VALUE}",
+    r"(?i)(?P<prefix>\bBearer\s++)(?P<value>[A-Za-z0-9._~+/=-]++)",
+    # The first part finds the first letter that can start a scheme, once for each run of such characters.
+    r"(?i)(?P<prefix>(?<![a-z0-9+.-])(?>[a-z0-9+.-]*?\b[a-z])[a-z0-9+.-]*+://[^:/@\s]++:)"
+    r"(?P<value>[^@/\s]++)(?P<suffix>@)",
 )
 
 _REDACTED = "[REDACTED]"
-_ASSIGNMENT_PATTERN = re.compile(CREDENTIAL_PATTERNS[0])
+_NAME_PATTERN = re.compile(_NAME)
+_SEPARATOR_PATTERN = re.compile(_SEPARATOR)
+_VALUE_PATTERN = re.compile(_VALUE)
 _BEARER_PATTERN = re.compile(CREDENTIAL_PATTERNS[1])
 _URI_AUTHORITY_PATTERN = re.compile(CREDENTIAL_PATTERNS[2])
 _SIMPLE_CREDENTIAL_MARKERS: frozenset[str] = frozenset(
@@ -51,28 +62,27 @@ def credential_name_like(name: str) -> bool:
 def _redact_assignments(text: str) -> str:
     result: list[str] = []
     cursor = 0
-    while cursor < len(text):
-        match = _ASSIGNMENT_PATTERN.match(text, cursor)
-        if match is None:
-            result.append(text[cursor])
-            cursor += 1
+    copied = 0
+    while (name := _NAME_PATTERN.search(text, cursor)) is not None:
+        start, end = name.span()
+        quoted = start > cursor and text[start - 1] in "'\"" and text[start - 1] == text[end : end + 1]
+        separator = _SEPARATOR_PATTERN.match(text, end + quoted)
+        if separator is None:
+            # No shorter part of this name has a separator after it either.
+            cursor = end
             continue
-
-        value_start = match.start("value")
-        result.append(text[cursor:value_start])
-        if not credential_name_like(match.group("name")):
-            cursor = value_start
+        cursor = separator.end()
+        if not credential_name_like(name.group()):
             continue
-
-        value = match.group("value")
+        found = _VALUE_PATTERN.match(text, cursor)
+        if found is None:
+            continue
+        value = found.group("value")
         quote = value[0] if len(value) >= 2 and value[0] in {"'", '"'} and value[-1] == value[0] else ""
-        unquoted_value = value[1:-1] if quote else value
-        if unquoted_value == _REDACTED:
-            result.append(value)
-        else:
-            result.append(f"{quote}{_REDACTED}{quote}" if quote else _REDACTED)
-        cursor = match.end("value")
+        result.extend((text[copied:cursor], f"{quote}{_REDACTED}{quote}"))
+        cursor = copied = found.end()
 
+    result.append(text[copied:])
     return "".join(result)
 
 
