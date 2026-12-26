@@ -21,4 +21,4 @@ def platform_env_fixture(tmp_path: Path) -> str:
 def client_fixture(platform_env: str) -> TestClient:
     factory = initialize_session_factory(platform_env)
     settings = PlatformSettings(dsn=platform_env, admin_token="secret-token")
-    return TestClient(create_app(factory, settings))
+    return TestClient(create_app(factory, settings), base_url="http://127.0.0.1")

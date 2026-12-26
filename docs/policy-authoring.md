@@ -196,9 +196,8 @@ suppressions:
     expires_at: "2027-01-31T00:00:00Z"
 ```
 
-All six fields are required. Write both times with an offset, such as `Z` or `+02:00`. The
-platform API reads a time without one as UTC. In this file, a time without an offset makes the
-scan crash when the suppression matches a finding.
+All six fields are required. Write both times with an offset, such as `Z` or `+02:00`. A time
+without one is read as UTC, here and in the platform API.
 
 The fingerprint covers the policy version, the file path and what was found, so a change to any
 of them can end the match. The report's `issues` list expired, unmatched and duplicate entries.
