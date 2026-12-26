@@ -23,11 +23,12 @@ Initialize ConformDAG metadata in an Airflow repository:
 mise exec -- uvx --from conformdag==1.0.0b1 conformdag init
 ```
 
-This creates `conformdag.yaml`, a policy-pack scaffold, authoring standards, an empty
-suppression file and `.conformdag/.gitignore`. Commit the suppression file; the ignore file keeps
-what ConformDAG generates in that folder out of Git. If your repository's `.gitignore` ignores the
-whole `.conformdag/` folder, remove that entry, or Git skips the suppression file too. Review and
-populate the policy pack before scanning.
+This creates `conformdag.yaml`, a policy-pack scaffold, authoring standards, and an
+empty suppression file. Review and populate the policy pack before scanning.
+
+After `1.0.0b1`, `init` also writes `.conformdag/.gitignore`. It keeps what ConformDAG generates in
+that folder out of Git; commit the suppression file. If your repository's `.gitignore` ignores the
+whole `.conformdag/` folder, remove that entry, or Git skips the suppression file too.
 
 ## Local product demo
 
