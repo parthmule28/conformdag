@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
 from pathlib import Path
 from shutil import copyfile
 from typing import Any, cast
@@ -10,8 +11,9 @@ from typing import Any, cast
 import pytest
 from ruamel.yaml import YAML
 
+import conformdag.policy.editing as editing_module
 from conformdag.models import Policy, PolicyPack
-from conformdag.policy import load_policy_pack
+from conformdag.policy import PolicyValidationError, load_policy_pack
 from conformdag.policy.editing import (
     PolicyEditingError,
     PolicyMemberNotFoundError,
@@ -21,6 +23,7 @@ from conformdag.policy.editing import (
     upsert_gate,
     upsert_policy,
 )
+from conformdag.policy.loading import StaleSourcesError
 
 
 def _write_fixture_pack(tmp_path: Path) -> tuple[Path, Path]:
@@ -375,3 +378,157 @@ def test_delete_missing_policy_or_gate_raises_typed_error(tmp_path: Path) -> Non
 
     with pytest.raises(PolicyMemberNotFoundError, match="gate.*not found"):
         delete_gate(pack_path, "no-such-gate")
+
+
+def _change_document(source_path: Path) -> None:
+    """Change a standards document, so every hash recorded for it is out of date."""
+    source_path.write_text(source_path.read_text(encoding="utf-8") + "\nA new paragraph.\n", encoding="utf-8")
+
+
+def _recorded_hashes(pack_path: Path) -> dict[str, str]:
+    yaml = YAML(typ="safe")
+    raw = cast("dict[str, Any]", yaml.load(pack_path.read_text(encoding="utf-8")))  # pyright: ignore[reportUnknownMemberType]
+    return {policy["id"]: policy["source"]["content_hash"] for policy in raw["policies"]}
+
+
+def _refused_ids(pack_path: Path, root: Path) -> list[str]:
+    """The policies that keep the pack from loading strictly, in order."""
+    with pytest.raises(PolicyValidationError) as refused:
+        load_policy_pack(pack_path, root)
+    assert all("source hash mismatch" in issue for issue in refused.value.issues), refused.value.issues
+    return [issue.split(":", 1)[0] for issue in refused.value.issues]
+
+
+def _delete_a_policy(pack_path: Path) -> None:
+    delete_policy(pack_path, "AIR-DET-002")
+
+
+def _add_a_gate(pack_path: Path) -> None:
+    upsert_gate(pack_path, "audit", {"rules": [{"type": "no-new-findings"}]})
+
+
+def _delete_the_release_gate(pack_path: Path) -> None:
+    delete_gate(pack_path, "release")
+
+
+def test_the_loader_carries_the_pack_only_when_stale_hashes_are_all_it_refuses(tmp_path: Path) -> None:
+    pack_path, source_path = _write_fixture_pack(tmp_path)
+    _change_document(source_path)
+
+    with pytest.raises(StaleSourcesError) as stale:
+        load_policy_pack(pack_path, tmp_path)
+
+    assert [policy.id for policy in stale.value.pack.policies] == _refused_ids(pack_path, tmp_path)
+    assert str(stale.value) == "; ".join(stale.value.issues)
+
+    pack_path.write_text(
+        pack_path.read_text(encoding="utf-8").replace('"Ownership and metadata"', '"Gone"', 1), encoding="utf-8"
+    )
+    with pytest.raises(PolicyValidationError, match="source section 'Gone' was not found") as other:
+        load_policy_pack(pack_path, tmp_path)
+    assert not isinstance(other.value, StaleSourcesError)
+
+
+def test_saving_a_policy_refreshes_its_own_stale_hash_and_no_other(tmp_path: Path) -> None:
+    pack_path, source_path = _write_fixture_pack(tmp_path)
+    _change_document(source_path)
+    before = _recorded_hashes(pack_path)
+    current = hashlib.sha256(source_path.read_bytes()).hexdigest()
+
+    upsert_policy(pack_path, "AIR-DET-001", _policy_mutation())
+
+    assert _recorded_hashes(pack_path) == {**before, "AIR-DET-001": current}
+    # Saving one policy is not a review of the others: the pack is still not valid.
+    assert _refused_ids(pack_path, tmp_path) == [policy_id for policy_id in before if policy_id != "AIR-DET-001"]
+
+
+def test_adding_a_policy_to_a_stale_pack_records_the_current_hash(tmp_path: Path) -> None:
+    pack_path, source_path = _write_fixture_pack(tmp_path)
+    _change_document(source_path)
+    before = _recorded_hashes(pack_path)
+    mutation = cast("PolicyMutation", {**_policy_mutation(), **_CONTRACT_METADATA, "configuration": _NEW_OWNERS})
+
+    upsert_policy(pack_path, "AIR-NEW-001", mutation)
+
+    assert _recorded_hashes(pack_path) == {
+        **before,
+        "AIR-NEW-001": hashlib.sha256(source_path.read_bytes()).hexdigest(),
+    }
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [_delete_a_policy, _add_a_gate, _delete_the_release_gate],
+    ids=["delete-policy", "upsert-gate", "delete-gate"],
+)
+def test_other_edits_of_a_stale_pack_leave_its_hashes_as_they_are(tmp_path: Path, edit: Callable[[Path], None]) -> None:
+    pack_path, source_path = _write_fixture_pack(tmp_path)
+    _set_gates(pack_path, [{"id": "release", "rules": [{"type": "no-new-findings"}]}])
+    _change_document(source_path)
+    before = _recorded_hashes(pack_path)
+
+    edit(pack_path)
+
+    after = _recorded_hashes(pack_path)
+    assert after == {policy_id: before[policy_id] for policy_id in after}
+    assert _refused_ids(pack_path, tmp_path) == list(after)
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [_delete_a_policy, _add_a_gate, _delete_the_release_gate],
+    ids=["delete-policy", "upsert-gate", "delete-gate"],
+)
+def test_a_stale_pack_with_another_problem_cannot_be_edited(tmp_path: Path, edit: Callable[[Path], None]) -> None:
+    pack_path, source_path = _write_fixture_pack(tmp_path)
+    _set_gates(pack_path, [{"id": "release", "rules": [{"type": "no-new-findings"}]}])
+    pack_path.write_text(
+        pack_path.read_text(encoding="utf-8").replace("section: Ownership and metadata", "section: Gone", 1),
+        encoding="utf-8",
+    )
+    _change_document(source_path)
+    before = pack_path.read_bytes()
+
+    with pytest.raises(PolicyValidationError, match="source section 'Gone' was not found"):
+        edit(pack_path)
+    with pytest.raises(PolicyValidationError, match="source section 'Gone' was not found"):
+        upsert_policy(pack_path, "AIR-DET-002", _policy_mutation())
+
+    assert pack_path.read_bytes() == before
+
+
+def test_a_stale_pack_refuses_an_edit_that_adds_another_problem(tmp_path: Path) -> None:
+    pack_path, source_path = _write_fixture_pack(tmp_path)
+    _set_gates(pack_path, [{"id": "release", "rules": [{"type": "always-block", "policy_ids": ["AIR-DET-001"]}]}])
+    _change_document(source_path)
+    before = pack_path.read_bytes()
+    unknown_check: PolicyMutation = {
+        **_policy_mutation(),
+        "enforcement": {"type": "deterministic", "deterministic_checks": ["time-travel"]},
+    }
+
+    with pytest.raises(PolicyEditingError, match="references unknown policy ids") as deleting:
+        delete_policy(pack_path, "AIR-DET-001")
+    with pytest.raises(PolicyEditingError, match="unknown deterministic check") as saving:
+        upsert_policy(pack_path, "AIR-DET-001", unknown_check)
+
+    # The refusal names what refused the edit, not the stale hashes it would have left.
+    assert "hash mismatch" not in f"{deleting.value} {saving.value}"
+    assert pack_path.read_bytes() == before
+
+
+def test_an_edit_never_adds_a_stale_hash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pack_path, source_path = _write_fixture_pack(tmp_path)
+    before = pack_path.read_bytes()
+    validate = cast("Callable[..., list[str]]", editing_module.__dict__["validate_policy_provenance"])
+
+    def change_the_document_first(pack: PolicyPack, **paths: Path) -> list[str]:
+        _change_document(source_path)
+        return validate(pack, **paths)
+
+    monkeypatch.setattr(editing_module, "validate_policy_provenance", change_the_document_first)
+
+    with pytest.raises(PolicyEditingError, match="AIR-DET-001: source hash mismatch"):
+        _add_a_gate(pack_path)
+
+    assert pack_path.read_bytes() == before

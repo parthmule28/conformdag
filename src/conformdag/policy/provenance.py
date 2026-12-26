@@ -10,6 +10,10 @@ from conformdag.models import PolicyPack
 from conformdag.security.filesystem import PathOutsideRootError, passes_through, resolve_inside
 
 
+class StaleSourceHash(str):
+    """The issue of a policy whose source document changed after the policy recorded its hash."""
+
+
 def _search_bases(pack_path: Path, repository_root: Path) -> tuple[Path, Path, Path]:
     """Return the directories a relative source document is looked for in, in order."""
     return (pack_path.parent, pack_path.parent.parent, repository_root)
@@ -81,8 +85,10 @@ def provenance_issues(pack: PolicyPack, locate: Callable[[Path], Path]) -> list[
         actual_hash = hashlib.sha256(source_text.encode("utf-8")).hexdigest()
         if actual_hash.lower() != policy.source.content_hash.lower():
             issues.append(
-                f"{policy.id}: source hash mismatch for {source_path} "
-                f"(expected {policy.source.content_hash}, got {actual_hash})"
+                StaleSourceHash(
+                    f"{policy.id}: source hash mismatch for {source_path} "
+                    f"(expected {policy.source.content_hash}, got {actual_hash})"
+                )
             )
     return issues
 

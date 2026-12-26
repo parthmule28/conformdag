@@ -94,6 +94,28 @@ scan engine as the CLI, and ingests the canonical report. Abandoned runs are
 reclaimed within an attempt budget; repeated scans of unchanged trees reuse the
 parse cache, whose entries are keyed by file content and analysis version.
 
+## Policy packs
+
+The dashboard shows the packs that the workspace file names, and saves edits to their files. A
+repository's own `policy_pack` is listed as `repo/<repository name>`. The routes under
+`/api/v1/packs/` take that name as it is, or with the slash encoded as `%2F`.
+
+A save writes the whole pack file again, with every default spelled out and without the comments
+that were in it. Edit the file by hand if you want to keep them.
+
+Each policy records a hash of its [standards document](policy-authoring.md#provenance). When the
+document changes, the pack is not valid until each policy that cites it has the new hash: scans
+that use it fail, and `POST /api/v1/packs/{pack_name}/validate` names each stale policy. While
+stale hashes are the only problem, the pack stays open for editing:
+
+- Its policies and gates are listed, and the pack's error names the stale policies.
+- Saving a policy records the new hash for that policy only. Check the policy against the changed
+  document before you save it.
+- Deleting a policy and editing gates work, and keep the other hashes as they are.
+
+Any other problem keeps the pack closed until you fix the files on disk. An example is a section
+that the document no longer has.
+
 ## Review
 
 - `GET /api/v1/repos/{id}/scans` — scan history

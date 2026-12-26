@@ -6,6 +6,7 @@ import hashlib
 import io
 import os
 import tempfile
+from collections.abc import Callable, Collection
 from contextlib import suppress
 from pathlib import Path
 from typing import Any, NotRequired, Required, TypedDict, cast
@@ -14,7 +15,7 @@ from pydantic import TypeAdapter
 from ruamel.yaml import YAML
 
 from conformdag.models import GateRule, Policy, PolicyConfiguration, PolicyPack, QualityGate
-from conformdag.policy.loading import load_policy_pack
+from conformdag.policy.loading import StaleSourcesError, load_policy_pack
 from conformdag.policy.provenance import resolve_source_document, validate_policy_provenance
 from conformdag.policy.validation import validate_policy_pack
 
@@ -62,9 +63,24 @@ class PolicyMemberNotFoundError(PolicyEditingError):
 _POLICY_CONFIGURATION_ADAPTER: TypeAdapter[PolicyConfiguration] = TypeAdapter(PolicyConfiguration)
 
 
+def load_allowing_stale_hashes(load: Callable[[], PolicyPack]) -> tuple[PolicyPack, list[str]]:
+    """Return ``load()`` with no issues, or the pack it refused for stale hashes alone, with those issues.
+
+    ``load`` is a strict pack load. Whatever else it refuses is raised as it is.
+    """
+    try:
+        return load(), []
+    except StaleSourcesError as exc:
+        return exc.pack, exc.issues
+
+
+def _load_for_edit(pack_path: Path) -> tuple[PolicyPack, list[str]]:
+    return load_allowing_stale_hashes(lambda: load_policy_pack(pack_path, pack_path.parent))
+
+
 def upsert_policy(pack_path: Path, policy_id: str, mutation: PolicyMutation) -> PolicyPack:
     """Create or update one policy, refreshing its source provenance before an atomic write."""
-    pack = load_policy_pack(pack_path, pack_path.parent)
+    pack, stale = _load_for_edit(pack_path)
     existing = next((policy for policy in pack.policies if policy.id == policy_id), None)
     policy_data: dict[str, Any] = {key: value for key, value in mutation.items() if value is not None}
 
@@ -96,22 +112,22 @@ def upsert_policy(pack_path: Path, policy_id: str, mutation: PolicyMutation) -> 
     else:
         pack.policies[index] = validated
 
-    return _validate_and_write(pack, pack_path)
+    return _validate_and_write(pack, pack_path, stale)
 
 
 def delete_policy(pack_path: Path, policy_id: str) -> PolicyPack:
     """Remove one policy if the remaining pack, including its gates, remains valid."""
-    pack = load_policy_pack(pack_path, pack_path.parent)
+    pack, stale = _load_for_edit(pack_path)
     before = len(pack.policies)
     pack.policies = [policy for policy in pack.policies if policy.id != policy_id]
     if len(pack.policies) == before:
         raise PolicyMemberNotFoundError(f"policy {policy_id} not found in {pack_path}")
-    return _validate_and_write(pack, pack_path)
+    return _validate_and_write(pack, pack_path, stale)
 
 
 def upsert_gate(pack_path: Path, gate_id: str, mutation: GateMutation) -> PolicyPack:
     """Create or replace one quality gate, then validate the complete pack."""
-    pack = load_policy_pack(pack_path, pack_path.parent)
+    pack, stale = _load_for_edit(pack_path)
     requested_id = mutation.get("id")
     if requested_id is not None and requested_id != gate_id:
         raise PolicyEditingError(f"gate id {requested_id!r} does not match requested gate {gate_id!r}")
@@ -127,23 +143,27 @@ def upsert_gate(pack_path: Path, gate_id: str, mutation: GateMutation) -> Policy
         pack.quality_gates.append(gate)
     else:
         pack.quality_gates[index] = gate
-    return _validate_and_write(pack, pack_path)
+    return _validate_and_write(pack, pack_path, stale)
 
 
 def delete_gate(pack_path: Path, gate_id: str) -> PolicyPack:
-    """Remove one gate from a valid pack."""
-    pack = load_policy_pack(pack_path, pack_path.parent)
+    """Remove one gate from a pack."""
+    pack, stale = _load_for_edit(pack_path)
     before = len(pack.quality_gates)
     pack.quality_gates = [gate for gate in pack.quality_gates if gate.id != gate_id]
     if len(pack.quality_gates) == before:
         raise PolicyMemberNotFoundError(f"gate {gate_id} not found in {pack_path}")
-    return _validate_and_write(pack, pack_path)
+    return _validate_and_write(pack, pack_path, stale)
 
 
-def _validate_and_write(pack: PolicyPack, pack_path: Path) -> PolicyPack:
-    """Validate all policy provenance and pack semantics before replacing the source file."""
+def _validate_and_write(pack: PolicyPack, pack_path: Path, stale_before: Collection[str]) -> PolicyPack:
+    """Validate all policy provenance and pack semantics before replacing the source file.
+
+    A stale hash that the pack already had stays: saving one policy is not a review of the others.
+    """
     issues = validate_policy_provenance(pack, pack_path=pack_path, repository_root=pack_path.parent)
     issues.extend(validate_policy_pack(pack))
+    issues = [issue for issue in issues if issue not in stale_before]
     if issues:
         raise PolicyEditingError("; ".join(issues))
     _write_pack(pack, pack_path)
