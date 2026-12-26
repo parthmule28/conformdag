@@ -743,6 +743,37 @@ def test_a_long_patch_does_not_cut_off_what_the_verifier_is_told_about_the_repos
     assert _after_the_fix(evidence) == ["scan complete: yes", "blocking findings after re-scan: 5"]
 
 
+@pytest.mark.parametrize(
+    ("files", "last_line"),
+    [
+        pytest.param(
+            {"held.py": HELD_BACK}, "agent run: nothing fixed; 2 finding(s) refused or held back", id="held back"
+        ),
+        pytest.param(
+            {
+                "manual.py": 'from airflow.sdk import DAG\n\nDAG("m", default_args={"owner": "platform"},'
+                ' tags=["domain:data", "owner:platform"])\n'
+            },
+            "agent run: nothing to fix",
+            id="only manual findings",
+        ),
+        pytest.param({}, "agent run: nothing to fix", id="no findings"),
+    ],
+)
+def test_agent_run_says_nothing_to_fix_only_when_nothing_could_be_fixed(
+    build_repository: Callable[[Path], Path], tmp_path: Path, files: dict[str, str], last_line: str
+) -> None:
+    root = build_repository(tmp_path)
+    (root / "dags/violations.py").unlink()
+    for name, source in files.items():
+        (root / "dags" / name).write_text(source, encoding="utf-8")
+
+    result = CliRunner().invoke(_cli_app(), ["agent", "run", "--path", str(root), "--no-verifier"])
+
+    assert result.exit_code == 0, result.stderr
+    assert result.stderr.splitlines()[-1] == last_line
+
+
 def test_policy_review_aggregates_reports(tmp_path: Path) -> None:
     first = tmp_path / "one.json"
     second = tmp_path / "two.json"
