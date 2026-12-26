@@ -1,0 +1,7 @@
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG
+
+with DAG(
+    "shape_trailing_comma_no_keyword",
+):
+    EmptyOperator(task_id="start")

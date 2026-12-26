@@ -23,7 +23,7 @@ def _policy(policy_id: str) -> Policy:
 
 
 def test_owner_evaluator_is_directly_owned_by_metadata_module() -> None:
-    model = _model("from airflow import DAG\ndag = DAG(dag_id='x', owner='platform')\n")
+    model = _model("from airflow import DAG\ndag = DAG(dag_id='x', default_args={'owner': 'platform'})\n")
 
     findings = OwnerEvaluator().evaluate(EvaluationContext(_policy("AIR-DET-001"), [model]))
 

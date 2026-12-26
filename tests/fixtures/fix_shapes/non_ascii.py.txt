@@ -1,0 +1,5 @@
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG
+
+with DAG("shape_non_ascii", tags=["domain:data", "owner:platform"], description="Tägliche Übersicht – 毎日の集計"):
+    EmptyOperator(task_id="start")

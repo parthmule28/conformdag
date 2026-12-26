@@ -361,7 +361,7 @@ def _scan_repo(tmp_path: Path) -> Path:
             "from datetime import timedelta\n"
             "from airflow import DAG\n"
             "from airflow.providers.standard.operators.empty import EmptyOperator\n"
-            "dag = DAG(dag_id='clean', owner='platform', tags=['domain:data', 'owner'])\n"
+            "dag = DAG(dag_id='clean', default_args={'owner': 'platform'}, tags=['domain:data', 'owner'])\n"
             "task = EmptyOperator(\n"
             "    task_id='t', retries=2,\n"
             "    execution_timeout=timedelta(seconds=300), retry_delay=timedelta(seconds=60)\n"

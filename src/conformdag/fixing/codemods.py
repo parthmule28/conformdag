@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 import ast
+import io
 import json
+import tokenize
+from bisect import bisect_right
 from collections.abc import Callable
-from typing import Any, Final, cast
+from itertools import accumulate
+from pathlib import Path
+from typing import Any, Final, NamedTuple, TypeGuard, cast
 
+from conformdag.analysis import SourceFile, analyze_source
 from conformdag.checks.registry import (
     AUTOFIX_KINDS as _AUTOFIX_KINDS,
 )
@@ -26,7 +32,11 @@ PROPOSED_ONLY_KINDS: Final[frozenset[str]] = _PROPOSED_ONLY_KINDS
 Codemod = Callable[[str, RemediationPayload], list[EditSpan] | None]
 
 
-def _end_position(node: ast.stmt | ast.expr) -> tuple[int, int]:
+class CodemodRefusal(ValueError):
+    """The finding is understood, but this source cannot be edited safely. The message says where to make the change."""
+
+
+def _end_position(node: ast.stmt | ast.expr | ast.keyword) -> tuple[int, int]:
     """Return the end (line, column) of a node parsed from a complete tree."""
     if node.end_lineno is None or node.end_col_offset is None:
         raise ValueError("node end position is unknown")
@@ -154,6 +164,257 @@ def _find_taskflow_decorator(tree: ast.Module, payload: RemediationPayload) -> a
     return None
 
 
+class _Token(NamedTuple):
+    text: str
+    start: int
+    end: int
+
+
+_LAYOUT_TOKENS = frozenset(
+    {tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENDMARKER}
+)
+
+
+def _line_starts(source: str) -> tuple[list[str], list[int]]:
+    """Return the lines Python's parser numbers and the character offset each one starts at."""
+    lines = source_lines(source)
+    return lines, [0, *accumulate(map(len, lines))]
+
+
+def _node_range(source: str, node: ast.expr | ast.keyword) -> tuple[int, int]:
+    """Return the character offsets of a node. The parser counts its columns in UTF-8 bytes."""
+    lines, starts = _line_starts(source)
+
+    def offset(line: int, byte_column: int) -> int:
+        return starts[line - 1] + len(lines[line - 1].encode("utf-8")[:byte_column].decode("utf-8"))
+
+    return offset(node.lineno, node.col_offset), offset(*_end_position(node))
+
+
+def _tokens_within(source: str, node: ast.expr | ast.keyword) -> list[_Token]:
+    """Return the code tokens of a node, without comments and layout."""
+    start, end = _node_range(source, node)
+    _, starts = _line_starts(source)
+    found: list[_Token] = []
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type in _LAYOUT_TOKENS:
+            continue
+        first = starts[token.start[0] - 1] + token.start[1]
+        last = starts[token.end[0] - 1] + token.end[1]
+        if start <= first and last <= end:
+            found.append(_Token(token.string, first, last))
+    return found
+
+
+def _position(source: str, offset: int) -> tuple[int, int]:
+    """Express a character offset as the line and UTF-8 byte column that ``EditSpan`` holds."""
+    _, starts = _line_starts(source)
+    line = max(1, min(bisect_right(starts, offset), len(starts) - 1))
+    return line, len(source[starts[line - 1] : offset].encode("utf-8"))
+
+
+def _replace(source: str, start: int, end: int, text: str) -> EditSpan:
+    """Replace ``source[start:end]`` and keep the number of lines.
+
+    Findings are fixed one at a time and find their call by line, so an edit must not move the code below it.
+    """
+    text += "\n" * source.count("\n", start, end)
+    return EditSpan(*_position(source, start), *_position(source, end), text)
+
+
+def _append_item_spans(source: str, node: ast.Call | ast.Dict, item: str) -> list[EditSpan]:
+    """Add ``item`` as the last argument of a call or the last entry of a dict literal.
+
+    The place comes from the tokens. Node positions leave out the parentheses around an argument
+    and say nothing about a trailing comma. If a comment follows the last value, the item goes on
+    the closing bracket's line, so that the comment stays beside that value.
+    """
+    tokens = _tokens_within(source, node)
+    last, closing = tokens[-2], tokens[-1]
+    if last.text in {"(", "{"}:
+        return [_replace(source, last.end, last.end, item)]
+    trailing_comma = last.text == ","
+    point = tokens[-3].end if trailing_comma else last.end
+    if "#" not in source[point : closing.start]:
+        return [_replace(source, point, point, f", {item}")]
+    closing_line = source[source.rfind("\n", 0, closing.start) + 1 : closing.start]
+    value_line = source[source.rfind("\n", 0, point) + 1 : point]
+    deeper = len(value_line) - len(value_line.lstrip()) - len(closing_line)
+    spans = [_replace(source, closing.start, closing.start, " " * (deeper if deeper > 0 else 4) + item)]
+    if not trailing_comma:
+        spans.append(_replace(source, point, point, ","))
+    return spans
+
+
+def _remove_keyword_span(source: str, call: ast.Call, keyword: ast.keyword) -> EditSpan:
+    """Remove one keyword argument with the comma that separated it, keeping every comment."""
+    start, end = _node_range(source, keyword)
+    tokens = _tokens_within(source, call)
+    before = next(token for token in reversed(tokens) if token.end <= start)
+    after, following = [*(token for token in tokens if token.start >= end), _Token("", end, end)][:2]
+    if after.text == "," and following.text != ")":
+        end = after.end
+        while source[end : end + 1] in {" ", "\t"}:
+            end += 1
+    elif before.text == "," and "\n" not in source[before.end : start]:
+        start = before.start
+    elif after.text == ",":
+        end = after.end
+    line_start = source.rfind("\n", 0, start) + 1
+    if not source[line_start:start].strip():
+        rest = source[end:].split("\n", 1)[0]
+        if rest.strip():
+            end += len(rest) - len(rest.lstrip())
+        else:
+            start = line_start
+    return _replace(source, start, end, "")
+
+
+def _string_literal(value: str) -> str:
+    """Render ``value`` as a double-quoted Python literal, as Black and Ruff write it."""
+    escaped = "".join(
+        f"\\{char}" if char in {'"', "\\"} else char if char.isprintable() else repr(char)[1:-1] for char in value
+    )
+    return f'"{escaped}"'
+
+
+def _is_string(node: ast.expr | None) -> TypeGuard[ast.Constant]:
+    return isinstance(node, ast.Constant) and isinstance(node.value, str)
+
+
+def _requested_entry(tree: ast.Module, owner: str) -> str:
+    """Render the entry a refusal asks for. Reasons carry no source text, so a value the file writes is not repeated."""
+    written = any(isinstance(node, ast.Constant) and node.value == owner for node in ast.walk(tree))
+    return f'"owner": {"<an approved owner>" if written else _string_literal(owner)}'
+
+
+def _find_owner_call(tree: ast.Module, payload: RemediationPayload, entry: str) -> ast.Call | None:
+    """Locate the DAG call of an owner finding: by the variable it is bound to, then by the nearest line."""
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and _is_dag_call(node)]
+    if payload.target is not None and calls:
+        bound: dict[ast.expr, str] = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+                bound[node.value] = node.targets[0].id
+            elif isinstance(node, ast.withitem) and isinstance(node.optional_vars, ast.Name):
+                bound[node.context_expr] = node.optional_vars.id
+        enclosing = payload.target.enclosing
+        variable = None if enclosing is None or enclosing.startswith("dag@") else enclosing
+        calls = [call for call in calls if bound.get(call) == variable] or calls
+        line = payload.target.line
+        distance = min(abs(call.lineno - line) for call in calls)
+        calls = [call for call in calls if abs(call.lineno - line) == distance]
+    if len(calls) > 1:
+        raise CodemodRefusal(f"more than one DAG call matches this finding; add {entry} to each one's default_args")
+    return calls[0] if calls else None
+
+
+def _bound_without_name_node(node: ast.AST) -> list[str]:
+    """Return the names a node binds other than through ``ast.Name``."""
+    if isinstance(node, ast.alias):
+        return [node.asname or node.name.split(".")[0]]
+    if isinstance(node, ast.Global | ast.Nonlocal):
+        return node.names
+    if isinstance(node, ast.arg):
+        return [node.arg]
+    if isinstance(node, ast.MatchMapping):
+        return [node.rest] if node.rest else []
+    if isinstance(
+        node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.ExceptHandler | ast.MatchAs | ast.MatchStar
+    ):
+        return [node.name] if node.name else []
+    return []
+
+
+def _default_args_dict(tree: ast.Module, name: str) -> tuple[ast.Dict, list[ast.Call]] | None:
+    """Return the dict ``name`` stands for and the DAG calls that receive it, if nothing else uses the name."""
+    received: dict[ast.expr, ast.Call] = {}
+    assignments: list[ast.Assign] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and _is_dag_call(node):
+            keyword = _keyword(node, "default_args")
+            if keyword is not None:
+                received[keyword.value] = node
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+            if isinstance(target, ast.Name) and target.id == name:
+                assignments.append(node)
+    if len(assignments) != 1 or not isinstance(assignments[0].value, ast.Dict):
+        return None
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id == name:
+            if node is not assignments[0].targets[0] and node not in received:
+                return None
+        elif {name, "*"}.intersection(_bound_without_name_node(node)):
+            return None
+    dags = [call for value, call in received.items() if isinstance(value, ast.Name) and value.id == name]
+    return assignments[0].value, dags
+
+
+def _literal_owner(table: ast.Dict) -> object:
+    """Return the string a dict literal writes under its last ``"owner"`` key, or None."""
+    for key, value in zip(reversed(table.keys), reversed(table.values), strict=True):
+        if _is_string(key) and key.value == "owner":
+            return value.value if _is_string(value) else None
+    return None
+
+
+def _requested_owner(call: ast.Call) -> object:
+    """Return what a DAG call's own ``owner`` argument asks for, or None if it has none."""
+    argument = _keyword(call, "owner")
+    if argument is None:
+        return None
+    return argument.value.value if _is_string(argument.value) else ast.dump(argument.value)
+
+
+def _check_reads(source: str, name: str) -> bool:
+    """Return whether the scan resolves ``name`` to its entries, so that an edit to the literal can be verified."""
+    model, _ = analyze_source(SourceFile(Path("dag.py"), "dag.py", source, ""))
+    return model is not None and name in model.assignments
+
+
+def _editable_defaults(source: str, tree: ast.Module, value: ast.expr, owner: str, entry: str) -> ast.Dict:
+    """Return the dict literal behind ``default_args``, or refuse with the place where the owner has to go."""
+    if isinstance(value, ast.Dict):
+        return value
+    if not isinstance(value, ast.Name):
+        raise CodemodRefusal(f"default_args is not a dict literal; add {entry} where it is built")
+    found = _default_args_dict(tree, value.id)
+    if found is None:
+        raise CodemodRefusal(
+            f"{value.id} is not one plain dict literal that only DAG calls use as default_args; "
+            f"add {entry} where it is built, or pass default_args={{**{value.id}, {entry}}} to the DAG"
+        )
+    table, dags = found
+    if _literal_owner(table) != owner and len({_requested_owner(call) for call in dags}) > 1:
+        raise CodemodRefusal(
+            f"the DAGs that share {value.id} do not ask for the same owner; "
+            f"give each its own, for example default_args={{**{value.id}, {entry}}}"
+        )
+    if not all(_is_string(key) for key in table.keys) and not _check_reads(source, value.id):
+        raise CodemodRefusal(
+            f"{value.id} unpacks a mapping or computes a key, so the check cannot read its entries; "
+            f"pass default_args={{**{value.id}, {entry}}} to the DAG"
+        )
+    return table
+
+
+def _owner_entry_spans(source: str, table: ast.Dict, owner: str, entry: str) -> list[EditSpan]:
+    """Return the edits that make ``owner`` the owner a dict literal ends up with."""
+    literal = _string_literal(owner)
+    positions = [index for index, key in enumerate(table.keys) if _is_string(key) and key.value == "owner"]
+    if not positions:
+        return _append_item_spans(source, table, f'"owner": {literal}')
+    if not all(_is_string(key) for key in table.keys[positions[-1] + 1 :]):
+        raise CodemodRefusal(f'default_args unpacks a mapping or computes a key after "owner"; set {entry} after it')
+    current = table.values[positions[-1]]
+    if not _is_string(current):
+        raise CodemodRefusal(f'default_args["owner"] is computed; set {entry} there')
+    if current.value == owner:
+        return []
+    return [_replace(source, *_node_range(source, current), literal)]
+
+
 def _fix_dag_kwarg(
     source: str, payload: RemediationPayload, name: str, text: str, tree: ast.Module | None = None
 ) -> list[EditSpan] | None:
@@ -179,9 +440,39 @@ def _fix_task_kwarg(
 
 
 def fix_owner(source: str, payload: RemediationPayload, tree: ast.Module | None = None) -> list[EditSpan] | None:
+    """Put the owner into ``default_args``, the only place Airflow reads it from.
+
+    Raises:
+        CodemodRefusal: The source cannot be edited safely.
+    """
     if payload.value is None:
         return None
-    return _fix_dag_kwarg(source, payload, "owner", repr(payload.value), tree)
+    tree = tree or ast.parse(source)
+    entry = f'"owner": {_string_literal(payload.value)}'
+    requested = _requested_entry(tree, payload.value)
+    call = _find_owner_call(tree, payload, requested)
+    if call is None:
+        return None
+    argument = _keyword(call, "owner")
+    if argument is not None and not _is_string(argument.value):
+        raise CodemodRefusal(
+            'DAG(owner=...) is computed and Airflow does not accept that argument; put the value in default_args["owner"]'
+        )
+    defaults = _keyword(call, "default_args")
+    if defaults is None:
+        if any(keyword.arg is None for keyword in call.keywords):
+            raise CodemodRefusal(
+                f"the DAG call unpacks a mapping that may already set default_args; add {requested} to default_args there"
+            )
+        addition = f"default_args={{{entry}}}"
+        if argument is None:
+            return _append_item_spans(source, call, addition)
+        return [_replace(source, *_node_range(source, argument), addition)]
+    table = _editable_defaults(source, tree, defaults.value, payload.value, requested)
+    spans = _owner_entry_spans(source, table, payload.value, requested)
+    if argument is not None:
+        spans.append(_remove_keyword_span(source, call, argument))
+    return spans
 
 
 def fix_tags(source: str, payload: RemediationPayload, tree: ast.Module | None = None) -> list[EditSpan] | None:

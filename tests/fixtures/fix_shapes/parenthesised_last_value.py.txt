@@ -1,0 +1,10 @@
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG
+
+with DAG(
+    "shape_parenthesised_last_value",
+    tags=["domain:data", "owner:platform"],
+    description=("Rebuild the daily tables "
+                 "for the reporting team"),
+):
+    EmptyOperator(task_id="start")

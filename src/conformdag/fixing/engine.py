@@ -16,6 +16,7 @@ from conformdag.analysis.discovery import decode_source, parser_text
 from conformdag.checks.registry import AUTOFIX_KINDS, PROPOSED_ONLY_KINDS
 from conformdag.config import load_project_config
 from conformdag.fixing.codemods import (
+    CodemodRefusal,
     generate_spans,
     timedelta_import_span,
 )
@@ -248,7 +249,7 @@ def _patch_candidates(
         candidate: str | None = None
         for finding in findings:
             payload = finding.fix
-            parse_error = ""
+            reason = ""
             result = None
             content = parser_text(current)
             try:
@@ -256,7 +257,9 @@ def _patch_candidates(
             except SyntaxError as exc:
                 # The parser's message can quote the source.
                 line = f" (line {exc.lineno})" if exc.lineno else ""
-                parse_error = f"codemod could not parse the current source{line}"
+                reason = f"codemod could not parse the current source{line}"
+            except CodemodRefusal as exc:
+                reason = str(exc)
             if result is None:
                 residuals.append(
                     ResidualFailure(
@@ -264,7 +267,7 @@ def _patch_candidates(
                         path=relative,
                         fix_kind=payload.fix_kind if payload else "unknown",
                         iterations=iteration,
-                        reason=parse_error,
+                        reason=reason,
                     )
                 )
                 continue

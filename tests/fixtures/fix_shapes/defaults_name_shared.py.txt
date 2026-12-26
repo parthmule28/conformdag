@@ -1,0 +1,12 @@
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG
+
+DEFAULT_ARGS = {
+    "retries": 1,
+}
+
+with DAG("shape_defaults_name_shared_first", default_args=DEFAULT_ARGS, tags=["domain:data", "owner:platform"]):
+    EmptyOperator(task_id="start")
+
+with DAG("shape_defaults_name_shared_second", default_args=DEFAULT_ARGS, tags=["domain:data", "owner:platform"]):
+    EmptyOperator(task_id="start")

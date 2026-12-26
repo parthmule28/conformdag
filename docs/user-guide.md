@@ -180,6 +180,11 @@ The fixability matrix is explicit per fix kind:
 - `forbidden-operators` and other judgment-call kinds are reported as not fixable
   with remediation guidance.
 
+The `required-owner` fix writes `default_args["owner"]`, the place Airflow reads the owner from. It
+edits a `default_args` dict literal, or the dict a name stands for when only DAG calls use that name.
+Anything else is left unchanged and reported as a residual. `1.0.0b1` writes `DAG(owner=...)`
+instead, which Airflow does not load; see [compatibility](compatibility.md#the-owner-argument-of-dag).
+
 `--apply` writes only verified patches. A fixable finding that still fails after the
 bounded verification loop is reported as a residual, blocks the apply exit code, and
 leaves that file untouched.

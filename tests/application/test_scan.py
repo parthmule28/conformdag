@@ -107,7 +107,7 @@ class _FailingSemanticProvider:
 def _make_semantic_repository(build_repository: Callable[[Path], Path], root: Path) -> Path:
     repository = build_repository(root)
     (repository / "dags" / "violations.py").write_text(
-        "from airflow import DAG\ndag = DAG(owner='platform')\n",
+        "from airflow import DAG\ndag = DAG(default_args={'owner': 'platform'})\n",
         encoding="utf-8",
     )
     return repository

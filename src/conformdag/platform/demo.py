@@ -68,7 +68,7 @@ from pendulum import datetime
 
 with DAG(
     dag_id="demo_governed_dag",
-    owner="platform",
+    default_args={"owner": "platform"},
     tags=["domain:data", "owner:platform"],
     start_date=datetime(2026, 1, 1, tz="UTC"),
 ) as dag:

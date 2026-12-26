@@ -26,6 +26,7 @@ from conformdag.fixing.codemods import (
     AUTOFIX_KINDS,
     MANUAL_KINDS,
     PROPOSED_ONLY_KINDS,
+    CodemodRefusal,
     fix_move_statement,
     fix_owner,
     fix_retry_bounds,
@@ -129,7 +130,7 @@ def test_findings_carry_remediation_payloads(build_repository: Callable[[Path], 
     }
     owner = payloads["AIR-DET-001"]
     assert owner.action is RemediationAction.ADD_OWNER
-    assert owner.kwarg == "owner"
+    assert owner.kwarg == "default_args"
     assert owner.value == "analytics"
     assert owner.target is not None and owner.target.node == "dag-call"
     tags = payloads["AIR-DET-002"]
@@ -159,7 +160,7 @@ def test_dry_run_writes_nothing_and_prints_verified_diff(
     assert patch.path == "dags/violations.py"
     assert "-        retries=9," in patch.diff
     assert "+        retries=5," in patch.diff
-    assert "owner='analytics'" in patch.updated
+    assert 'default_args={"owner": "analytics"}' in patch.updated
     assert "timedelta(seconds=86400)" in patch.updated
     assert "tags=['domain:analytics', 'owner']" in patch.updated
     assert outcome.clean
@@ -179,7 +180,7 @@ def test_apply_writes_verified_patches_and_rescan_is_clean(
 
     assert outcome.applied_files == ["dags/violations.py"]
     updated = (root / "dags/violations.py").read_text(encoding="utf-8")
-    assert "owner='analytics'" in updated
+    assert 'default_args={"owner": "analytics"}' in updated
     assert "retries=5" in updated
     report = scan_repository(root, root / "policies/pack.yaml")
     failing = {finding.policy_id for finding in report.findings if finding.status.value == "FAIL"}
@@ -302,7 +303,7 @@ def test_cli_fix_dry_run_keeps_sources_intact(build_repository: Callable[[Path],
     assert result.exit_code == 0
     assert "fix dry-run: 1 verified patch(es)" in result.stderr
     assert "--- a/dags/violations.py" in result.stdout
-    assert "owner='analytics'" in result.stdout
+    assert 'default_args={"owner": "analytics"}' in result.stdout
 
 
 def test_cli_fix_apply_writes_and_exits_zero_when_clean(
@@ -324,7 +325,7 @@ def test_cli_fix_apply_writes_and_exits_zero_when_clean(
 
     assert result.exit_code == 0
     assert "applied: dags/violations.py" in result.stderr
-    assert "owner='analytics'" in (root / "dags/violations.py").read_text(encoding="utf-8")
+    assert 'default_args={"owner": "analytics"}' in (root / "dags/violations.py").read_text(encoding="utf-8")
 
 
 def _policy(config: PolicyConfiguration, check: str, policy_id: str = "AIR-TST-001") -> Policy:
@@ -400,6 +401,43 @@ def test_owner_payload_sets_existing_owner() -> None:
     assert payload.value == "platform"
     spans = fix_owner(source, payload)
     assert spans is not None
+    assert apply_spans(source, spans) == (
+        'from airflow import DAG\ndag = DAG(dag_id=\'x\', default_args={"owner": "platform"})\n'
+    )
+
+
+@pytest.mark.parametrize(
+    ("arguments", "value"),
+    [
+        ("owner='platform'", "platform"),
+        ("owner='nobody'", "analytics"),
+        ("owner=TEAM", "analytics"),
+        ("owner='platform', default_args={'owner': 'analytics'}", "platform"),
+        ("owner='nobody', default_args={'owner': 'platform'}", "platform"),
+    ],
+)
+def test_owner_payload_keeps_an_approved_owner_the_source_already_names(arguments: str, value: str) -> None:
+    payload = _single_finding(
+        RequiredOwnerConfig(allowed_values=["analytics", "platform"]),
+        "effective-owner",
+        f"from airflow import DAG\ndag = DAG('x', {arguments})\n",
+    )
+
+    assert payload is not None and payload.action is RemediationAction.SET_KWARG
+    assert payload.kwarg == "default_args"
+    assert payload.value == value
+    assert payload.hint == f'sets "owner": "{value}" in the default_args of this DAG and removes DAG(owner=...)'
+
+
+def test_owner_payload_keeps_an_argument_that_matches_the_pattern() -> None:
+    config = RequiredOwnerConfig(allowed_pattern="team-[a-z]+")
+
+    matching = _single_finding(config, "effective-owner", "from airflow import DAG\nDAG('x', owner='team-data')\n")
+    other = _single_finding(config, "effective-owner", "from airflow import DAG\nDAG('x', owner='nobody')\n")
+
+    assert matching is not None and matching.value == "team-data"
+    assert other is not None and other.action is RemediationAction.MANUAL
+    assert other.hint is not None and "move a compliant owner into default_args" in other.hint
 
 
 def test_tags_payload_is_manual_for_disallowed_values() -> None:
@@ -548,22 +586,179 @@ def test_owner_codemod_returns_none_without_dag_call() -> None:
     assert fix_owner("x = 1\n", payload.model_copy(update={"value": None})) is None
 
 
-def test_owner_codemod_uses_repr_for_generated_literals() -> None:
-    payload = RemediationPayload(
+def _owner_payload(value: str = "platform") -> RemediationPayload:
+    return RemediationPayload(
         fix_kind="required-owner",
         action=RemediationAction.ADD_OWNER,
-        kwarg="owner",
-        value='bad"owner',
+        kwarg="default_args",
+        value=value,
         target=RemediationTarget(line=2, column=0, enclosing="dag", node="dag-call"),
     )
-    source = "from airflow import DAG\ndag = DAG(dag_id='x')\n"
 
-    spans = fix_owner(source, payload)
 
+def _with_owner(body: str, value: str = "platform") -> str:
+    source = f"from airflow import DAG\n{body}\n"
+    spans = fix_owner(source, _owner_payload(value))
     assert spans is not None
     updated = apply_spans(source, spans)
-    assert "owner='bad\"owner'" in updated
     ast.parse(updated)
+    return updated.removeprefix("from airflow import DAG\n").removesuffix("\n")
+
+
+@pytest.mark.parametrize("value", ['bad"owner', "back\\slash", "two\nlines", "line\u2028separator", "Équipe 数据"])
+def test_owner_codemod_writes_a_double_quoted_literal_for_any_value(value: str) -> None:
+    updated = _with_owner("dag = DAG('x')", value)
+
+    call = cast("ast.Call", cast("ast.Assign", ast.parse(updated).body[0]).value)
+    assert ast.literal_eval(call.keywords[0].value) == {"owner": value}
+    assert updated.startswith("""dag = DAG('x', default_args={"owner": \"""")
+    assert updated.isprintable()
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (
+            "dag = DAG('x', owner='a', catchup=False)",
+            """dag = DAG('x', default_args={"owner": "platform"}, catchup=False)""",
+        ),
+        (
+            "dag = DAG('x', owner='a', default_args={'retries': 1})",
+            """dag = DAG('x', default_args={'retries': 1, "owner": "platform"})""",
+        ),
+        (
+            "dag = DAG('x', default_args={'owner': 'platform'}, owner='a', catchup=False)",
+            "dag = DAG('x', default_args={'owner': 'platform'}, catchup=False)",
+        ),
+        (
+            "dag = DAG('x', default_args={'owner': 'platform'}, owner='a',)",
+            "dag = DAG('x', default_args={'owner': 'platform'},)",
+        ),
+        (
+            "dag = DAG(\n    'x',\n    default_args={},\n    owner='a',  # team\n)",
+            """dag = DAG(\n    'x',\n    default_args={"owner": "platform"},\n    # team\n)""",
+        ),
+        (
+            "dag = DAG(\n    'x',\n    default_args={'owner': ('b')},\n    owner='a'\n)",
+            """dag = DAG(\n    'x',\n    default_args={'owner': ("platform")},\n\n)""",
+        ),
+        (
+            "ARGS = {}\ndag = DAG('x', default_args=ARGS, owner='a')",
+            """ARGS = {"owner": "platform"}\ndag = DAG('x', default_args=ARGS)""",
+        ),
+    ],
+)
+def test_owner_codemod_moves_the_dag_argument_into_default_args(body: str, expected: str) -> None:
+    assert _with_owner(body) == expected
+
+
+def test_owner_codemod_replaces_the_right_text_after_non_ascii_text_on_the_line() -> None:
+    body = "dag = DAG('é数据', default_args={'é数据': 'é', 'owner': 'a'}, owner='é数据', catchup=False)"
+
+    assert _with_owner(body) == "dag = DAG('é数据', default_args={'é数据': 'é', 'owner': \"platform\"}, catchup=False)"
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (
+            "dag = DAG(\n    'x',\n    schedule=None,  # by hand\n)",
+            """dag = DAG(\n    'x',\n    schedule=None,  # by hand\n    default_args={"owner": "platform"})""",
+        ),
+        (
+            "dag = DAG(\n    'x',\n    default_args={\n        'retries': 2  # transient\n    },\n)",
+            """dag = DAG(\n    'x',\n    default_args={\n        'retries': 2,  # transient\n"""
+            """        "owner": "platform"},\n)""",
+        ),
+        (
+            "dag = DAG('x', schedule=None,  # by hand\n)",
+            """dag = DAG('x', schedule=None,  # by hand\n    default_args={"owner": "platform"})""",
+        ),
+    ],
+)
+def test_owner_codemod_keeps_a_trailing_comment_beside_its_value(body: str, expected: str) -> None:
+    assert _with_owner(body) == expected
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        ("dag = DAG('x', owner=TEAM)", r"DAG\(owner=\.\.\.\) is computed"),
+        ("dag = DAG('x', default_args={'owner': TEAM})", r'default_args\["owner"\] is computed'),
+        ("dag = DAG('x', default_args={'owner': 'a', **BASE})", 'after "owner"'),
+        ("dag = DAG('x', default_args=None)", "not a dict literal"),
+        ("ARGS: dict = {}\ndag = DAG('x', default_args=ARGS)", "not one plain dict literal"),
+        ("ARGS = {}\nARGS = {}\ndag = DAG('x', default_args=ARGS)", "not one plain dict literal"),
+        ("from shared import ARGS\ndag = DAG('x', default_args=ARGS)", "not one plain dict literal"),
+        ("ARGS = {}\nfrom shared import *\ndag = DAG('x', default_args=ARGS)", "not one plain dict literal"),
+        ("ARGS = {}\ndef f(ARGS): pass\ndag = DAG('x', default_args=ARGS)", "not one plain dict literal"),
+        ("ARGS = {}\ndef f():\n    global ARGS\ndag = DAG('x', default_args=ARGS)", "not one plain dict literal"),
+        (
+            "ARGS = {}\nmatch x:\n    case {**ARGS}: pass\ndag = DAG('x', default_args=ARGS)",
+            "not one plain dict literal",
+        ),
+        ("ARGS = {**BASE}\ndag = DAG('x', default_args=ARGS)", "the check cannot read its entries"),
+    ],
+)
+def test_owner_codemod_refuses_what_it_cannot_edit_safely(body: str, reason: str) -> None:
+    with pytest.raises(CodemodRefusal, match=reason):
+        fix_owner(f"{body}\n", _owner_payload().model_copy(update={"target": None}))
+
+
+def _fix_owner_of(body: str, dag_line: int, value: str) -> str:
+    source = f"{body}\n"
+    payload = _owner_payload(value).model_copy(
+        update={"target": RemediationTarget(line=dag_line, column=0, enclosing=f"dag@{dag_line}", node="dag-call")}
+    )
+    spans = fix_owner(source, payload)
+    assert spans is not None
+    return apply_spans(source, spans).removesuffix("\n")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "ARGS = {}\nDAG('x', default_args=ARGS)\nTaskGroup('g', default_args=ARGS)",
+        "ARGS = {}\nDAG('x', default_args=ARGS)\nEmptyOperator(task_id='t', default_args=ARGS)",
+    ],
+)
+def test_owner_codemod_refuses_a_name_that_something_other_than_a_dag_receives(body: str) -> None:
+    with pytest.raises(CodemodRefusal, match="only DAG calls"):
+        _fix_owner_of(body, 2, "platform")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "ARGS = {'owner': 'platform'}\nDAG('a', default_args=ARGS)\nDAG('b', default_args=ARGS, owner='analytics')",
+        "ARGS = {}\nDAG('a', default_args=ARGS)\nDAG('b', default_args=ARGS, owner='analytics')",
+        "ARGS = {}\nDAG('a', default_args=ARGS, owner='platform')\nDAG('b', default_args=ARGS, owner='analytics')",
+    ],
+)
+def test_owner_codemod_refuses_shared_default_args_when_the_dags_ask_for_different_owners(body: str) -> None:
+    with pytest.raises(CodemodRefusal, match="do not ask for the same owner"):
+        _fix_owner_of(body, 3, "analytics")
+
+
+def test_owner_codemod_edits_shared_default_args_once_when_the_dags_agree() -> None:
+    body = "ARGS = {}\nDAG('a', default_args=ARGS, owner='platform')\nDAG('b', default_args=ARGS, owner='platform')"
+
+    first = _fix_owner_of(body, 2, "platform")
+    second = _fix_owner_of(first, 3, "platform")
+
+    assert second == "ARGS = {\"owner\": \"platform\"}\nDAG('a', default_args=ARGS)\nDAG('b', default_args=ARGS)"
+
+
+def test_owner_codemod_removes_the_argument_without_touching_an_already_correct_shared_dict() -> None:
+    body = "ARGS = {'owner': 'platform'}\nDAG('a', default_args=ARGS)\nDAG('b', default_args=ARGS, owner='bad')"
+
+    assert _fix_owner_of(body, 3, "platform") == body.replace(", owner='bad'", "")
+
+
+@pytest.mark.parametrize("body", ["DAGS = [DAG('a'), DAG('b')]", "a, b = DAG('a'), DAG('b')"])
+def test_owner_codemod_refuses_when_two_dag_calls_match_the_finding(body: str) -> None:
+    with pytest.raises(CodemodRefusal, match="more than one DAG call"):
+        _fix_owner_of(body, 1, "platform")
 
 
 def test_tags_codemod_extends_existing_list_and_rejects_non_list() -> None:
@@ -642,7 +837,7 @@ def test_run_fix_returns_empty_outcome_for_clean_repository(
         "from datetime import timedelta\n"
         "from airflow import DAG\n"
         "from airflow.providers.standard.operators.empty import EmptyOperator\n"
-        "dag = DAG(dag_id='clean', owner='platform', tags=['domain:data', 'owner'])\n"
+        "dag = DAG(dag_id='clean', default_args={'owner': 'platform'}, tags=['domain:data', 'owner'])\n"
         "task = EmptyOperator(\n"
         "    task_id='t', retries=2,\n"
         "    execution_timeout=timedelta(seconds=300), retry_delay=timedelta(seconds=60)\n"
@@ -870,7 +1065,9 @@ def test_patch_candidates_applies_findings_sequentially_with_distinct_anchors() 
 
     assert not residuals
     assert candidates == {
-        "dags/a.py": "from airflow import DAG\ndag = DAG(dag_id='x', owner='platform', tags=['domain:data'])\n"
+        "dags/a.py": (
+            "from airflow import DAG\ndag = DAG(dag_id='x', default_args={\"owner\": \"platform\"}, tags=['domain:data'])\n"
+        )
     }
 
 
@@ -1045,8 +1242,102 @@ def test_apply_quotes_generated_owner_literals_safely(
 
     assert outcome.applied_files == ["dags/violations.py"]
     updated = (root / "dags/violations.py").read_text(encoding="utf-8")
-    assert "owner='bad\"owner'" in updated
+    assert 'default_args={"owner": "bad\\"owner"}' in updated
     ast.parse(updated)
+
+
+_OWNED = 'default_args={"owner": "analytics"}'
+_TAGGED = 'tags=["domain:data", "owner:platform"]'
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        pytest.param(
+            f'from airflow.sdk import DAG\ndag = DAG("é数据", {_TAGGED}, description="Tägliche Übersicht")\n',
+            f'from airflow.sdk import DAG\ndag = DAG("é数据", {_TAGGED}, description="Tägliche Übersicht", {_OWNED})\n',
+            id="non-ascii-before-an-insert",
+        ),
+        pytest.param(
+            "from airflow.sdk import DAG\n"
+            f'dag = DAG("é", default_args={{"é": "é", "owner": "nobody"}}, owner="数据", {_TAGGED})\n',
+            f'from airflow.sdk import DAG\ndag = DAG("é", default_args={{"é": "é", "owner": "analytics"}}, {_TAGGED})\n',
+            id="non-ascii-before-a-replacement-and-a-removal",
+        ),
+        pytest.param(
+            f'from airflow.sdk import DAG\n\f\ndag = DAG("a", {_TAGGED})\n',
+            f'from airflow.sdk import DAG\n\f\ndag = DAG("a", {_TAGGED}, {_OWNED})\n',
+            id="form-feed",
+        ),
+        pytest.param(
+            f'from airflow.sdk import DAG\r\ndag = DAG(\r\n    "é", {_TAGGED}, description="für"\r\n)\r\n',
+            f'from airflow.sdk import DAG\r\ndag = DAG(\r\n    "é", {_TAGGED}, description="für", {_OWNED}\r\n)\r\n',
+            id="crlf",
+        ),
+        pytest.param(
+            f'\ufefffrom airflow.sdk import DAG; dag = DAG("é", {_TAGGED})\r\n',
+            f'\ufefffrom airflow.sdk import DAG; dag = DAG("é", {_TAGGED}, {_OWNED})\r\n',
+            id="byte-order-mark",
+        ),
+    ],
+)
+def test_owner_fix_lands_in_place_whatever_the_file_is_written_like(
+    build_repository: Callable[[Path], Path], tmp_path: Path, before: str, after: str
+) -> None:
+    root = build_repository(tmp_path)
+    target = root / "dags/violations.py"
+    target.write_bytes(before.encode("utf-8"))
+
+    outcome = run_fix(root, root / "policies/pack.yaml", apply=True)
+
+    assert outcome.residuals == []
+    assert target.read_bytes() == after.encode("utf-8")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "DAGS = [DAG('team-data'), DAG('b')]",
+        "dag = DAG('x', owner=TEAMS['team-data'])",
+        "dag = DAG('x', owner='team-data', **KW)",
+        "dag = DAG('x', owner='team-data', default_args=build())",
+        "ARGS = build()\ndag = DAG('x', owner='team-data', default_args=ARGS)",
+        "ARGS = {}\nDAG('a', default_args=ARGS)\nDAG('b', default_args=ARGS, owner='team-data')",
+        "ARGS = {**BASE}\ndag = DAG('x', owner='team-data', default_args=ARGS)",
+        "dag = DAG('x', owner='team-data', default_args={'owner': 'a', **BASE})",
+        "dag = DAG('x', owner='team-data', default_args={'owner': TEAM})",
+    ],
+)
+def test_owner_refusal_does_not_repeat_an_owner_written_in_the_source(body: str) -> None:
+    line = 3 if body.startswith("ARGS = {}\nDAG") else 2 if body.startswith("ARGS") else 1
+    payload = _owner_payload("team-data").model_copy(
+        update={"target": RemediationTarget(line=line, column=0, enclosing=f"dag@{line}", node="dag-call")}
+    )
+
+    with pytest.raises(CodemodRefusal) as refusal:
+        fix_owner(f"{body}\n", payload)
+
+    assert "team-data" not in str(refusal.value)
+    assert '"owner"' in str(refusal.value)
+
+
+def test_apply_leaves_a_shared_default_args_alone_when_another_dag_passes_with_a_different_owner(
+    build_repository: Callable[[Path], Path], tmp_path: Path
+) -> None:
+    root = build_repository(tmp_path)
+    source = (
+        "from airflow import DAG\n"
+        "ARGS = {'owner': 'platform'}\n"
+        "first = DAG('a', default_args=ARGS, tags=['domain:data', 'owner:platform'])\n"
+        "second = DAG('b', default_args=ARGS, tags=['domain:data', 'owner:platform'], owner='analytics')\n"
+    )
+    (root / "dags/violations.py").write_text(source, encoding="utf-8")
+
+    outcome = run_fix(root, root / "policies/pack.yaml", apply=True)
+
+    assert (root / "dags/violations.py").read_text(encoding="utf-8") == source
+    [residual] = outcome.residuals
+    assert "do not ask for the same owner" in residual.reason
 
 
 def test_cli_fix_apply_reports_residual_with_exit_one(build_repository: Callable[[Path], Path], tmp_path: Path) -> None:

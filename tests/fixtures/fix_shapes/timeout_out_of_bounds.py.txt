@@ -1,0 +1,8 @@
+from datetime import timedelta
+
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG
+
+with DAG("shape_timeout_out_of_bounds", default_args={"owner": "platform"}, tags=["domain:data", "owner:platform"]):
+    EmptyOperator(task_id="too_long", execution_timeout=timedelta(days=3))
+    EmptyOperator(task_id="unbounded", execution_timeout=None)

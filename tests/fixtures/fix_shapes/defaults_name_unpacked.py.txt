@@ -1,0 +1,10 @@
+from datetime import datetime
+
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG
+
+BASE = {"retries": 1}
+default_args = {**BASE, "start_date": datetime(2024, 1, 1)}
+
+with DAG("shape_defaults_name_unpacked", default_args=default_args, tags=["domain:data", "owner:platform"]):
+    EmptyOperator(task_id="start")

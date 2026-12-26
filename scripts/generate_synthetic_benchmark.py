@@ -35,7 +35,7 @@ SYNTHETIC_POLICY_IDS = frozenset(
 
 
 def _dag(name: str, *, owner: str | None = "platform", tags: bool = True) -> str:
-    owner_text = f', owner="{owner}"' if owner is not None else ""
+    owner_text = f', default_args={{"owner": "{owner}"}}' if owner is not None else ""
     tags_text = ', tags=["domain:data", "owner:platform"]' if tags else ""
     return f'from airflow import DAG\ndag = DAG("{name}"{owner_text}{tags_text})\n'
 
@@ -51,9 +51,9 @@ def _fixture(policy_id: str, index: int, violation: bool) -> tuple[str, str | No
         return _dag(name, tags=not violation), "missing-required-tags-v1" if violation else None
     if policy_id == "AIR-DET-003":
         timeout = 86401 if violation else 3600
-        return _dag(name) + (
+        return "from datetime import timedelta\n" + _dag(name) + (
             "from airflow.operators.empty import EmptyOperator\n"
-            f'EmptyOperator(task_id="task", dag=dag, execution_timeout={timeout})\n'
+            f'EmptyOperator(task_id="task", dag=dag, execution_timeout=timedelta(seconds={timeout}))\n'
         ), "timeout-above-maximum-v1" if violation else None
     if policy_id == "AIR-DET-004":
         retries = 6 if violation else 2
@@ -69,8 +69,9 @@ def _fixture(policy_id: str, index: int, violation: bool) -> tuple[str, str | No
     if policy_id == "AIR-DET-006":
         operator = "PythonOperator" if violation else "EmptyOperator"
         module = "airflow.operators.python" if violation else "airflow.operators.empty"
+        required = ", python_callable=print" if violation else ""
         return _dag(name) + (
-            f'from {module} import {operator}\n{operator}(task_id="task", dag=dag)\n'
+            f'from {module} import {operator}\n{operator}(task_id="task", dag=dag{required})\n'
         ), "forbidden-operator-v1" if violation else None
     raise ValueError(f"unsupported deterministic policy: {policy_id}")
 
@@ -86,7 +87,7 @@ def main() -> None:
         source_id="conformdag-synthetic-generator",
         kind="synthetic",
         url="https://github.com/parthmule28/conformdag",
-        revision="synthetic-deterministic-v2",
+        revision="synthetic-deterministic-v3",
         license={"name": "Apache-2.0", "url": "https://www.apache.org/licenses/LICENSE-2.0"},
         redistribution="redistributable",
         transformation=(
@@ -127,7 +128,7 @@ def main() -> None:
             )
     manifest = BenchmarkManifest(
         dataset_id="conformdag-synthetic-deterministic",
-        dataset_version="2026.08.1",
+        dataset_version="2026.12.1",
         license={"name": "Apache-2.0", "url": "https://www.apache.org/licenses/LICENSE-2.0"},
         policy_versions={policy.id: policy.version for policy in deterministic},
         policy_contract_hashes={policy.id: policy_contract_hash(policy) for policy in deterministic},

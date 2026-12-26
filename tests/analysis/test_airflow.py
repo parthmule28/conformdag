@@ -28,7 +28,7 @@ def test_direct_airflow_analysis_never_executes_source() -> None:
     model = _analyze(
         "raise RuntimeError('source must not execute')\n"
         "from airflow import DAG\n"
-        "dag = DAG(dag_id='x', owner='platform')\n"
+        "dag = DAG(dag_id='x', default_args={'owner': 'platform'})\n"
     )
 
     assert model.dags[0].owner == "platform"

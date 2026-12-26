@@ -1,6 +1,6 @@
 schema_version: '1'
 dataset_id: conformdag-synthetic-deterministic
-dataset_version: 2026.08.1
+dataset_version: 2026.12.1
 license:
   name: Apache-2.0
   url: https://www.apache.org/licenses/LICENSE-2.0
@@ -127,7 +127,7 @@ source_admissions:
 - source_id: conformdag-synthetic-generator
   kind: synthetic
   url: https://github.com/parthmule28/conformdag
-  revision: synthetic-deterministic-v2
+  revision: synthetic-deterministic-v3
   paths: []
   license:
     name: Apache-2.0
@@ -469,7 +469,7 @@ cases:
 - id: air-det-001-21
   fixture: fixtures/air-det-001/case-21.py
   fixture_sha256: 
-    956d0cb02297dbcbb03506e1db4b4f99a977e372d29605037cd4c59d74d6ee38
+    ed09a769ddf560889f36fffd3c6fc4105ee51e0963137c6b9ec49433c3b633ce
   policy_id: AIR-DET-001
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -485,7 +485,7 @@ cases:
 - id: air-det-001-22
   fixture: fixtures/air-det-001/case-22.py
   fixture_sha256: 
-    78357297bf5fef873f6def2a65d82729515b4428faed45cb7be779edcb83f2dd
+    429b8feb19de79b0736f2da7973ce62ca1fcd3fb95fa9e610eeebeca30ec0c42
   policy_id: AIR-DET-001
   source_id: conformdag-synthetic-generator
   label: valid
@@ -501,7 +501,7 @@ cases:
 - id: air-det-001-23
   fixture: fixtures/air-det-001/case-23.py
   fixture_sha256: 
-    e939b25c212b02e12bbca24b0beeb2daa1b2dfe7e7ae5401b07b06a9cff1e659
+    661cdb4cc1d996099106edadc9ce2c09e6a27fcab06b1759d09092fb9816c586
   policy_id: AIR-DET-001
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -517,7 +517,7 @@ cases:
 - id: air-det-001-24
   fixture: fixtures/air-det-001/case-24.py
   fixture_sha256: 
-    8fabcd4e13a983bdb47c240cd4db452448ccf08805bb3bbe42b3129aa18d6b66
+    c7768aff9311bed46b3c7c00a6c09ab6648e801a38276d9581e1cf1ee13acfdc
   policy_id: AIR-DET-001
   source_id: conformdag-synthetic-generator
   label: valid
@@ -533,7 +533,7 @@ cases:
 - id: air-det-001-25
   fixture: fixtures/air-det-001/case-25.py
   fixture_sha256: 
-    793fce1b540c8909d4190dc1a0248069cfc0d09a2872aa99b8ed0212ae55124f
+    d9389f000ba630d00ca39448e7b8889636390045dc8611817e1f09466630c8b0
   policy_id: AIR-DET-001
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -549,7 +549,7 @@ cases:
 - id: air-det-001-26
   fixture: fixtures/air-det-001/case-26.py
   fixture_sha256: 
-    896b41a22d537f341ef2e08a35f60191c878e57e3ee96d8ea65c7bec89f19141
+    dea8f63ad777fce7a11d1e96754fb91e5ad1b834ee4707a5d762381b2967d724
   policy_id: AIR-DET-001
   source_id: conformdag-synthetic-generator
   label: valid
@@ -565,7 +565,7 @@ cases:
 - id: air-det-001-27
   fixture: fixtures/air-det-001/case-27.py
   fixture_sha256: 
-    8eeb6dbc124207e315c69db7a9d03ff33e6ba8fc1dec483ed3667090c1e59a3b
+    b6e36551b62aed6e24d6523b2ccd35fd6cbbe71be7da498bbc04dc5372c172dd
   policy_id: AIR-DET-001
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -581,7 +581,7 @@ cases:
 - id: air-det-001-28
   fixture: fixtures/air-det-001/case-28.py
   fixture_sha256: 
-    7fd6118749d28cfc3b1768b6a246950db10b2793aeb307b1ccac061e9e6717e1
+    afcb8c95c6901d9eb24f47d748be343b4cf34ee5b328f606691591cf99711852
   policy_id: AIR-DET-001
   source_id: conformdag-synthetic-generator
   label: valid
@@ -597,7 +597,7 @@ cases:
 - id: air-det-001-29
   fixture: fixtures/air-det-001/case-29.py
   fixture_sha256: 
-    f3330090ad64fd0af5d6c6e2c37a494f41685b74b6ac1728b74487249247edfe
+    0bc33ced9ac01dc0676dc8df18c10ea3385dfd239f8bc882ae36deaa7575b6eb
   policy_id: AIR-DET-001
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -613,7 +613,7 @@ cases:
 - id: air-det-001-30
   fixture: fixtures/air-det-001/case-30.py
   fixture_sha256: 
-    5e19231b06798fc5800918eb78ba2e9e46f4d86db3370a66add04ac9c07d9645
+    f783ff9d77f615ddf8c230b659bc54be55ff0d9073f66a1a1e0cdecfad6c5cb6
   policy_id: AIR-DET-001
   source_id: conformdag-synthetic-generator
   label: valid
@@ -629,7 +629,7 @@ cases:
 - id: air-det-001-31
   fixture: fixtures/air-det-001/case-31.py
   fixture_sha256: 
-    021cd46a936691344b3574816b62a532e2e1acd5db143be7fbb8072c965ec2a9
+    394c319faca93b6bcd71a4eda6d0a7f6a97ba9416a29628efb81e745a93fdb3e
   policy_id: AIR-DET-001
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -645,7 +645,7 @@ cases:
 - id: air-det-001-32
   fixture: fixtures/air-det-001/case-32.py
   fixture_sha256: 
-    a1df2f76e1ae10dc4b28be491cbb4a57c30f5efafbb2acdabc3b550af5d4d7c0
+    bdb91e6020d34a65729f9253c0ea0deb19f5f2fc84b60f113dc5901d589b4661
   policy_id: AIR-DET-001
   source_id: conformdag-synthetic-generator
   label: valid
@@ -661,7 +661,7 @@ cases:
 - id: air-det-001-33
   fixture: fixtures/air-det-001/case-33.py
   fixture_sha256: 
-    27009d715f1f44ae6e564e7522d1a1fe315a7a44e4b532cbe381201ec839edc5
+    9f09e0fd95ede3aaa1745c60342bb7e0c5bdc7306f93d42f934e041f73585ade
   policy_id: AIR-DET-001
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -677,7 +677,7 @@ cases:
 - id: air-det-001-34
   fixture: fixtures/air-det-001/case-34.py
   fixture_sha256: 
-    a46a3e575cf7c79d2ef0b6e426fa3245a3262e3f1d14b07df231631dc1a54224
+    d6b1bdc651c7287fd565575c22a4332a2ee0588049de99ab1f7d9cc8fadd9278
   policy_id: AIR-DET-001
   source_id: conformdag-synthetic-generator
   label: valid
@@ -693,7 +693,7 @@ cases:
 - id: air-det-001-35
   fixture: fixtures/air-det-001/case-35.py
   fixture_sha256: 
-    3bfb2688ffea73df906a724896fe83480fc162d7b1a4e4f7de006835e058a541
+    9da5ed147ba1f466ed9023afc76bea1c9542c5520c74fa1ec44118bb82910ce1
   policy_id: AIR-DET-001
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -709,7 +709,7 @@ cases:
 - id: air-det-001-36
   fixture: fixtures/air-det-001/case-36.py
   fixture_sha256: 
-    3220b91156bf7a61e88883da8e73adff3caf37c4ce9e484d3a88d37f05d37543
+    7ebdde688af062fc72d42e37ddd24f19c7f09464c1f6499896f8c5bac34925dd
   policy_id: AIR-DET-001
   source_id: conformdag-synthetic-generator
   label: valid
@@ -725,7 +725,7 @@ cases:
 - id: air-det-001-37
   fixture: fixtures/air-det-001/case-37.py
   fixture_sha256: 
-    12a2f9a0823ffbb6eda735d1e515d063e98f45b975bf60e222042fbcb55d6c9c
+    086147bee23839988fed54a5a4aa696baa37e4b4002ee56ca97d02520c44f6a8
   policy_id: AIR-DET-001
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -741,7 +741,7 @@ cases:
 - id: air-det-001-38
   fixture: fixtures/air-det-001/case-38.py
   fixture_sha256: 
-    6e5a4cbc7aad32c72f47e821db09ec302f44cb9be96f6ee77223d004de216e99
+    ee25fd029e3d5753fb3b4a3b39c27200cffab0ab038e8e158dfbd91f41aa8309
   policy_id: AIR-DET-001
   source_id: conformdag-synthetic-generator
   label: valid
@@ -757,7 +757,7 @@ cases:
 - id: air-det-001-39
   fixture: fixtures/air-det-001/case-39.py
   fixture_sha256: 
-    5a3c8e031fa8560124cf22498e6447029547de86d47a6f7043e82b096263c2c5
+    55c43241221f7cdd8138a7fe0109e1bf391bd374c784f66b3d32e231d5b3ffd4
   policy_id: AIR-DET-001
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -773,7 +773,7 @@ cases:
 - id: air-det-001-40
   fixture: fixtures/air-det-001/case-40.py
   fixture_sha256: 
-    3ed52259b8ac420b8d6174305bfca4cc9624e7e690d2317001318becca61d045
+    6dc9dd9634cc17c98671d57c530e38a23668ac00460972f2c6a8b3409ec215f9
   policy_id: AIR-DET-001
   source_id: conformdag-synthetic-generator
   label: valid
@@ -789,7 +789,7 @@ cases:
 - id: air-det-002-01
   fixture: fixtures/air-det-002/case-01.py
   fixture_sha256: 
-    cdffe4e226b20cd74e0bfbfdd41c78210486e793b26ac7a18eedf08f8e359d1a
+    df6d12f9bb6272cfc848055a7ac8204437b8e76be44f4b37ce88fead5b2162d9
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: violation
@@ -805,7 +805,7 @@ cases:
 - id: air-det-002-02
   fixture: fixtures/air-det-002/case-02.py
   fixture_sha256: 
-    f3c24e62f15179d37d477f9fb531cc8576a229dab6b15ff2c72eb617ce555eda
+    6facd8d2ed3e07f3ac8835c0f04f8db290c9d49cca441455d38625cf918f16a8
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: violation
@@ -821,7 +821,7 @@ cases:
 - id: air-det-002-03
   fixture: fixtures/air-det-002/case-03.py
   fixture_sha256: 
-    0a00155d68cafeac41501c9aa48317b0ebcaeae2df4ae0e1723ef70224044973
+    3bcf80a46d18cb1e46769a488dd2bed47587cfdf89c652d6a763485242b13fa4
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: violation
@@ -837,7 +837,7 @@ cases:
 - id: air-det-002-04
   fixture: fixtures/air-det-002/case-04.py
   fixture_sha256: 
-    edeb517be8a575a719180f342c87ea3798a4c9d1ec2a044d46f6f9e041f890e5
+    b81a56f455fe69b7fe094ea3ed38e02cb56c31710d6e47b3946558a364eed7a0
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: violation
@@ -853,7 +853,7 @@ cases:
 - id: air-det-002-05
   fixture: fixtures/air-det-002/case-05.py
   fixture_sha256: 
-    171f8abcc9aaa38b12af7c15cacdcc9da9e688bb7a6f3104aa96f5edbda2f393
+    9cec7dc08b0629da63e8753de64692adbdf4abf714b944c9cb3bac89617927d2
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: violation
@@ -869,7 +869,7 @@ cases:
 - id: air-det-002-06
   fixture: fixtures/air-det-002/case-06.py
   fixture_sha256: 
-    db36d7755a6cf722fa2296ec3b6840bc2365fa12f909b90965ddee3e857b53dd
+    00cddfd62872a14fd79d88c451cbe82fc56638198b188e5da378bf4af8f36b85
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: violation
@@ -885,7 +885,7 @@ cases:
 - id: air-det-002-07
   fixture: fixtures/air-det-002/case-07.py
   fixture_sha256: 
-    b5c512441f7ef4e75f531ff5ba5c96a321feaefcf744b014a71fbb83fe668b1e
+    a4b3a62560bbc0a855cbe7abad95f93ca3a9d831d7a81bb1fc3dc117d48d6dcf
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: violation
@@ -901,7 +901,7 @@ cases:
 - id: air-det-002-08
   fixture: fixtures/air-det-002/case-08.py
   fixture_sha256: 
-    75ed1b1fa078b44a67690fb46c9608c0c37b9a53fb33225335527c442cae07cd
+    5ac4179f5adc027fe820d71d2edcfd1c0f25eb71b265f02e4ac8ed793fae92e4
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: violation
@@ -917,7 +917,7 @@ cases:
 - id: air-det-002-09
   fixture: fixtures/air-det-002/case-09.py
   fixture_sha256: 
-    74837959ccc75afc87e01d6184e00dbacd5fca7fae963c067ae8820b90cd46b1
+    756ea70a03ace1485287c1873f054e8f2462201ac2433927f602617ac10d9a04
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: violation
@@ -933,7 +933,7 @@ cases:
 - id: air-det-002-10
   fixture: fixtures/air-det-002/case-10.py
   fixture_sha256: 
-    4459da53b499661d60096110a4804452d48007ef2f5d67653746138a2c1040c7
+    cc4c0a672f1312e1dc964cd9d7fe6565ff38d035468b843261b64715f522b727
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: violation
@@ -949,7 +949,7 @@ cases:
 - id: air-det-002-11
   fixture: fixtures/air-det-002/case-11.py
   fixture_sha256: 
-    d1dc59861516734d2c5214de16397ab86a24d4a5e51ae1b36a02ec37f909c95c
+    dda300fd302667ddc4e00ca59c96da9c8c5cd2dbfea28d35305962933ab7cbe7
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: violation
@@ -965,7 +965,7 @@ cases:
 - id: air-det-002-12
   fixture: fixtures/air-det-002/case-12.py
   fixture_sha256: 
-    11cb3c32bd7938ab90492db8a7a9dae5009d40fb78324be3e630473adee5310a
+    f6b1264c095809386d8881e16bb84a4a323d410c0939a79d8a623bb476284b66
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: violation
@@ -981,7 +981,7 @@ cases:
 - id: air-det-002-13
   fixture: fixtures/air-det-002/case-13.py
   fixture_sha256: 
-    dcebda86105c3d9b2c31fa686e46f0d95ebdbf75d83c706a7c468dd83b6ecfb8
+    aafc2b06b2ff95a126038834004307f7495394b882fce23002e8242346112de8
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: violation
@@ -997,7 +997,7 @@ cases:
 - id: air-det-002-14
   fixture: fixtures/air-det-002/case-14.py
   fixture_sha256: 
-    e0b96ee07fbfaf46f9b6a6dfbf897633709b49a0e997cdb96f3e3eedabf937ec
+    6ab3d099f9c144f647b518e77bee355c66bdfad9b15c869ba99bcc51fffca0ed
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1013,7 +1013,7 @@ cases:
 - id: air-det-002-15
   fixture: fixtures/air-det-002/case-15.py
   fixture_sha256: 
-    31e0668e991dcb348e6280034e4d897d8bb8e651d013bde4a5e6bf05d113dfc6
+    bdfe847dcc207a4f98c95cb79dc86020ceea41b14113864894a7067a472bdadb
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1029,7 +1029,7 @@ cases:
 - id: air-det-002-16
   fixture: fixtures/air-det-002/case-16.py
   fixture_sha256: 
-    bd3bdcc9a723f9bd783795dfd1c9f12e251aa210e387e328d072e920aadea89b
+    f079d0d79d39fccd551fce0e8198fcaab3c975232223818a751b12d6205a3c6f
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1045,7 +1045,7 @@ cases:
 - id: air-det-002-17
   fixture: fixtures/air-det-002/case-17.py
   fixture_sha256: 
-    ce480c42f7d764be1b693dd029b1582f7267f01c0f6c2c53fbfc3e07b399969c
+    ff2d0b06c0b2fa8d44ef77dd827a4f97eb9c0c6b39aad7aa32ee19aadc912be6
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1061,7 +1061,7 @@ cases:
 - id: air-det-002-18
   fixture: fixtures/air-det-002/case-18.py
   fixture_sha256: 
-    9d006b200765364afb2d931c4f70a9ea012274fb2a23fbd2bf3c8926cb2e13e1
+    aa5954bc8389fa5d89da208cd71a010b356d3f7f0a9644b9bf96359cdca816e1
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1077,7 +1077,7 @@ cases:
 - id: air-det-002-19
   fixture: fixtures/air-det-002/case-19.py
   fixture_sha256: 
-    012eb3318229bfd395677125714f96360613c059793da955485eda895009188f
+    77889e5d541a4016842036c09111bf581919ab528d7a71955079db64a353da2f
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1093,7 +1093,7 @@ cases:
 - id: air-det-002-20
   fixture: fixtures/air-det-002/case-20.py
   fixture_sha256: 
-    267da54b37e9090b572204f3812cc431d40d7759f4504370dc5f6744db135c4c
+    15593797669e074ff95e172731518a841592084be2ff4d68415021b0e963635b
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1109,7 +1109,7 @@ cases:
 - id: air-det-002-21
   fixture: fixtures/air-det-002/case-21.py
   fixture_sha256: 
-    4d03f89c94860e4e4d941ea18b2fd16fa07064e0f11a9fba63733ed90ce8450c
+    c511528c27a32f7fc3f0ee4bdb8aa64e5eafb604f4a03dee9d4e8e7e676b147f
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -1125,7 +1125,7 @@ cases:
 - id: air-det-002-22
   fixture: fixtures/air-det-002/case-22.py
   fixture_sha256: 
-    b215323feb96099210cfad932f3659740894dee0e519c02f423038108ea975b9
+    3949ff70ab14f8a6926b39a1e460d13dd8a2af869e62ea94fb4d7336a4787fae
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: valid
@@ -1141,7 +1141,7 @@ cases:
 - id: air-det-002-23
   fixture: fixtures/air-det-002/case-23.py
   fixture_sha256: 
-    2a7bb8ef26fd53396f5a8a676292e9c6294d40c7e91e9f62f224afe5ccbb61bb
+    a95f76cffd332863fdbbc75a156484515fe1e01cf06bd63b721b59c21b3bc9ac
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -1157,7 +1157,7 @@ cases:
 - id: air-det-002-24
   fixture: fixtures/air-det-002/case-24.py
   fixture_sha256: 
-    bdc0d16506e7afadf4b4dffa91b11d3989906d302aee2685d478099eeb23d4cc
+    05192182ca3a72d31cd73bc30e9664949ef0858edfaf04daa62acd33760ca26b
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: valid
@@ -1173,7 +1173,7 @@ cases:
 - id: air-det-002-25
   fixture: fixtures/air-det-002/case-25.py
   fixture_sha256: 
-    430c849586b56ad4786a4af15e2fbee916bcf11a02c30ff31cec733a9310fc18
+    9e8413fbdbbcd2d0f7b2baf6ee0ca848c146a981d4152a0c0fc2b971b9e0de60
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -1189,7 +1189,7 @@ cases:
 - id: air-det-002-26
   fixture: fixtures/air-det-002/case-26.py
   fixture_sha256: 
-    2b1d4ed3cfeb5583a1928351e7429f7421100e6651d04ecd567b231e019f4878
+    f11ed4c2904a78657eeb70e413b00f4aa98603493c669354ac59c37a20ce7787
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: valid
@@ -1205,7 +1205,7 @@ cases:
 - id: air-det-002-27
   fixture: fixtures/air-det-002/case-27.py
   fixture_sha256: 
-    bdb38a1d1e108f282198bf8c2f7c27008d94a019d3963cc19436e22c6fa690e9
+    6bddc66ee3f1cfea0744610761bf7022a12da9fad9d4d8c3c31fe6da3964b306
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -1221,7 +1221,7 @@ cases:
 - id: air-det-002-28
   fixture: fixtures/air-det-002/case-28.py
   fixture_sha256: 
-    0ae7e9fa3422709bf9ac569d6c454c29b3e57b0ca732048e56a2d609fe68a33b
+    601ecf10c5476006b9f2f56a132b420b202f11fa02405b8b88572e098ad80454
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: valid
@@ -1237,7 +1237,7 @@ cases:
 - id: air-det-002-29
   fixture: fixtures/air-det-002/case-29.py
   fixture_sha256: 
-    8f936a737652dcbb3115c10e011897bc9ea73ea09710624efecbcabd68dba469
+    9c7d7503a11aefcdf2e45a6647fce05a3742f0adeef35b78ce5e777328b0a950
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -1253,7 +1253,7 @@ cases:
 - id: air-det-002-30
   fixture: fixtures/air-det-002/case-30.py
   fixture_sha256: 
-    7ef675089d2e84e8e6d674c550dd778ce7aac3780f43d97b8fe8390f3829e075
+    66ad5b9ec60d3a38639a53b210aac8fec07c12fe3bbf82816c74697318d2db42
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: valid
@@ -1269,7 +1269,7 @@ cases:
 - id: air-det-002-31
   fixture: fixtures/air-det-002/case-31.py
   fixture_sha256: 
-    41962d0f096aa1d2409bae3adf66e3d846035c36fa405c55fd6ece95222bfd3c
+    f07e5fb5fdcc68b44dbaedf9bb0c58d2b0a75876f52566b247c54b7475536c58
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -1285,7 +1285,7 @@ cases:
 - id: air-det-002-32
   fixture: fixtures/air-det-002/case-32.py
   fixture_sha256: 
-    3412db2a4639e1e36f2d7d4aca15603b4b7d913fd080b7f9f7356edb6d1d877e
+    6ecef60b584356e03ab31a2366ca5e2f5a9665397b5a116ae98aea7281ef2753
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: valid
@@ -1301,7 +1301,7 @@ cases:
 - id: air-det-002-33
   fixture: fixtures/air-det-002/case-33.py
   fixture_sha256: 
-    537c58285f51504f44632e9c9e93ff396db53cbcb5eda74cf3fd6eb72ff5b489
+    885751891625700902fdac867fd366d30e508ddd8c41f2fcf0fc72d115983c45
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -1317,7 +1317,7 @@ cases:
 - id: air-det-002-34
   fixture: fixtures/air-det-002/case-34.py
   fixture_sha256: 
-    742d827d47e7606e64efb2fb4fdd8ee8dac840502adede9017fd5d4b45cf7b35
+    ae28aadc43664b9d698e0ebc2017ff063a9078567e8c0c5749c17d8a7babe226
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: valid
@@ -1333,7 +1333,7 @@ cases:
 - id: air-det-002-35
   fixture: fixtures/air-det-002/case-35.py
   fixture_sha256: 
-    db03ff9b269e0a9cbfcec8bdf4856634bb94fdb91f16095f510f1d93d1217777
+    a2e3a57c544130c4933ca2be8b876211d5e0b11cc4590af42300efab2ebfb739
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -1349,7 +1349,7 @@ cases:
 - id: air-det-002-36
   fixture: fixtures/air-det-002/case-36.py
   fixture_sha256: 
-    885d2057ebdcbb9db2e5fbbc5efe97c3629762a16846964c41988b15e1494115
+    9ae8be6a98a0bc6b6e3df8174266caef884a9b5265e4d42faba224b717bf7f2c
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: valid
@@ -1365,7 +1365,7 @@ cases:
 - id: air-det-002-37
   fixture: fixtures/air-det-002/case-37.py
   fixture_sha256: 
-    96ddf914299f55fa5b8bce1da10a97737388c5dec4d70f96b81ec64a1dffd3ad
+    d1bcaad8828c8ae3db44c653662c0be3b4d1a6f70823a3e77f9c1fbf8ff4faa1
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -1381,7 +1381,7 @@ cases:
 - id: air-det-002-38
   fixture: fixtures/air-det-002/case-38.py
   fixture_sha256: 
-    b6e5af788699c7e3e64479f13c1cac782c2e5d735681e939b0b9c3a40430d181
+    285793f61996cdfa7b4a2e8b95c6299ad9320ce30f51247a8792ed16bac5b4eb
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: valid
@@ -1397,7 +1397,7 @@ cases:
 - id: air-det-002-39
   fixture: fixtures/air-det-002/case-39.py
   fixture_sha256: 
-    443e50095448013d7a49ed71be061f95f8ec4d4969f0cc54f45fb7c87705071a
+    5f2a48f2a21e72e184811d40391e139c37cfcd7b773088783ca7e1128fd0fff3
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -1413,7 +1413,7 @@ cases:
 - id: air-det-002-40
   fixture: fixtures/air-det-002/case-40.py
   fixture_sha256: 
-    91c1e42002b3f9331875ad9c689a6b0d554cfff914a6208520f57a85ec3cf2a3
+    aa178a8853116f31a8257309877c07850c734e598ee80fe8678ef3e66c188dc2
   policy_id: AIR-DET-002
   source_id: conformdag-synthetic-generator
   label: valid
@@ -1429,7 +1429,7 @@ cases:
 - id: air-det-003-01
   fixture: fixtures/air-det-003/case-01.py
   fixture_sha256: 
-    0f72c6ce6489ca5c180d71b7e8b44a4cc541d1b6dd814f73975705bc67a7c160
+    215fdd02edc20153848b42022faa5279ae82340f41c1a9ff37984111ac06e417
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1445,7 +1445,7 @@ cases:
 - id: air-det-003-02
   fixture: fixtures/air-det-003/case-02.py
   fixture_sha256: 
-    6ba65b55ee5923fd99a2e6b14c7fa99e7f0864555df073c6f499424709f65c85
+    56b39125f10ceb8ee744eddfbf76406bd7af726c5aaf850a59f4adcfeab61407
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1461,7 +1461,7 @@ cases:
 - id: air-det-003-03
   fixture: fixtures/air-det-003/case-03.py
   fixture_sha256: 
-    6b56cd4aa906c3aed5a324d9c3d4044e1c94ba384e45719a5cb63f3f404ffc09
+    50637364f9edcc0a45067efc987e425d15200b37eb6ace81ae1c3a2df6a4f7f2
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1477,7 +1477,7 @@ cases:
 - id: air-det-003-04
   fixture: fixtures/air-det-003/case-04.py
   fixture_sha256: 
-    83ed2b77d7a510cd9c8d0b401c38e5355e7b941066fcd56ce4b33d1db5e0ea6b
+    c6042a8dc0041e0938829a72b1ec5175e343219b1a1bc02a25e9f6f5f9591f87
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1493,7 +1493,7 @@ cases:
 - id: air-det-003-05
   fixture: fixtures/air-det-003/case-05.py
   fixture_sha256: 
-    0854245bd833fa40127deb13e89467444cd3cc69808ae9725bb412cebf9d5096
+    4fe56b98d19e4bf4d974e90350cbf3c1144556337bbb9e722e86a572d7159978
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1509,7 +1509,7 @@ cases:
 - id: air-det-003-06
   fixture: fixtures/air-det-003/case-06.py
   fixture_sha256: 
-    a972e5066fefc2be7b5101c146c56fa4f4f7560d97c1d1a0ed81517e0e735e0c
+    a7e5f68ea72f7dc652d8d592cdf03de1a058e2da0fe18d6597fbb20114c70376
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1525,7 +1525,7 @@ cases:
 - id: air-det-003-07
   fixture: fixtures/air-det-003/case-07.py
   fixture_sha256: 
-    be259428547df6ed69f7c3014b0a00c8d9927495c04d7168d19db6c6ccf40de6
+    100f1c4d546e5ea8710d53cd5e2bb062fb6b6303b162f1705b698fc57c939215
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1541,7 +1541,7 @@ cases:
 - id: air-det-003-08
   fixture: fixtures/air-det-003/case-08.py
   fixture_sha256: 
-    3dd9402812c0c11e94ac999beffb4c79a32d7bd29bd9928d7245a65d467993a0
+    8cb57f82ee75d3ab1fefa1fba29b8c635ad1960913f8e60539343dbe0394dcd6
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1557,7 +1557,7 @@ cases:
 - id: air-det-003-09
   fixture: fixtures/air-det-003/case-09.py
   fixture_sha256: 
-    a3c485b068bf8e2aa432675050d928c067b11f1c5305d5c88650a2362b36db0f
+    fea594916e612db00d1742ee9bab5df5089c984fa8a648af846af5c74b7168b9
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1573,7 +1573,7 @@ cases:
 - id: air-det-003-10
   fixture: fixtures/air-det-003/case-10.py
   fixture_sha256: 
-    3c3dd243c029803ade33ce061f0ea3a3ebeee81b4eac2832ea9a6165ab0119f1
+    386b9bcbbb0fc1eaa1d52070f9b65594b92a6aaa739a392da3343fb0fd63b9a2
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1589,7 +1589,7 @@ cases:
 - id: air-det-003-11
   fixture: fixtures/air-det-003/case-11.py
   fixture_sha256: 
-    5bda9913b2c7f3cff9f46e556da5b0d0e6159bec7e2f79fda278baa9c2b0fdfc
+    37ceaadc064ab1a2807785466fea001e34455575cce370468577cda8594d625b
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1605,7 +1605,7 @@ cases:
 - id: air-det-003-12
   fixture: fixtures/air-det-003/case-12.py
   fixture_sha256: 
-    1314eda0119ffb1d011fc1feba54eb210cdce918ef83ec477c49ad54fec24e08
+    c358e93efff20e150f37030918f7033857b8ee6cf9fbcb6211bcaf950c8aa056
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1621,7 +1621,7 @@ cases:
 - id: air-det-003-13
   fixture: fixtures/air-det-003/case-13.py
   fixture_sha256: 
-    2635727774fcb8ed16f16437a6e81f761f3fc0891956b4088066e1b9ae59e175
+    71e8b32be7d3f3bb907698fece885f74ae52ce3a79d11c39f0f6cc8936775384
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1637,7 +1637,7 @@ cases:
 - id: air-det-003-14
   fixture: fixtures/air-det-003/case-14.py
   fixture_sha256: 
-    71a470f0c9377a35c481c2652f133ae06ac04601b445c53c63953c59c3b045d5
+    eb31c930e73ae910ed904e32b785d25000f69764be6d717dc860a31b92a453dd
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1653,7 +1653,7 @@ cases:
 - id: air-det-003-15
   fixture: fixtures/air-det-003/case-15.py
   fixture_sha256: 
-    ddfe4b977b16fc21f32cbf5c83fe10951684ef3e84b9f0e754a467ff19693f4c
+    9991982493e7bb7373e599b39bb1f87cade56fa66ca10a0007ca6a7939a8ad9c
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1669,7 +1669,7 @@ cases:
 - id: air-det-003-16
   fixture: fixtures/air-det-003/case-16.py
   fixture_sha256: 
-    4ec1a153fc36f09fc68ea05ab954720d32db202a4a4a16c443f1d04dabd6a09d
+    2c9c79aee520a280ae09ff139621aa4c13bc6e257d8eff2f271a063245236130
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1685,7 +1685,7 @@ cases:
 - id: air-det-003-17
   fixture: fixtures/air-det-003/case-17.py
   fixture_sha256: 
-    d211142319be22dfcdfbadbcc80de92fee7573bbf56791ac75a9c72f48bf046a
+    068e7da9234fa49256c0c34a4bfdd0636ad6bc22d7fb756578129cb4dd776bb7
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1701,7 +1701,7 @@ cases:
 - id: air-det-003-18
   fixture: fixtures/air-det-003/case-18.py
   fixture_sha256: 
-    f92011582d84153b81ed7f5db5e6c73c2988b05791c929e50639dfdbc4721931
+    d98711f189c67b711342bb88ac2bae3b50bcf35cf28ca0ea235f72133fbce8eb
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1717,7 +1717,7 @@ cases:
 - id: air-det-003-19
   fixture: fixtures/air-det-003/case-19.py
   fixture_sha256: 
-    d9c75dc8306373be0ac0788511e4ce16685689e59c6f397c1eb8f41e9a9e1319
+    94e9dd614913cc5addd341073a8d40be0cb0cfa4dc02dda4797854df87691ad2
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1733,7 +1733,7 @@ cases:
 - id: air-det-003-20
   fixture: fixtures/air-det-003/case-20.py
   fixture_sha256: 
-    3d3aadabef1a863e65804731aa6966763e3526a5526353570fc0f6ffd9d5c5f2
+    931e41104683156115769897fd82a873a208c25249c0f357e31693edc2ee2059
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: violation
@@ -1749,7 +1749,7 @@ cases:
 - id: air-det-003-21
   fixture: fixtures/air-det-003/case-21.py
   fixture_sha256: 
-    9e1485be391d45898daaf5643956daf8dfcd315f668f5cc4bb043e62f21103fe
+    8a064c8bef06861c7c01c9cbd7a306862d540c6ba3d85b095da7dc7097fa228b
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -1765,7 +1765,7 @@ cases:
 - id: air-det-003-22
   fixture: fixtures/air-det-003/case-22.py
   fixture_sha256: 
-    cbb199cec0d14b5f966487a3dcdfcf51aacc6ff51976968ab25803c83b89fc23
+    12e6ab6078415c1c6077e7fefa47bf0e847bc892d1db181d3470ef726bc71854
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: valid
@@ -1781,7 +1781,7 @@ cases:
 - id: air-det-003-23
   fixture: fixtures/air-det-003/case-23.py
   fixture_sha256: 
-    a824716c7ba4d344c0fb11decc960d8b0a3b52374bd2768aa7315ce14222f5ca
+    7b77f69b1651456345c613f1339e1293e88f3f0595b6253b1a1fe67aa816612a
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -1797,7 +1797,7 @@ cases:
 - id: air-det-003-24
   fixture: fixtures/air-det-003/case-24.py
   fixture_sha256: 
-    6dd0616f6056b8a7184cff704a5b8b91f2f15d6162afa843eb6a49c1c40086dc
+    32551ddb339cf98415d07e5a503c05c5de744b9949c71a3feb3e3e106d1eb5e2
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: valid
@@ -1813,7 +1813,7 @@ cases:
 - id: air-det-003-25
   fixture: fixtures/air-det-003/case-25.py
   fixture_sha256: 
-    d2874f28db3e84697287476acf333f2f0c66fa3c9b01f0fa1ffe421d14f0d63b
+    0d0c78c45a3fab9ace2a20845d56c5eea1d0fe4f34b115dd59e7e06c90808ede
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -1829,7 +1829,7 @@ cases:
 - id: air-det-003-26
   fixture: fixtures/air-det-003/case-26.py
   fixture_sha256: 
-    400a2b6b325b561025d8ddf03898d11c0b5569cd74ac7d609e5b03714b624b43
+    ec45bdbdde82e9a3eb72cfe9e2236ce78bf4999060478e116c49c07ea1631778
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: valid
@@ -1845,7 +1845,7 @@ cases:
 - id: air-det-003-27
   fixture: fixtures/air-det-003/case-27.py
   fixture_sha256: 
-    745fc82f999dfc7e496328e337c7a29c90dc5542ed5dabd330950f38352e5c3a
+    22c61efb65eaf659cf6d74f96a7392faf8142e699efc69e18cedbc9d24f40e08
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -1861,7 +1861,7 @@ cases:
 - id: air-det-003-28
   fixture: fixtures/air-det-003/case-28.py
   fixture_sha256: 
-    791a1990efba9bb6287f2f6d204fd61c9a3d0d81abf67756ccb13feda0a05d62
+    527555f91b39f0149c25e6d549f6a1385857d10c0387a1cf848489b38d1476d0
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: valid
@@ -1877,7 +1877,7 @@ cases:
 - id: air-det-003-29
   fixture: fixtures/air-det-003/case-29.py
   fixture_sha256: 
-    501f2b6ff33ec4608bb74e857815fbc16cb586f66113695a018efe5727c3ecb3
+    af03374c64305ce293c1b00d14c53f0226075eb137a356dec9174047795208ff
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -1893,7 +1893,7 @@ cases:
 - id: air-det-003-30
   fixture: fixtures/air-det-003/case-30.py
   fixture_sha256: 
-    65e3902ae29b8ca98ae76a2f56f8a01b0cd75f0268c99730df2fca3363cdcc3e
+    06c9197ab02e04d1b77b1c57f0712ad804cbafcfe82498ad0195156595ba4758
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: valid
@@ -1909,7 +1909,7 @@ cases:
 - id: air-det-003-31
   fixture: fixtures/air-det-003/case-31.py
   fixture_sha256: 
-    ca42304a71c15b66b6f70d81ecc85fd4b8cd4b93adb0e280c4bf11795dcc8f6c
+    05cb5f9736d886ca836c4f1957fc3b6b132ddb834dae842d6a5087983dd097db
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -1925,7 +1925,7 @@ cases:
 - id: air-det-003-32
   fixture: fixtures/air-det-003/case-32.py
   fixture_sha256: 
-    8736d0b62b0017537fdb774a8d20582b1e549e096714a7cdf84fe223f232c5df
+    d3804a623028716452c8b9ee7463f7780f131f578a68b83d3c0d6b47513ea736
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: valid
@@ -1941,7 +1941,7 @@ cases:
 - id: air-det-003-33
   fixture: fixtures/air-det-003/case-33.py
   fixture_sha256: 
-    d9a3e15692d5649b7e912ee82bd563941da7f67c71b00e41786afb328014e8de
+    a1bcbb61a1a73a9f13958684b1fb270bab4f0ae40401193a143a4e84b4ec9884
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -1957,7 +1957,7 @@ cases:
 - id: air-det-003-34
   fixture: fixtures/air-det-003/case-34.py
   fixture_sha256: 
-    bbbbf131b98a6e920195d6646a7b2575f2ed6fe6f129b05d4932b182d9b81cce
+    db92f50d07dd77397a8df6d25c684ca01574e0457f6bd307464bcd05870d57f6
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: valid
@@ -1973,7 +1973,7 @@ cases:
 - id: air-det-003-35
   fixture: fixtures/air-det-003/case-35.py
   fixture_sha256: 
-    fa821f41c4085f0432195ae8d4a4da7651e257ac886028760aecbde6b92ee291
+    ad07d03cbf88a938011d621d9bb2165529a2c29c1729e653a794162e79c91741
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -1989,7 +1989,7 @@ cases:
 - id: air-det-003-36
   fixture: fixtures/air-det-003/case-36.py
   fixture_sha256: 
-    2ea799f33dbea5636f3e0a132f0d4cfc03da73df76e1b224f00d45b25fb290b6
+    ff7974fb66c19acfb87c944207a22fb13c0c198206ed3a15d025d2a579ff346c
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: valid
@@ -2005,7 +2005,7 @@ cases:
 - id: air-det-003-37
   fixture: fixtures/air-det-003/case-37.py
   fixture_sha256: 
-    0cfe24fe17db9c8df8cc369beda525885846e6b01bd015fc541c29030b818c0a
+    31e6c45b3e047389d25c80b6ad0586841685e62e8e89b397bd4948fdfcd2015a
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -2021,7 +2021,7 @@ cases:
 - id: air-det-003-38
   fixture: fixtures/air-det-003/case-38.py
   fixture_sha256: 
-    652ae2f764530ab2d51201668f891cdc98e7e1d3e20164f3e97461ebd698a40c
+    c05b4712958a58f1b24e2d136621acb69df886b1c6d9584944659449668ec93e
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: valid
@@ -2037,7 +2037,7 @@ cases:
 - id: air-det-003-39
   fixture: fixtures/air-det-003/case-39.py
   fixture_sha256: 
-    34cc8d966b7f54d41d50ba0a5ee1299daebd1fd99a5461a30ffa17bc549a3caf
+    2927baf1b47a6241213c795a71c61385c7b11a1a6cbca9d0744f36feb030c605
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -2053,7 +2053,7 @@ cases:
 - id: air-det-003-40
   fixture: fixtures/air-det-003/case-40.py
   fixture_sha256: 
-    e0564396b6bb1a9d943ecff69a255abe475c990dbb7139b72742563c5253738d
+    273807e11c5fd980a095b7b43c337694a22a6bb6c48c79e6448598c0453427d2
   policy_id: AIR-DET-003
   source_id: conformdag-synthetic-generator
   label: valid
@@ -2069,7 +2069,7 @@ cases:
 - id: air-det-004-01
   fixture: fixtures/air-det-004/case-01.py
   fixture_sha256: 
-    c8ad682b7d9be004b2bae29abb1fb04eb3db57bb64d80ff8d03d84020a73b20f
+    4cc19f23fc00e0f431f01d39a19bf7f033d3ca13bc9af540811459a3ea41627a
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2085,7 +2085,7 @@ cases:
 - id: air-det-004-02
   fixture: fixtures/air-det-004/case-02.py
   fixture_sha256: 
-    e8e1aee83c644b78dcfac3f9f9286591e1928038beb652d93ec7ca757ecd8f5a
+    9268348e94490e2ed5d18dfa13f91688eee696dc73d798aec680e11cdf8c984e
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2101,7 +2101,7 @@ cases:
 - id: air-det-004-03
   fixture: fixtures/air-det-004/case-03.py
   fixture_sha256: 
-    68fa527e1bf8a0b2642685f5b20044330f61a45863d95eb92b6a3fb6686c3779
+    1bafeacc16ae80291aa2533f638c476a50018876a617036df3f19eacebb438c2
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2117,7 +2117,7 @@ cases:
 - id: air-det-004-04
   fixture: fixtures/air-det-004/case-04.py
   fixture_sha256: 
-    d3ea809a23091815cb1d7756f84606a8d39d715f4cd8d99ff78166752034bae0
+    b4979cbecc84a1bcbdd7996f20ef06270ef641e54d2b0b12badc3b2905fa8279
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2133,7 +2133,7 @@ cases:
 - id: air-det-004-05
   fixture: fixtures/air-det-004/case-05.py
   fixture_sha256: 
-    b0047d4113c078aa4f2581ec7b3c4087347802ac355a84db91bbaed34a8f85f9
+    e269962ef5e502cff8110c4985acab6c2d6c42f9790a3d4d4e0f22cc595b61bc
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2149,7 +2149,7 @@ cases:
 - id: air-det-004-06
   fixture: fixtures/air-det-004/case-06.py
   fixture_sha256: 
-    8a04ebe0ebc93d814eec6022d307c2779bd9126dde9484f223fb2bb501d44d68
+    015fdfe9f39f59f6b200a29b295d6640eef7bb1c8e4d0a3362fb55ddf4e5c245
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2165,7 +2165,7 @@ cases:
 - id: air-det-004-07
   fixture: fixtures/air-det-004/case-07.py
   fixture_sha256: 
-    bd0de40920088a302bc9bfffc2566f9c6bdbcf4e342e4b8a77268c1980f8d278
+    d5f2ec5877795a6799848ea8e9d52b104d0dcaa373adc2e4f14b02d35fdeec3f
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2181,7 +2181,7 @@ cases:
 - id: air-det-004-08
   fixture: fixtures/air-det-004/case-08.py
   fixture_sha256: 
-    a699f52adc72cea52241bfe7f56c217c6462bef0d4462a94161b82ea19d756f9
+    864884d188c6f62b04022f8b2623286672ca44e3d47a10ce4ff6acc939fea010
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2197,7 +2197,7 @@ cases:
 - id: air-det-004-09
   fixture: fixtures/air-det-004/case-09.py
   fixture_sha256: 
-    4b64da1aec74931c0496ce3e9be17b814779cab95899c009484e0a15813e959e
+    5197463f03b2c7ba269cb802cefbc292864c7c532d83d5c6bd75cd6b3fd3d9f5
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2213,7 +2213,7 @@ cases:
 - id: air-det-004-10
   fixture: fixtures/air-det-004/case-10.py
   fixture_sha256: 
-    b149068857d3f343a2fd388dc70616b1f47d7005288c4e6c7bd0a4e6e0d90ed0
+    ec7f0447321d871d714e8a780f3a140fe3c6395b1e878b7ea88e9500dd09f1bc
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2229,7 +2229,7 @@ cases:
 - id: air-det-004-11
   fixture: fixtures/air-det-004/case-11.py
   fixture_sha256: 
-    dc5dd88fe97f78ee0082f2028c6838be51b73df531abdbdeb70b4fbf67f7c344
+    4d2dc7a90aade99178669707233240fac087559072d9f765c3a9641f99c7100d
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2245,7 +2245,7 @@ cases:
 - id: air-det-004-12
   fixture: fixtures/air-det-004/case-12.py
   fixture_sha256: 
-    ba3a12a7e06d76394ae2fb01be6748d3dfbd091721b34a0147433e7793e95372
+    0c2b11fb0a649d033067b2873bf8263cd727759246af941b7e9c44f6435b27c8
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2261,7 +2261,7 @@ cases:
 - id: air-det-004-13
   fixture: fixtures/air-det-004/case-13.py
   fixture_sha256: 
-    09becf04f962cbfc29202913ee66077c7a1db984e8fd4aac24778cc3ecd8994f
+    3183e9802d929ff3f45571404c8e0a65fa4295ddf7754a90360905aa5d3f7ddb
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2277,7 +2277,7 @@ cases:
 - id: air-det-004-14
   fixture: fixtures/air-det-004/case-14.py
   fixture_sha256: 
-    e127ea8abd747d47a3863b4213f6e3a0a800250cedc40b1036ace5e2ff8c39e0
+    e1bc7fb73222152fd6d463e403c725c7be0c23ecb1b629db6f78c83366eb795b
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2293,7 +2293,7 @@ cases:
 - id: air-det-004-15
   fixture: fixtures/air-det-004/case-15.py
   fixture_sha256: 
-    cbec8bae83041e5090645a620762a1931da9df999be324713a01dfba3cd911bc
+    362d29daacf3365a2aa98c0cf26e864fab1c1ee85670a41c682e946a599d3d2b
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2309,7 +2309,7 @@ cases:
 - id: air-det-004-16
   fixture: fixtures/air-det-004/case-16.py
   fixture_sha256: 
-    afed620466547ebf0586f7a40caed3265d3c475165bbd2e0c56a16bbe43c648e
+    0b3babcee5d779aa4f6f18a5bff1254aec404d25b3ad360e7ebc42524dcd32d5
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2325,7 +2325,7 @@ cases:
 - id: air-det-004-17
   fixture: fixtures/air-det-004/case-17.py
   fixture_sha256: 
-    d948c052a32e3be6fe3d3d73a4948a3d56ecbb104971e2e5f3dd239d0e0486fc
+    047cd9a7362f1caf0dd145d5b579819d792af611b4d3b7fc7c0a6fc3c3c611c6
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2341,7 +2341,7 @@ cases:
 - id: air-det-004-18
   fixture: fixtures/air-det-004/case-18.py
   fixture_sha256: 
-    8d89bc6f69ef9cebdf90433ba5236617ead9830485a17c85c0273b77103f40cc
+    43bb1561e709ed9a316da7709875f2fb1a2ce7d82f9c10ad975f1016657b62c8
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2357,7 +2357,7 @@ cases:
 - id: air-det-004-19
   fixture: fixtures/air-det-004/case-19.py
   fixture_sha256: 
-    f7a7bfbe90e669b8838735ff4ef2a6af9b0ba1b2defd21b7b059e29f624a08aa
+    7fa482c0a728dc06be1ef642b45f114c6e343986bcc0602eeabe79d6af6e9212
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2373,7 +2373,7 @@ cases:
 - id: air-det-004-20
   fixture: fixtures/air-det-004/case-20.py
   fixture_sha256: 
-    ff6276a6845ac1fb05fa5adef75f8814ba6a880366e8569a8f0643513f4ff78c
+    59afd7308880b5968a28d8c30536ddec1eaa4b21600a5a8ab2d0e790e2e42385
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2389,7 +2389,7 @@ cases:
 - id: air-det-004-21
   fixture: fixtures/air-det-004/case-21.py
   fixture_sha256: 
-    70ba3c21a348abfdaec578d526bda55d2f7e48f6d9230f538369f178884acea3
+    edc2af64d926e61ac92bda81a0a188956185cd984986d2a939055af06f9b98d0
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -2405,7 +2405,7 @@ cases:
 - id: air-det-004-22
   fixture: fixtures/air-det-004/case-22.py
   fixture_sha256: 
-    4e79d7b26da0976b82907f7a7bb36711678fe12d9234ecb2024859460c2b62db
+    dc1629baa03b1091e1cd4e7594b29b16164e574a400dbd36e324126a79be116e
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: valid
@@ -2421,7 +2421,7 @@ cases:
 - id: air-det-004-23
   fixture: fixtures/air-det-004/case-23.py
   fixture_sha256: 
-    56ee8f54b5d95b91ed216f4dbd29f6599c33d352bef036926bbba2c0fc6d4469
+    d1a8842a71939df240661e072e22d87b70b3a12fbc5f122f2ed41a0cddc7d6f8
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -2437,7 +2437,7 @@ cases:
 - id: air-det-004-24
   fixture: fixtures/air-det-004/case-24.py
   fixture_sha256: 
-    f1bd4395b186673e40d9cfc6f53ae47c4c5276940e5526c8c2cec0d81b3bb8bd
+    ba2bbfc79d8226e45d61e5916ef05528fad1a2a38238c9fc16aefe26b28aea93
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: valid
@@ -2453,7 +2453,7 @@ cases:
 - id: air-det-004-25
   fixture: fixtures/air-det-004/case-25.py
   fixture_sha256: 
-    f1efbfbe66b17de9cc28b927d55ca5081f4eb42e529ce2dc97ee11affeda9092
+    23eb7f5ed45060ca026e942a3f0dffbb5df37dc45f29977de9dc86dc7d0531f5
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -2469,7 +2469,7 @@ cases:
 - id: air-det-004-26
   fixture: fixtures/air-det-004/case-26.py
   fixture_sha256: 
-    191ecf3039fedcbe1a7a9f958735953a783e33a87e5eb835f2a879fd0d3af1d3
+    b2cdaba68b0c8b83eb880a9a3ad0cc426963983226626e59e6c709ad99d64ba7
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: valid
@@ -2485,7 +2485,7 @@ cases:
 - id: air-det-004-27
   fixture: fixtures/air-det-004/case-27.py
   fixture_sha256: 
-    c409d324dbedd886331fcbce02b2cbed8c31490aec9ef141c78d9b74b8693d2a
+    974ab0332a9c0967501aa78b06d1d6c6666a4dfa5de89611dec7367aeb362af4
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -2501,7 +2501,7 @@ cases:
 - id: air-det-004-28
   fixture: fixtures/air-det-004/case-28.py
   fixture_sha256: 
-    6c7b2c1a7d1e7334a15c159459de96c52af0bdd1bfde37eab12079969bde4480
+    434f6fc625693ec5399b5f13f26571bc3ce3622922aba082208f478b692eff5f
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: valid
@@ -2517,7 +2517,7 @@ cases:
 - id: air-det-004-29
   fixture: fixtures/air-det-004/case-29.py
   fixture_sha256: 
-    4b0382c4f64d288a21e4f46de0455387de0a8c5a4cf0c03de3c55281c62d12a6
+    ecf82287ef22eb6991fd2b56628313babb89348a548c5aa3bbb509292378472f
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -2533,7 +2533,7 @@ cases:
 - id: air-det-004-30
   fixture: fixtures/air-det-004/case-30.py
   fixture_sha256: 
-    d72193eecedfe1b73a9317c8d0c8da476f48079062c1564ea130667fc91126b7
+    425a233e0bd6507bebc573b45aa6acceee837728a0c4b0b0454f854b58da68a0
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: valid
@@ -2549,7 +2549,7 @@ cases:
 - id: air-det-004-31
   fixture: fixtures/air-det-004/case-31.py
   fixture_sha256: 
-    1410ad80200f39709babf318f33e4c8b2594c54b3cab71698e19bdc82c0e22be
+    d6300543500c1a0ce2d100616d400ac597efe20b8cc953e6be111cbc7ee19f41
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -2565,7 +2565,7 @@ cases:
 - id: air-det-004-32
   fixture: fixtures/air-det-004/case-32.py
   fixture_sha256: 
-    4a5d2246f034e0e1589cb3486c6010149b6d4f843c25a3542d5e32adca139a12
+    b48e37c6ef2bdff94dd3e5100db126a91c094a85a91e01ec7f6f02c1ba7a049b
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: valid
@@ -2581,7 +2581,7 @@ cases:
 - id: air-det-004-33
   fixture: fixtures/air-det-004/case-33.py
   fixture_sha256: 
-    b42b6a46c5231b5d86678fbbfd379b30f9d48310099199e839e5f035e2204f33
+    2ed9bc7342f3613dff87c8eab820c7bd126d6ce15ef70345802d536c165955cf
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -2597,7 +2597,7 @@ cases:
 - id: air-det-004-34
   fixture: fixtures/air-det-004/case-34.py
   fixture_sha256: 
-    0f6b1c34ec5af25846c0ca7cab84269c76228e3a374218289dde344ca1da3c87
+    16e8f4d72b7b784796bfb546fe4b3ae627121cd0eff47cbcd9a288e5ef1aa50c
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: valid
@@ -2613,7 +2613,7 @@ cases:
 - id: air-det-004-35
   fixture: fixtures/air-det-004/case-35.py
   fixture_sha256: 
-    391453144229b191425a9122a15e4bd75b2a6535270b4264fbc4424b55d6683e
+    c83d7175aff9dde9553be87fca0d61256ba8a55f2473e74456a51182f13e5a38
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -2629,7 +2629,7 @@ cases:
 - id: air-det-004-36
   fixture: fixtures/air-det-004/case-36.py
   fixture_sha256: 
-    12bf02af163c413d226f2c7ea00ab11e2132781869c56d7ca66d0c73230fa9ee
+    08674a0154d1d188170c92e167c4dd0b730912be604a9cfe2a5c0773ecdf2f3e
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: valid
@@ -2645,7 +2645,7 @@ cases:
 - id: air-det-004-37
   fixture: fixtures/air-det-004/case-37.py
   fixture_sha256: 
-    3a0087802749a288451d32671048e53c1c3ce8c62494a9eaebc1fc10a699175e
+    c6ed15e32296f0e83d277c517f215ce44c6184c7c7470f5d6ceda1071f21c76d
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -2661,7 +2661,7 @@ cases:
 - id: air-det-004-38
   fixture: fixtures/air-det-004/case-38.py
   fixture_sha256: 
-    326370860efc3b13d32fd9353892a5566235e73372314bccbec4407422b66155
+    afb3f2fd971fa97470678de52bf234f58711b9123b3155227fc9a25bd3d527f2
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: valid
@@ -2677,7 +2677,7 @@ cases:
 - id: air-det-004-39
   fixture: fixtures/air-det-004/case-39.py
   fixture_sha256: 
-    301fa869c63b0e3aa38bb6f274cf8f401feff6c03eb42ba51c9bc5dd8d52ef8a
+    96e84b8311f817eb68b59da1d4c4bad7895ffa4d28c7e105768c21fc3d8dcfd0
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -2693,7 +2693,7 @@ cases:
 - id: air-det-004-40
   fixture: fixtures/air-det-004/case-40.py
   fixture_sha256: 
-    cad103c8a55152334070514e3fb04f6b580616384637378ecc13dfb33ef8f85c
+    8a4871bdd06bfbceee6955cb8c33a4b4fa03fc1faf8e84d67424284fc3d34ad7
   policy_id: AIR-DET-004
   source_id: conformdag-synthetic-generator
   label: valid
@@ -2709,7 +2709,7 @@ cases:
 - id: air-det-005-01
   fixture: fixtures/air-det-005/case-01.py
   fixture_sha256: 
-    0f60010c536c2e21ca0d55544010499f3156d53311ccf5d07edced56c1c707ca
+    76008280ed7aa89866f4c37c79348429ec459b91466ed4f16422fb4b0c64a573
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2725,7 +2725,7 @@ cases:
 - id: air-det-005-02
   fixture: fixtures/air-det-005/case-02.py
   fixture_sha256: 
-    c7ec14f4d152b470a1043104136d1c5839e7da55e69d792f9429cab47d9f8e03
+    0909dbf9f03aff9c033601f3e3d4cb17790f01a07f1a7288128b73a473e17fbe
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2741,7 +2741,7 @@ cases:
 - id: air-det-005-03
   fixture: fixtures/air-det-005/case-03.py
   fixture_sha256: 
-    c542e85a36719879eddc699642756eb54e62ce54a284d97833015e06f61e0b88
+    f380c49699b1d233a4185ff3a48a7d94b7e06c0bb417075e0dc5e27fd060d1b5
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2757,7 +2757,7 @@ cases:
 - id: air-det-005-04
   fixture: fixtures/air-det-005/case-04.py
   fixture_sha256: 
-    2faa87b3e7614997867a1e5856736756e392a864baaa4bb7c77f172ebf282804
+    5c2cd5d09de29a57d2d5b6799ce326691f4e1372e0b02e48f60c5f6825a84581
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2773,7 +2773,7 @@ cases:
 - id: air-det-005-05
   fixture: fixtures/air-det-005/case-05.py
   fixture_sha256: 
-    8363f1e5cd7785e3af1ed61e80df3bf63d98a3470bb88e83ac559e0fdc7e7240
+    662926a05948e7e6a9f144f2bcd6e421e87a56c9e66821107d24ec6c9f153839
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2789,7 +2789,7 @@ cases:
 - id: air-det-005-06
   fixture: fixtures/air-det-005/case-06.py
   fixture_sha256: 
-    77011dafdd7595ad426f2f3ba92ce156ed0710dccef9b489467a5f8176f7d139
+    5cbaae8aca1d688c3b8184fa45c20cc0ea7e8f829076af1667bac5abb34b83d9
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2805,7 +2805,7 @@ cases:
 - id: air-det-005-07
   fixture: fixtures/air-det-005/case-07.py
   fixture_sha256: 
-    9c22a0523350250bd93bfc4aafe805a45d6340ac9db33c1dc3e820acaaf5e511
+    96912911ac015a3adffa29c9bd050e4a52bbbd1ebe52bd74062ec85a3b298679
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2821,7 +2821,7 @@ cases:
 - id: air-det-005-08
   fixture: fixtures/air-det-005/case-08.py
   fixture_sha256: 
-    9fb58b06f1b64a820b45609ee5feca89e2dd952fafd6807d06b052f599d595ad
+    995536401a9e7e663d9aaa406b03a687266d219265c07b4be09a6fc87f9b6f6a
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2837,7 +2837,7 @@ cases:
 - id: air-det-005-09
   fixture: fixtures/air-det-005/case-09.py
   fixture_sha256: 
-    6a9a0bf3f4f4ca1a93127ab1eaba451074b007243b06b87b02f21d53d395c35e
+    cbcfabc0ffad8eee664eb07f56f05e6ce486a7a8ec453b9916c80e7f1dcd8c42
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2853,7 +2853,7 @@ cases:
 - id: air-det-005-10
   fixture: fixtures/air-det-005/case-10.py
   fixture_sha256: 
-    a2dd1959f90f2cad1a118d2849ed1437a5c1c0d459b82319fc549b216ca0398b
+    65fb3845cd8bb1c0df3b46ac7210f25e1a81100e615611ff4260f30c08e28eac
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2869,7 +2869,7 @@ cases:
 - id: air-det-005-11
   fixture: fixtures/air-det-005/case-11.py
   fixture_sha256: 
-    599bb4c881f2e43315a068066ceb29d92913a888af3c61fd9f5b547a9b598130
+    fdf9336b29b93856ca32084db31aaae70622e925b3bb0024763c9a36a2873290
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2885,7 +2885,7 @@ cases:
 - id: air-det-005-12
   fixture: fixtures/air-det-005/case-12.py
   fixture_sha256: 
-    431886562cbf0b805e65a941b11ed1abaad552def090c9a1f9284025b1de62db
+    5d124627776bd907696a4492783c01c48a5b5df7eb2f627ab0151ceb1ce59c58
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2901,7 +2901,7 @@ cases:
 - id: air-det-005-13
   fixture: fixtures/air-det-005/case-13.py
   fixture_sha256: 
-    193f04e063e0e09944aa3e4a929c32ec0a12e3de3f0d46275d102031e7a17ada
+    b770668dcf79657ac2c6efe0154cc427008f949d0c186990d4d949da12a7bd17
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2917,7 +2917,7 @@ cases:
 - id: air-det-005-14
   fixture: fixtures/air-det-005/case-14.py
   fixture_sha256: 
-    d982f8aa95989b830a0ec65247f57439dbf09df2b725eb470a63aca8b61e1671
+    cb41edb3fd66c23b871018794d6aa4dcdafa761cddc5119332ac50b946986618
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2933,7 +2933,7 @@ cases:
 - id: air-det-005-15
   fixture: fixtures/air-det-005/case-15.py
   fixture_sha256: 
-    59699ce9a858ae257c98c80a01d5b99ddd4a4498cbecb942783fcd5c6468368f
+    6add9705d19fae073e48b7629cc3d72f255d7b9ef0e9215b2c857041fb442786
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2949,7 +2949,7 @@ cases:
 - id: air-det-005-16
   fixture: fixtures/air-det-005/case-16.py
   fixture_sha256: 
-    8e66f94ec7a70b733c0435597a6f598a7da420db04e6b5ce48079377b1e2b42c
+    d80d9f760e9bc08bce221480cf73bccdd35f0f0c29b5ddc2819024d7ccb897fe
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2965,7 +2965,7 @@ cases:
 - id: air-det-005-17
   fixture: fixtures/air-det-005/case-17.py
   fixture_sha256: 
-    2ef9e2b86b218cdeafc370a1e463faae4786b0ed596c5d2b5b724f89c907a422
+    5bd4f73534ea455b663c23361727b98388691e64c535fa5c4edbe8da66994ced
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2981,7 +2981,7 @@ cases:
 - id: air-det-005-18
   fixture: fixtures/air-det-005/case-18.py
   fixture_sha256: 
-    9fe5cd3490293c2bdf906d5a164da70333dac755c3f4a51f3005470898079585
+    69d4b65a424f6fc6f0b0cdcf0cc7e8eeb2fb20e19c6e51c157ef7ab315dd250d
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: violation
@@ -2997,7 +2997,7 @@ cases:
 - id: air-det-005-19
   fixture: fixtures/air-det-005/case-19.py
   fixture_sha256: 
-    4878e13f3c2fcbdd8786d093a3983134d736c9d69cdcb248127721f2bf5d711d
+    b646ccca829b96dc63c1153b1e8eb1ea05f081fd29264e4cee2048fc348ac304
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: violation
@@ -3013,7 +3013,7 @@ cases:
 - id: air-det-005-20
   fixture: fixtures/air-det-005/case-20.py
   fixture_sha256: 
-    6673bced8d523eed33747bba067c1b0daa1a15e3db4c635eddf5bcf805dec1c4
+    0770eeb39718c16888f345890a77dd494b61a80ff2081cbcd269896bebb7a596
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: violation
@@ -3029,7 +3029,7 @@ cases:
 - id: air-det-005-21
   fixture: fixtures/air-det-005/case-21.py
   fixture_sha256: 
-    275f4bff24addba2e5c40b187fec073f7a8684df89695b690cf931e9a7cc59d0
+    bd7eccf752d02a5eb8a1ef6ed4babf4dfd8b1d4d03a1c594dd17f4cf6e9ffbf7
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -3045,7 +3045,7 @@ cases:
 - id: air-det-005-22
   fixture: fixtures/air-det-005/case-22.py
   fixture_sha256: 
-    f8a588f665d45ba603cfbc66e2f9fabb68f0d1084019676a5fae1c759f5ceeac
+    32b9bb64235d47c311b396d106b266f833efe162be6a7f2fb354babbaa9d1da7
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: valid
@@ -3061,7 +3061,7 @@ cases:
 - id: air-det-005-23
   fixture: fixtures/air-det-005/case-23.py
   fixture_sha256: 
-    f7fe2d96499d8cb9f7a931b9f4969190e8b9b4abdf69e97abfbe5b35431964f6
+    c6795de1de99c0c4fe4e7def2c6bde300bfb4e6fc872c3f59d8d491b5d1ccf51
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -3077,7 +3077,7 @@ cases:
 - id: air-det-005-24
   fixture: fixtures/air-det-005/case-24.py
   fixture_sha256: 
-    1a619a17706b1129875ebe77a7a4c911ead7b4e37034e3d1afad6b5b8d93e5a7
+    cf356fbea6bf1de220e80d3f6dbf38bbd50d59eb5a7b23e704fc5faaed5a6267
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: valid
@@ -3093,7 +3093,7 @@ cases:
 - id: air-det-005-25
   fixture: fixtures/air-det-005/case-25.py
   fixture_sha256: 
-    71ab0779619aecd0ed133944c5e507f9d6b642e4b8af629d8c7ddd255648a8f2
+    eb19e71f2ce02ecd41fb7ae7d28426ced95b8a2749e39509dff8abc7291a88ed
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -3109,7 +3109,7 @@ cases:
 - id: air-det-005-26
   fixture: fixtures/air-det-005/case-26.py
   fixture_sha256: 
-    7c13fbf3fe9bdd37c1a0a49672541b1a8759faacdf6e7a5cdbb7b8ae5eef8785
+    8d0a3cbd3bb0fac321a5f8f90a4f1089898be92457170ad1abf75d4a2d15c721
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: valid
@@ -3125,7 +3125,7 @@ cases:
 - id: air-det-005-27
   fixture: fixtures/air-det-005/case-27.py
   fixture_sha256: 
-    93e7911bfd131ac20573489d9d8ad26b05f4969b1104370c27cd539abea9f17b
+    5c2ea505033714fcd872f7b63c70308e1aad46fb53030596b81e801c2ba9905d
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -3141,7 +3141,7 @@ cases:
 - id: air-det-005-28
   fixture: fixtures/air-det-005/case-28.py
   fixture_sha256: 
-    6e0bf0d30cda77b1c4c7b971912caf54a2a976a95dbc35d2bae1e0bb34609d04
+    5f2a660c3a5555fa8053f4234f25609c3c87f395554c5220d9adfe8d310ce29f
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: valid
@@ -3157,7 +3157,7 @@ cases:
 - id: air-det-005-29
   fixture: fixtures/air-det-005/case-29.py
   fixture_sha256: 
-    9ae8f37dd552dd58aa00a671dde0900ed05c68b0ba4bc8c201ed479e7c940969
+    155e3c4caf6ed5515979ada7b971d3ca43c94c87ed33d44ab27848257c2ee3e8
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -3173,7 +3173,7 @@ cases:
 - id: air-det-005-30
   fixture: fixtures/air-det-005/case-30.py
   fixture_sha256: 
-    0ca18b210c38b3f17cd10e59e40db2d4b4a651a689b3bd356441cb8fff141046
+    c18e13c375c6a718c0ea08298e1c202f5bec801938d77f1f228436308c5a114d
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: valid
@@ -3189,7 +3189,7 @@ cases:
 - id: air-det-005-31
   fixture: fixtures/air-det-005/case-31.py
   fixture_sha256: 
-    06ecd669f0000f7742ebd3b2a004ad2a56c5363a47fad2da0b4e47d055d7ff03
+    d4fe5b97fd77311d1b7d2c5e14205163b1130ccbd1ce9b7d5f721b3142a02acd
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -3205,7 +3205,7 @@ cases:
 - id: air-det-005-32
   fixture: fixtures/air-det-005/case-32.py
   fixture_sha256: 
-    96202ff310b37b4221526fe6743ee5ca12757a7db61bd7926d4fcd53c23445d0
+    7399db61626427e9596b49ee591bf44e684feaa610ff9c79d74e7e997ab34e7b
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: valid
@@ -3221,7 +3221,7 @@ cases:
 - id: air-det-005-33
   fixture: fixtures/air-det-005/case-33.py
   fixture_sha256: 
-    236ed2ae344b8420409737b88ad2e8a21aef55b28ab6567f9deb431c1635afcc
+    0619b3217d506f1d7f19b82612ee58476b42a10548185c8223e1ac665a6fb875
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -3237,7 +3237,7 @@ cases:
 - id: air-det-005-34
   fixture: fixtures/air-det-005/case-34.py
   fixture_sha256: 
-    7f585f54ebedc372269d0f9fac32a5011c817ee28317bab02f617e46401951a7
+    8299e1486ae3f6ed4c78a8ff5d1772ed9d41104e6298854ce4d654fc8d83a707
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: valid
@@ -3253,7 +3253,7 @@ cases:
 - id: air-det-005-35
   fixture: fixtures/air-det-005/case-35.py
   fixture_sha256: 
-    852d31f6d7da63ee8979083b14c72200dbd9b17aabdde682261554ffcfd1d63f
+    57cbf71dafc2eee913a0d1e45bfdd8febd35c24e0970bd8a2f4412d40b393ca3
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -3269,7 +3269,7 @@ cases:
 - id: air-det-005-36
   fixture: fixtures/air-det-005/case-36.py
   fixture_sha256: 
-    5f825fb202958bc371f4a4ad6101075f2879e9885100c960fbf8e85dd88e2272
+    243557b394ccf63eb44e5b4d4d639fe97396a492e886bc1b4b34be7318515b91
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: valid
@@ -3285,7 +3285,7 @@ cases:
 - id: air-det-005-37
   fixture: fixtures/air-det-005/case-37.py
   fixture_sha256: 
-    1c9bb63c7b1c7173a0e0baf8fe267a0b9f1d5fc3355148829a5ec6e539a40010
+    54b4837ca6e5a5cc765a506ab578dc9633e5cb14abb01057c27e5f7542c87b04
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -3301,7 +3301,7 @@ cases:
 - id: air-det-005-38
   fixture: fixtures/air-det-005/case-38.py
   fixture_sha256: 
-    0cb639dab45ae9f1b66c08475e2405d255c28111d80e0c66200ffb55f1eb56c0
+    81d66d32f2dbd617df5a4783b3de3a4c6cb8b429ab1b038137b42eb5cc13d48c
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: valid
@@ -3317,7 +3317,7 @@ cases:
 - id: air-det-005-39
   fixture: fixtures/air-det-005/case-39.py
   fixture_sha256: 
-    dccb3f1efcdb1174cea26a2db8885bb3ae9e2af8ec76cadbb88a835c8fd7fcaf
+    3e79c8eb4940ac824c154dc1820d1b88d631387974897fc7bd3f3101401edf00
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -3333,7 +3333,7 @@ cases:
 - id: air-det-005-40
   fixture: fixtures/air-det-005/case-40.py
   fixture_sha256: 
-    3a945449e82df3f58c7fe8ec134502076c45005ae72358dc20b5b3bca86c341f
+    db01328eeb00908c42a7a98ac393eeb57389b54fb888b1574107c6f8abc17be2
   policy_id: AIR-DET-005
   source_id: conformdag-synthetic-generator
   label: valid
@@ -3349,7 +3349,7 @@ cases:
 - id: air-det-006-01
   fixture: fixtures/air-det-006/case-01.py
   fixture_sha256: 
-    09a6588fc2984de45dc292e88970d32bf4ed32b24c6829ebbc9dc176c07ddb7b
+    7c989350161c5a41e9f0c23285282086cfbf1f801fc83df0e7694e29c61aeeb3
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: violation
@@ -3365,7 +3365,7 @@ cases:
 - id: air-det-006-02
   fixture: fixtures/air-det-006/case-02.py
   fixture_sha256: 
-    cf7de9c53c33bfbc22ff23155b96fb33fc02dec368d7f79bf4535939b3aa739c
+    40a4b6e13dc2a2929c9de43b0c3abc293488ae3207cac59a5ea8f13d87af09b1
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: violation
@@ -3381,7 +3381,7 @@ cases:
 - id: air-det-006-03
   fixture: fixtures/air-det-006/case-03.py
   fixture_sha256: 
-    34d16acd42027dfd8eccca4185eafcc0ffc9a2da85b87749dbe726f9145ee112
+    08fa8ed3ef361d5512476ffc56a24cb53de09abe7a4ee0e549913dff23f05dbe
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: violation
@@ -3397,7 +3397,7 @@ cases:
 - id: air-det-006-04
   fixture: fixtures/air-det-006/case-04.py
   fixture_sha256: 
-    d5254e172698bd62dd7a53d1513dacd569b3fcedd0cf98f24f43cee2823651cf
+    73ff3cdc9489e74c8806e0bfaff323288888a16e8f7f623f194d9d0384c062ad
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: violation
@@ -3413,7 +3413,7 @@ cases:
 - id: air-det-006-05
   fixture: fixtures/air-det-006/case-05.py
   fixture_sha256: 
-    9b8d42578de4ac4e9fcb9180c1dbd20caa6bfbb027f69e159327683a4e664768
+    32856f9b6f52ac7cd93598e319ac0c1b985f110155181b1d8450a9c85c9808f9
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: violation
@@ -3429,7 +3429,7 @@ cases:
 - id: air-det-006-06
   fixture: fixtures/air-det-006/case-06.py
   fixture_sha256: 
-    541068150a8a33cf4971cd2494c16dff03f2e06c4b203bdfeb46df07d6ce198a
+    c40ff67acdf69650c4bbb49d2d540e9d135632f5a8093cfe37de404aab1fe029
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: violation
@@ -3445,7 +3445,7 @@ cases:
 - id: air-det-006-07
   fixture: fixtures/air-det-006/case-07.py
   fixture_sha256: 
-    4eab205216841c70aa6e164176ee7ddcc05d57c2250f5fd211d2f6bbdddbd332
+    912474462128eba7163dc2aafb3d1540f19f48b850e39ae4c3bcdff047c0707e
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: violation
@@ -3461,7 +3461,7 @@ cases:
 - id: air-det-006-08
   fixture: fixtures/air-det-006/case-08.py
   fixture_sha256: 
-    b60c5c798a2867a5b4eaacaa0cc0f5af60ee903d4d09f57e102cb3bde254552b
+    7c5ee0f91b506104e6be2819f31d12e6b69620cc90454a14fd17aad53079bfe8
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: violation
@@ -3477,7 +3477,7 @@ cases:
 - id: air-det-006-09
   fixture: fixtures/air-det-006/case-09.py
   fixture_sha256: 
-    937b21385f24ef358e5973c41b884cc5bb933d6c7fb992564474c1b9e7395256
+    bccb48fbf3e5a794bfde5a548e9d0fc63a62126805df0ac1c4da583a87bf4433
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: violation
@@ -3493,7 +3493,7 @@ cases:
 - id: air-det-006-10
   fixture: fixtures/air-det-006/case-10.py
   fixture_sha256: 
-    d1b0f3a93a6683cb4636519b9ac9841b04d61ac9d46d87f17921316d496c0eb2
+    7d07a2023c9e08ffe0bb6756fc392b168d49259c372b32f767c7a87f0b28141f
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: violation
@@ -3509,7 +3509,7 @@ cases:
 - id: air-det-006-11
   fixture: fixtures/air-det-006/case-11.py
   fixture_sha256: 
-    c3463b9e8c629aca47d710c4d393161df206abe4b47897a57baacdf327785a63
+    ba824d92718dac57177390ce315f8bbf8d04ad33e82273b1827c963943a54aa8
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: violation
@@ -3525,7 +3525,7 @@ cases:
 - id: air-det-006-12
   fixture: fixtures/air-det-006/case-12.py
   fixture_sha256: 
-    f29bdc9dd8a214376ec8233d0a8c5d48332eaa26ba83d249e68e4c76db967ed6
+    c436c60b1d02606709462b63f58e8cf69206bd6c63fbef23621bb069c93a525d
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: violation
@@ -3541,7 +3541,7 @@ cases:
 - id: air-det-006-13
   fixture: fixtures/air-det-006/case-13.py
   fixture_sha256: 
-    f8b3750b1f3c89ec74d8b7d99320de31ca8fe000370a9111159df80cdd603138
+    7b7ac4a052e13be3f1a3d82e04aeaa8d9af77fd4c732060e71f160625878d2ae
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: violation
@@ -3557,7 +3557,7 @@ cases:
 - id: air-det-006-14
   fixture: fixtures/air-det-006/case-14.py
   fixture_sha256: 
-    0345031aef09cafc50c335cd24fb44842efb2bc00d5ca6387ae6b1709a382e18
+    8c908b2042f0bf50b26940bb197454076667b3a184919207ff045a37ae1a185b
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: violation
@@ -3573,7 +3573,7 @@ cases:
 - id: air-det-006-15
   fixture: fixtures/air-det-006/case-15.py
   fixture_sha256: 
-    b75429a0ad465a2d5b0de962193638298bc3ba4fd135c437a4920c331d938a27
+    19a6b552e3f7d5f60962c41f1a5b81bb2ea95e611aef5dd1d0787e8afc8964fd
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: violation
@@ -3589,7 +3589,7 @@ cases:
 - id: air-det-006-16
   fixture: fixtures/air-det-006/case-16.py
   fixture_sha256: 
-    5a28da25929940ee41260346f1ed5911e75ebe38506f23bf4461d4b16cd657c6
+    c4ec6e580c7137956e4b83b167d58317e3fe8b2b09fb7455a8e847e194785a1f
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: violation
@@ -3605,7 +3605,7 @@ cases:
 - id: air-det-006-17
   fixture: fixtures/air-det-006/case-17.py
   fixture_sha256: 
-    aee3fb84bc08e6d60967eb1ec4cf62fc3890453efb0d333ffda32c998777058d
+    3738f05fa01fa9d06d65f2303d9ccbc7bd08a4837d39f556f90658750f40faef
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: violation
@@ -3621,7 +3621,7 @@ cases:
 - id: air-det-006-18
   fixture: fixtures/air-det-006/case-18.py
   fixture_sha256: 
-    2d7ffaa02433560494e3fe119fb7989fe5403c4a6bd4248dddec401ac59b2000
+    2f41aab59522e4a0ee5d94ec0dace8287a5c054de2ecc4ead6e955aaa6dc1c60
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: violation
@@ -3637,7 +3637,7 @@ cases:
 - id: air-det-006-19
   fixture: fixtures/air-det-006/case-19.py
   fixture_sha256: 
-    9c68dca32e6b8df152b17ea7de3904f07210f94abe521f2495fe6657d757c2c7
+    5e5fdaced44261ff04e1b0b760a79028996d3b47b39cfffb92caae5d1e8f1579
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: violation
@@ -3653,7 +3653,7 @@ cases:
 - id: air-det-006-20
   fixture: fixtures/air-det-006/case-20.py
   fixture_sha256: 
-    e44443719707c1ca336b30e0d5a642fb1bdafb35523fab0bd0c48a17040bff37
+    f1535a23f75d0d96b7e87866766f98e98889a8d472a3965b249dff511219d454
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: violation
@@ -3669,7 +3669,7 @@ cases:
 - id: air-det-006-21
   fixture: fixtures/air-det-006/case-21.py
   fixture_sha256: 
-    091281a42bfba0f57f3744b9ee4b7ef3dcf5436845abc1fd71ef59381e58dabb
+    3045604854f1d6f414c696805344f8604171e0f832a28ce0e9dc90c5206c804a
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -3685,7 +3685,7 @@ cases:
 - id: air-det-006-22
   fixture: fixtures/air-det-006/case-22.py
   fixture_sha256: 
-    023df9d214c3987fb6c44a1a75c14d6544490f050cda51efd141d41703ec6e0d
+    3fc5a864aa6391cae82a12ee12ce84318fba61114b4f105da901527e0e16682c
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: valid
@@ -3701,7 +3701,7 @@ cases:
 - id: air-det-006-23
   fixture: fixtures/air-det-006/case-23.py
   fixture_sha256: 
-    305cfd49d6003168e78892ca7125caee7f4e94918235b8066495fb738f36f5b3
+    bbfead10aa15c4d9e480538a5d1f2162abd1903e64e4f6935cb4212187866b39
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -3717,7 +3717,7 @@ cases:
 - id: air-det-006-24
   fixture: fixtures/air-det-006/case-24.py
   fixture_sha256: 
-    1930caba5c656286d19cf970a6b564b697bf6c8996e1d7226611bce58b854e1b
+    d693751697fd1578d8f5497baa20b4f871e150f36b9ab5aa864da12a616cdbef
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: valid
@@ -3733,7 +3733,7 @@ cases:
 - id: air-det-006-25
   fixture: fixtures/air-det-006/case-25.py
   fixture_sha256: 
-    d553dc5ad25b13c2cfd4f380841b6f55ed0d1111406300bc0cdaa495834b761a
+    d18170a244b51a46230089a2efbeef3845e765547cc39c291b6379bbc13c9db0
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -3749,7 +3749,7 @@ cases:
 - id: air-det-006-26
   fixture: fixtures/air-det-006/case-26.py
   fixture_sha256: 
-    1012bbed7585e4438af5baf37745c211313267902f31cd6fc244279504c839b3
+    660bfb0404b8bee68a434299f2d5a4918b8806f3ee6fc6d30113ccfab55d86af
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: valid
@@ -3765,7 +3765,7 @@ cases:
 - id: air-det-006-27
   fixture: fixtures/air-det-006/case-27.py
   fixture_sha256: 
-    ce644c5b8ed2ae0eb93f04bab5824f99adf77d5bbae43a1032edc0cb56390eaa
+    bf28b89752b0e4ebbd9f188ffbda87f5afc2ddf86a08be183e982a5b6ac7cd35
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -3781,7 +3781,7 @@ cases:
 - id: air-det-006-28
   fixture: fixtures/air-det-006/case-28.py
   fixture_sha256: 
-    25198b58e90bf5318035e3758d349d2a23fd0e108d9097067c439e6841e51e3b
+    b1f1de4954a5a5669f80ecd428b1361288c91cb2ce53c0e0759faae10ee6f8ef
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: valid
@@ -3797,7 +3797,7 @@ cases:
 - id: air-det-006-29
   fixture: fixtures/air-det-006/case-29.py
   fixture_sha256: 
-    efdfb4c4f26f05905ee933912d34165421a1402ebce773df9beb63b3dfb89f1a
+    220f95b57cf3397f2353aa38ded895e112ea8db57ee41bfe4f487513ed6e1764
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -3813,7 +3813,7 @@ cases:
 - id: air-det-006-30
   fixture: fixtures/air-det-006/case-30.py
   fixture_sha256: 
-    76f3b4e79c38f5ea5134671dd9dcb95027ef56ddf3c3bcbbc6c3734acb0e4441
+    0b83b5968e4cbfe2ab08d0510be95c107812be1153d65f44b50fa00a43ecd1c6
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: valid
@@ -3829,7 +3829,7 @@ cases:
 - id: air-det-006-31
   fixture: fixtures/air-det-006/case-31.py
   fixture_sha256: 
-    147bd0ff96de9d12c6f0063ddc4aa492cb5c96fe336a410fc2d3b110fcc9ec3d
+    e3396d317d664de6a4e7a21b82779ca541e14ec0b35cea55b72ab7df28175661
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -3845,7 +3845,7 @@ cases:
 - id: air-det-006-32
   fixture: fixtures/air-det-006/case-32.py
   fixture_sha256: 
-    a0834fb9880ee15b901a06ab4736a950a6014f19d6b6ffa3ab26f70f9bb08d68
+    7b0987e6ea7f31438d166e896a60c8bc42dc1f24b076a55be631c89d0c88a102
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: valid
@@ -3861,7 +3861,7 @@ cases:
 - id: air-det-006-33
   fixture: fixtures/air-det-006/case-33.py
   fixture_sha256: 
-    56ed6b13ecfb45c4170cc6b07fb33e71c8e8c7e0a8bb62ca34cc4b892ca6d959
+    4837f6dde534bd2554729a55a6f6d7d54eb425528babb4ffa244f188fc14c1e7
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -3877,7 +3877,7 @@ cases:
 - id: air-det-006-34
   fixture: fixtures/air-det-006/case-34.py
   fixture_sha256: 
-    2d765a70bf9e96cd7f05ee41eece0e8fe443924167dea60d0b81ebe182e03c9c
+    b2a9f8f0c7c28ebe0ff555350a7de222da0760c6b0f4d708b65ac315769cab22
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: valid
@@ -3893,7 +3893,7 @@ cases:
 - id: air-det-006-35
   fixture: fixtures/air-det-006/case-35.py
   fixture_sha256: 
-    7bb361b927ed707e4d31abeb8c07bbc45fe5f5f176d43fd64057f0fd8a43ae65
+    65ca6febe6c7eef365c1594e6f72fb2f63693e39e12d58e3174fdb77eb05dad7
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -3909,7 +3909,7 @@ cases:
 - id: air-det-006-36
   fixture: fixtures/air-det-006/case-36.py
   fixture_sha256: 
-    09f6539a7779f8409b9104e7e7cff00560da21f8cf11676c6430d44e89479f2a
+    cc40502c3cb60f3776951e443849720666e660aae6abbab0ebcc9d4705dd58de
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: valid
@@ -3925,7 +3925,7 @@ cases:
 - id: air-det-006-37
   fixture: fixtures/air-det-006/case-37.py
   fixture_sha256: 
-    aa794bb87faef0d3dbb2c1f7255227af054b2994bb3c838b1de653b2c64f139e
+    b11e349b7a695d40f67c77ffdf91c523abac29c059f65756e2d1a285d7cd6a75
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -3941,7 +3941,7 @@ cases:
 - id: air-det-006-38
   fixture: fixtures/air-det-006/case-38.py
   fixture_sha256: 
-    cc086bce97451f9c29109c3142311d0a956a46fb9ace8b4fc2a1aa2a00ef51f0
+    cc30932fa532ae8a29e0b99df425c3bdf7f1c9dd0cada91acd17193549e889f1
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: valid
@@ -3957,7 +3957,7 @@ cases:
 - id: air-det-006-39
   fixture: fixtures/air-det-006/case-39.py
   fixture_sha256: 
-    9b89c133f58cfe24134e29f18890e042407f21e68df446f0829651203d5befcb
+    3797204d727006add62e222a8c3b7cb447b9eaa4cffbc39c0e9edcd9b2b6cda1
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: safe-counterexample
@@ -3973,7 +3973,7 @@ cases:
 - id: air-det-006-40
   fixture: fixtures/air-det-006/case-40.py
   fixture_sha256: 
-    ba079c9f34c7e657ad092b4e087c6a9088b88aa239a1986a2959cd8adbc81c88
+    73899b409d97be263f773b2ad970db239c652c9b963ebc2cac888a79bc7c4011
   policy_id: AIR-DET-006
   source_id: conformdag-synthetic-generator
   label: valid

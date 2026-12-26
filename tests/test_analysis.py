@@ -106,7 +106,7 @@ def test_discovers_files_hashes_inputs_and_excludes_symlinks(tmp_path: Path) -> 
     dags = tmp_path / "dags"
     dags.mkdir()
     source = dags / "example.py"
-    source.write_text("from airflow import DAG\ndag = DAG(owner='platform')\n", encoding="utf-8")
+    source.write_text("from airflow import DAG\ndag = DAG(default_args={'owner': 'platform'})\n", encoding="utf-8")
     generated = dags / "generated"
     generated.mkdir()
     (generated / "example.py").write_text("x = 1\n", encoding="utf-8")
@@ -285,7 +285,7 @@ def test_ast_analysis_does_not_execute_top_level_code(tmp_path: Path) -> None:
         "from airflow import DAG\n"
         "import requests\n"
         "requests.get('https://example.invalid')\n"
-        "dag = DAG(owner='platform', tags=['data'])\n",
+        "dag = DAG(default_args={'owner': 'platform'}, tags=['data'])\n",
         encoding="utf-8",
     )
     files, _ = discover_python_files(tmp_path, ["*.py"])

@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import cast
 
-from conformdag.analysis import DagRecord, SourceModel
+from conformdag.analysis import DagRecord, SourceModel, ValueState
 from conformdag.checks.common import (
     EvaluationContext,
     EvaluationPhaseError,
@@ -31,6 +31,21 @@ from conformdag.models import (
 from conformdag.security.redaction import redact_credentials
 
 
+def _approved(configuration: RequiredOwnerConfig, owner: str | None) -> bool:
+    if not owner or (configuration.allowed_values and owner not in configuration.allowed_values):
+        return False
+    return not configuration.allowed_pattern or bool(re.fullmatch(configuration.allowed_pattern, owner))
+
+
+def _replacement_owner(configuration: RequiredOwnerConfig, dag: DagRecord) -> str | None:
+    """Prefer an approved owner the source already names, then the first allowed value."""
+    for named in (dag.owner_argument.value, dag.owner):
+        # The payload is part of the report, so a value that looks like a credential is not copied into it.
+        if isinstance(named, str) and redact_credentials(named) == named and _approved(configuration, named):
+            return named
+    return sorted(configuration.allowed_values)[0] if configuration.allowed_values else None
+
+
 class OwnerEvaluator:
     policy_id = "AIR-DET-001"
 
@@ -51,44 +66,43 @@ class OwnerEvaluator:
     @staticmethod
     def _finding(policy: Policy, model: SourceModel, dag: DagRecord) -> Finding:
         configuration = cast(RequiredOwnerConfig, policy.configuration)
-        allowed = bool(dag.owner) and (not configuration.allowed_values or dag.owner in configuration.allowed_values)
-        if configuration.allowed_pattern and dag.owner:
-            allowed = allowed and bool(re.fullmatch(configuration.allowed_pattern, dag.owner))
-        status = FindingStatus.PASS if allowed else FindingStatus.FAIL
+        on_call = dag.owner_argument.state is not ValueState.ABSENT
+        status = FindingStatus.PASS if not on_call and _approved(configuration, dag.owner) else FindingStatus.FAIL
         owner_text = f"effective owner={dag.owner!r} source={dag.owner_source or 'unresolved'}"
-        explanation = (
-            f"{owner_text} is approved"
-            if status is FindingStatus.PASS
-            else f"{owner_text} is absent or not approved by policy"
-        )
-        anchor = f"dag:{dag.variable_name or dag.line}:owner:{dag.owner or 'missing'}"
+        if status is FindingStatus.PASS:
+            explanation = f"{owner_text} is approved"
+        elif on_call:
+            explanation = f"{owner_text}; Airflow does not accept owner as a DAG() argument, set it in default_args"
+        else:
+            explanation = f"{owner_text} is absent or not approved by policy"
+        kind = "owner-argument" if on_call else "owner"
+        anchor = f"dag:{dag.variable_name or dag.line}:{kind}:{dag.owner or 'missing'}"
         payload: RemediationPayload | None = None
         if status is FindingStatus.FAIL:
-            enclosing = dag.variable_name or f"dag@{dag.line}"
-            if configuration.allowed_values:
-                value = sorted(configuration.allowed_values)[0]
-                action = RemediationAction.SET_KWARG if dag.owner else RemediationAction.ADD_OWNER
+            target = fix_target(dag.line, dag.variable_name or f"dag@{dag.line}", "dag-call")
+            value = _replacement_owner(configuration, dag)
+            if value is not None:
+                removal = " and removes DAG(owner=...)" if on_call else ""
                 payload = RemediationPayload(
                     fix_kind="required-owner",
-                    action=action,
-                    kwarg="owner",
-                    target=fix_target(dag.line, enclosing, "dag-call"),
+                    action=RemediationAction.SET_KWARG if dag.owner or on_call else RemediationAction.ADD_OWNER,
+                    kwarg="default_args",
+                    target=target,
                     value=value,
-                    hint=f'sets owner="{value}" on the DAG call',
-                )
-            elif configuration.allowed_pattern:
-                payload = RemediationPayload(
-                    fix_kind="required-owner",
-                    action=RemediationAction.MANUAL,
-                    target=fix_target(dag.line, enclosing, "dag-call"),
-                    hint="policy constrains owner by pattern; choose a compliant owner value",
+                    hint=f'sets "owner": "{value}" in the default_args of this DAG{removal}',
                 )
             else:
+                if on_call:
+                    hint = "Airflow does not accept DAG(owner=...); move a compliant owner into default_args"
+                elif configuration.allowed_pattern:
+                    hint = "policy constrains owner by pattern; choose a compliant owner value"
+                else:
+                    hint = "policy declares no allowed values; configure allowed_values or allowed_pattern"
                 payload = RemediationPayload(
                     fix_kind="required-owner",
                     action=RemediationAction.MANUAL,
-                    target=fix_target(dag.line, enclosing, "dag-call"),
-                    hint="policy declares no allowed values; configure allowed_values or allowed_pattern",
+                    target=target,
+                    hint=hint,
                 )
         return Finding(
             policy_id=policy.id,
