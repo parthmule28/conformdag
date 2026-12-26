@@ -239,6 +239,10 @@ Semantic evaluation is BYOK, opt-in, and networked. It runs only with `--semanti
 URL in `--semantic-base-url`, and reads the key from `CONFORMDAG_MODEL_API_KEY`. Other settings can
 live in `conformdag.yaml`:
 
+The base URL must have an HTTP or HTTPS scheme and a usable host and port. HTTP is limited to
+`localhost`, `127.0.0.1`, and `[::1]`; invalid addresses are reported as input errors without
+echoing URL credentials.
+
 ```yaml
 semantic:
   model: deepseek/deepseek-v4-flash

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from time import monotonic, sleep
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -16,6 +18,67 @@ from conformdag.models import SemanticRequest, SemanticResponse
 
 class SemanticProviderError(RuntimeError):
     """Raised for unavailable providers or invalid structured responses."""
+
+
+def _normalize_url_hostname(hostname: str) -> str | None:
+    if ":" in hostname:
+        try:
+            ipaddress.IPv6Address(hostname)
+        except ValueError:
+            return None
+        return hostname.lower()
+    try:
+        normalized = hostname.encode("idna").decode("ascii")
+    except UnicodeError:
+        return None
+    allowed = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~!$&'()*+,;=")
+    hexadecimal = frozenset("0123456789abcdefABCDEF")
+    index = 0
+    while index < len(normalized):
+        character = normalized[index]
+        if character == "%":
+            encoded = normalized[index + 1 : index + 3]
+            if len(encoded) != 2 or any(digit not in hexadecimal for digit in encoded):
+                return None
+            index += 3
+        elif character in allowed:
+            index += 1
+        else:
+            return None
+    return normalized.lower()
+
+
+def parse_semantic_base_url(value: str) -> httpx.URL:
+    """Parse a provider URL with the same host and port semantics used by HTTPX."""
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        raise ValueError("semantic base URL has an invalid host") from None
+    if parsed.scheme not in {"http", "https"}:
+        raise ValueError("semantic base URL has an unsupported scheme; use HTTP or HTTPS")
+    try:
+        hostname = parsed.hostname
+    except ValueError:
+        raise ValueError("semantic base URL has an invalid host") from None
+    if not hostname:
+        raise ValueError("semantic base URL must include a host")
+    try:
+        port = parsed.port
+    except ValueError:
+        raise ValueError("semantic base URL has an invalid port") from None
+    try:
+        request_url = httpx.URL(value)
+        request_host = request_url.raw_host.decode("ascii").lower()
+    except (httpx.InvalidURL, UnicodeError):
+        raise ValueError("semantic base URL has an invalid host") from None
+    parsed_host = _normalize_url_hostname(hostname)
+    if parsed_host is None:
+        raise ValueError("semantic base URL has an invalid host")
+    if request_url.scheme != parsed.scheme or request_host != parsed_host:
+        raise ValueError("semantic base URL has an invalid host")
+    if request_url.port != port:
+        raise ValueError("semantic base URL has an invalid port")
+    return request_url
 
 
 def strict_semantic_response_schema() -> dict[str, Any]:
@@ -65,6 +128,7 @@ class OpenAICompatibleProvider:
         native_structured_output: bool = False,
         client: httpx.Client | None = None,
     ) -> None:
+        parse_semantic_base_url(base_url)
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.api_key = api_key
