@@ -175,7 +175,7 @@ def test_repository_route_commit_failure_is_discarded_when_session_context_close
     repository_path = tmp_path / "repository"
     repository_path.mkdir()
 
-    with TestClient(app, raise_server_exceptions=False) as client:
+    with TestClient(app, base_url="http://127.0.0.1", raise_server_exceptions=False) as client:
         response = _httpx(client).post(
             "/api/v1/repos",
             json={"name": "route-commit-failure", "path": str(repository_path), "policy_pack": None},

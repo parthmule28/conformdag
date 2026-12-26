@@ -834,7 +834,7 @@ def _mutation_client(platform_env: str) -> TestClient:
     """Build a client that surfaces server errors as 500 responses instead of raising."""
     factory = initialize_session_factory(platform_env)
     settings = PlatformSettings(dsn=platform_env, admin_token="secret-token")
-    return TestClient(create_app(factory, settings), raise_server_exceptions=False)
+    return TestClient(create_app(factory, settings), base_url="http://127.0.0.1", raise_server_exceptions=False)
 
 
 _UPSERT_PAYLOAD: dict[str, Any] = {

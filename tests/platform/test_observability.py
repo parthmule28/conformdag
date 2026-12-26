@@ -237,6 +237,7 @@ def _raise(message: str) -> NoReturn:
 def _client(platform: _Platform) -> TestClient:
     return TestClient(
         create_app(platform.factory, PlatformSettings(dsn=platform.dsn, admin_token="secret-token")),
+        base_url="http://127.0.0.1",
         raise_server_exceptions=False,
     )
 
@@ -665,7 +666,7 @@ def _assert_no_secret(records: _Records, stderr: str = "") -> None:
 
 def test_http_records_hide_the_token_dsn_and_error_secrets(platform: _Platform, records: _Records) -> None:
     app = create_app(platform.factory, PlatformSettings(dsn=_SECRET_DSN, admin_token=_BEARER))
-    client = as_httpx(TestClient(app, raise_server_exceptions=False))
+    client = as_httpx(TestClient(app, base_url="http://127.0.0.1", raise_server_exceptions=False))
     headers = {"Authorization": f"Bearer {_BEARER}"}
     assert client.post("/api/v1/scans/missing/cancel", headers=headers).status_code == 404
 
