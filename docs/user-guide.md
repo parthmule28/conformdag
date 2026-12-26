@@ -131,6 +131,18 @@ Use `--no-evidence` when a rendered artifact must exclude source excerpts. Gener
 reports should be treated as potentially sensitive even though credential-like values
 are redacted.
 
+Source files are decoded as Python decodes them: a byte order mark, a coding cookie, or
+UTF-8. A file that is not valid in that encoding is reported like a syntax error, even where
+Python's `import` would accept a stray byte in a comment, and the other files are still
+scanned. A file's content hash covers its text without the byte order mark,
+with `\n` line ends, encoded as UTF-8.
+
+Ruff reads only UTF-8. When a `ruff-air` policy meets a file in another encoding, the scan
+reports `RUFF_UNAVAILABLE`, has no Ruff findings for any file and is incomplete (exit 3).
+The message does not name the file; convert such files to UTF-8. If the rules of a
+`ruff-air` policy select `E902` (`E902`, `E9` or `E`), there is no `RUFF_UNAVAILABLE`: that
+policy gets an `E902` finding for the file, and no Ruff rule of any policy checks the file.
+
 Exit codes are `0` for a complete successful run, `1` for a complete blocking policy
 failure, `2` for invalid input/configuration, and `3` for an incomplete or failed phase.
 
@@ -151,7 +163,9 @@ mise exec -- uvx --from conformdag==1.0.0b1 conformdag fix --path .
 mise exec -- uvx --from conformdag==1.0.0b1 conformdag fix --path . --apply
 ```
 
-Dry run prints a unified diff identical to what `--apply` would write. Generation is
+Dry run prints a unified diff identical to what `--apply` would write, in each file's own
+encoding, so `git apply` of the verified diffs writes the same bytes. Proposed-only diffs
+are part of the same output, so remove them before applying it. Generation is
 deterministic: identical inputs produce byte-identical diffs. Every finding carries a
 machine-readable remediation payload (action, target anchor, concrete configured value),
 so agents and other tools can act on the report JSON without re-reading the repository.
@@ -169,6 +183,11 @@ The fixability matrix is explicit per fix kind:
 `--apply` writes only verified patches. A fixable finding that still fails after the
 bounded verification loop is reported as a residual, blocks the apply exit code, and
 leaves that file untouched.
+
+A patch keeps the file's encoding, byte order mark and line ends; an added line takes the
+end of the line above it. A fix that the file's encoding cannot hold is a residual. So is
+a file that no longer holds the scanned bytes just before it is written. That check does
+not lock the file, so do not edit sources while `--apply` runs.
 
 ## Semantic review
 
@@ -279,6 +298,9 @@ The pull request targets `main`. `--open-pr` pushes the branch with your own Git
 credentials and opens the pull request with the token, which is meant to be a
 GitHub App installation token with `pull_requests: write`. There is no merge,
 approve, or force-push capability in the harness by construction.
+
+The commit holds what `git add` would store for each fixed file, so line end settings,
+`.gitattributes` and filters apply. A fixed file with uncommitted edits is refused.
 
 ```bash
 mise exec -- uvx --from conformdag==1.0.0b1 conformdag agent run --path .

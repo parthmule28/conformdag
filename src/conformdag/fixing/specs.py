@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import io
 from dataclasses import dataclass
-from difflib import unified_diff
+from difflib import diff_bytes, unified_diff
+
+_BYTE_ORDER_MARK = "\ufeff"
 
 
 @dataclass(frozen=True, order=True)
@@ -12,10 +15,10 @@ class EditSpan:
 
     Attributes:
         start_line: 1-based start line of the edited range.
-        start_col: 0-based start column of the edited range.
+        start_col: 0-based start column in UTF-8 bytes, as ``ast`` reports it.
         end_line: 1-based end line of the edited range (exclusive when zero-width).
-        end_col: 0-based end column of the edited range.
-        replacement: Source text inserted over the range.
+        end_col: 0-based end column in UTF-8 bytes.
+        replacement: Source text inserted over the range. Its ``\\n`` become the line end in use there.
     """
 
     start_line: int
@@ -25,17 +28,34 @@ class EditSpan:
     replacement: str
 
 
+def source_lines(text: str) -> list[str]:
+    """Split source into lines where Python's parser ends them, keeping each line's end.
+
+    ``str.splitlines`` also splits at form feeds and other characters the parser does not.
+    """
+    return io.StringIO(text, newline="").readlines()
+
+
 def _offset(lines: list[str], line: int, col: int) -> int:
     if line < 1 or line > len(lines):
         raise ValueError(f"edit span line {line} outside source")
-    return sum(len(text) for text in lines[: line - 1]) + col
+    encoded = lines[line - 1].encode("utf-8")
+    characters = len(encoded[:col].decode("utf-8", "ignore")) + max(col - len(encoded), 0)
+    return sum(len(text) for text in lines[: line - 1]) + characters
+
+
+def _line_end(lines: list[str], line: int) -> str:
+    """Return the end of the line above ``line``, or of the first line at the top, for text inserted there."""
+    above = lines[max(line - 2, 0)]
+    return above[len(above.rstrip("\r\n")) :] or "\n"
 
 
 def apply_spans(source: str, spans: list[EditSpan]) -> str:
     """Apply non-overlapping edit spans to source, highest position first.
 
     Args:
-        source: The complete original file content.
+        source: The complete original file content, with or without a byte order mark
+            and with any line ends. Everything outside the spans is kept as it is.
         spans: Structured edit specs computed against ``source`` coordinates.
             Identical duplicate spans are applied once.
 
@@ -62,13 +82,32 @@ def apply_spans(source: str, spans: list[EditSpan]) -> str:
                 f"{left.start_line}:{left.start_col}-{left.end_line}:{left.end_col} and "
                 f"{right.start_line}:{right.start_col}-{right.end_line}:{right.end_col}"
             )
-    lines = source.splitlines(keepends=True)
-    result = source
+    body = source.removeprefix(_BYTE_ORDER_MARK)
+    lines = source_lines(body)
+    result = body
     for span in reversed(unique):
         start = _offset(lines, span.start_line, span.start_col)
         end = _offset(lines, span.end_line, span.end_col)
-        result = result[:start] + span.replacement + result[end:]
-    return result
+        replacement = span.replacement.replace("\n", _line_end(lines, span.start_line))
+        result = result[:start] + replacement + result[end:]
+    return source[: len(source) - len(body)] + result
+
+
+def render_diff_bytes(path: str, original: bytes, updated: bytes) -> bytes:
+    """Render the unified diff of one file's bytes in the form ``git apply`` reads.
+
+    A diff's lines end at ``\\n`` only. That is git's rule, not the parser's, so a lone
+    carriage return stays inside its line and a missing final newline is marked.
+    """
+    name = path.encode("utf-8", "surrogateescape")
+    diff = diff_bytes(
+        unified_diff,
+        io.BytesIO(original).readlines(),
+        io.BytesIO(updated).readlines(),
+        fromfile=b"a/" + name,
+        tofile=b"b/" + name,
+    )
+    return b"".join(line if line.endswith(b"\n") else line + b"\n\\ No newline at end of file\n" for line in diff)
 
 
 def render_unified_diff(path: str, original: str, updated: str) -> str:
@@ -82,11 +121,5 @@ def render_unified_diff(path: str, original: str, updated: str) -> str:
     Returns:
         A unified diff with ``a/<path>`` and ``b/<path>`` headers.
     """
-    return "".join(
-        unified_diff(
-            original.splitlines(keepends=True),
-            updated.splitlines(keepends=True),
-            fromfile=f"a/{path}",
-            tofile=f"b/{path}",
-        )
-    )
+    diff = render_diff_bytes(path, original.encode("utf-8"), updated.encode("utf-8"))
+    return diff.decode("utf-8", "surrogateescape")

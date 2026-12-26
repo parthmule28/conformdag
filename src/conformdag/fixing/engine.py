@@ -5,19 +5,21 @@ from __future__ import annotations
 import ast
 import io
 import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from ruamel.yaml import YAML
 
-from conformdag.analysis import discover_python_files
+from conformdag.analysis import ParseIssueCode, discover_python_files
+from conformdag.analysis.discovery import decode_source, parser_text
 from conformdag.checks.registry import AUTOFIX_KINDS, PROPOSED_ONLY_KINDS
 from conformdag.config import load_project_config
 from conformdag.fixing.codemods import (
     generate_spans,
     timedelta_import_span,
 )
-from conformdag.fixing.specs import EditSpan, apply_spans, render_unified_diff
+from conformdag.fixing.specs import EditSpan, apply_spans, render_diff_bytes, render_unified_diff
 from conformdag.models import (
     EnforcementType,
     Finding,
@@ -30,6 +32,7 @@ from conformdag.policy import resolve_configured_policy_pack, select_policy_pack
 from conformdag.scan import scan_repository
 
 MAX_FIX_ITERATIONS = 3
+_CHANGED_ON_DISK = "the file changed on disk after the scan; it was not overwritten"
 
 
 def _empty_patches() -> list[FilePatch]:
@@ -54,12 +57,37 @@ def _empty_residuals() -> list[ResidualFailure]:
 
 @dataclass(frozen=True)
 class FilePatch:
-    """A verified patch for one file, with its deterministic unified diff."""
+    """A verified patch for one file, with its deterministic unified diff.
+
+    ``original`` and ``updated`` are the whole file, with its own line ends and byte
+    order mark; ``codec`` turns them into the file's bytes.
+    """
 
     path: str
     original: str
     updated: str
     diff: str
+    codec: str = "utf-8"
+
+    @property
+    def diff_bytes(self) -> bytes:
+        """The diff of the file's bytes, which ``git apply`` needs when the file is not UTF-8."""
+        return render_diff_bytes(self.path, self.original.encode(self.codec), self.updated.encode(self.codec))
+
+
+@dataclass(frozen=True)
+class _Source:
+    """One source file as it was read before the scan."""
+
+    data: bytes
+    codec: str
+    text: str
+
+
+def _read_source(path: Path) -> _Source:
+    data = path.read_bytes()
+    codec, text = decode_source(data)
+    return _Source(data, codec, text)
 
 
 @dataclass(frozen=True)
@@ -165,27 +193,35 @@ def run_fix(
     )
     _ = select_policy_pack(pack_path, root)
 
-    files, _ = discover_python_files(
+    files, discovery_issues = discover_python_files(
         root,
         config.scan.include,
         config.scan.exclude,
         config.scan.follow_internal_symlinks,
     )
-    original = {source.relative_path: source.content for source in files}
+    sources = {source.relative_path: _read_source(source.path) for source in files}
+    # A file that cannot be decoded joins the verification copy, where it fails the scan as a syntax error does.
+    undecodable = {
+        issue.path: (root / issue.path).read_bytes()
+        for issue in discovery_issues
+        if issue.code is ParseIssueCode.INVALID_SOURCE
+    }
     initial_report = scan_repository(root, pack_path)
 
     outcome = FixOutcome(apply=apply, initial_report=initial_report)
     _record_not_fixable(outcome, initial_report)
-    _record_proposed_moves(outcome, original)
+    _record_proposed_moves(outcome, {relative: source.text for relative, source in sources.items()})
 
     targets = _autofix_targets_by_file(initial_report)
     if targets:
-        verified, residuals, verification = _verify_patches(config, pack_path, original, initial_report, max_iterations)
+        verified, residuals, verification = _verify_patches(
+            config, pack_path, sources, undecodable, initial_report, max_iterations
+        )
         outcome.residuals = residuals
         outcome.verification_report = verification
-        _finalize_patches(outcome, original, verified)
-        if apply and verified:
-            outcome.applied_files = _apply_verified(root, verified)
+        _finalize_patches(outcome, sources, verified)
+        if apply and outcome.patches:
+            _write_patches(root, outcome, sources, targets)
     return outcome
 
 
@@ -214,10 +250,13 @@ def _patch_candidates(
             payload = finding.fix
             parse_error = ""
             result = None
+            content = parser_text(current)
             try:
-                result = generate_spans(current, payload) if payload is not None else None
+                result = generate_spans(content, payload) if payload is not None else None
             except SyntaxError as exc:
-                parse_error = f"codemod could not parse the current source: {exc}"
+                # The parser's message can quote the source.
+                line = f" (line {exc.lineno})" if exc.lineno else ""
+                parse_error = f"codemod could not parse the current source{line}"
             if result is None:
                 residuals.append(
                     ResidualFailure(
@@ -231,7 +270,7 @@ def _patch_candidates(
                 continue
             finding_spans, import_needed = result
             if import_needed:
-                import_span = timedelta_import_span(current)
+                import_span = timedelta_import_span(content)
                 if import_span not in finding_spans:
                     finding_spans = [*finding_spans, import_span]
             try:
@@ -254,14 +293,50 @@ def _patch_candidates(
     return candidates, residuals
 
 
+def _write_problem(source: _Source, updated: str) -> str | None:
+    """Return why ``updated`` cannot be written without changing anything else, or None."""
+    try:
+        if source.text.encode(source.codec) != source.data:
+            return f"the {source.codec} codec does not write this file back byte for byte"
+        data = updated.encode(source.codec)
+    except UnicodeEncodeError as exc:
+        return f"the file's encoding ({source.codec}) cannot represent {exc.object[exc.start]!r}"
+    try:
+        reread = decode_source(data)
+    except ValueError:
+        return "Python could not read the patched file in its declared encoding"
+    if reread != (source.codec, updated):
+        return "Python would read the patched file in another encoding"
+    return None
+
+
+def _refuse_unwritable(
+    candidates: dict[str, str],
+    sources: Mapping[str, _Source],
+    open_targets: dict[str, list[Finding]],
+    iteration: int,
+) -> list[ResidualFailure]:
+    """Drop the candidates that cannot be written faithfully and report their findings."""
+    refused: list[ResidualFailure] = []
+    for relative in sorted(candidates):
+        reason = _write_problem(sources[relative], candidates[relative])
+        if reason is not None:
+            del candidates[relative]
+            refused.extend(_residuals(relative, open_targets[relative], iteration, reason))
+    return refused
+
+
 def _verify_patches(
     config: ProjectConfig,
     pack_path: Path,
-    original: dict[str, str],
+    sources: Mapping[str, _Source],
+    undecodable: Mapping[str, bytes],
     initial_report: ScanReport,
     max_iterations: int,
 ) -> tuple[dict[str, str], list[ResidualFailure], ScanReport | None]:
     """Iteratively patch and re-scan an isolated copy, keeping only verified files."""
+    original = {relative: source.text for relative, source in sources.items()}
+    stored = {**undecodable, **{relative: source.data for relative, source in sources.items()}}
     patched: dict[str, str] = {}
     verified: dict[str, str] = {}
     residuals: list[ResidualFailure] = []
@@ -275,10 +350,12 @@ def _verify_patches(
         }
         candidates, generation_residuals = _patch_candidates(original, patched, open_targets, iteration)
         residuals.extend(generation_residuals)
+        residuals.extend(_refuse_unwritable(candidates, sources, open_targets, iteration))
         if not candidates:
             break
         patched.update(candidates)
-        latest = _scan_patched_copy(config, pack_path, original, patched)
+        written = {relative: text.encode(sources[relative].codec) for relative, text in patched.items()}
+        latest = _scan_patched_copy(config, pack_path, {**stored, **written})
         if latest.complete is not True:
             residuals.extend(_incomplete_verification_residuals(open_targets, set(candidates), latest, iteration))
             break
@@ -339,29 +416,33 @@ def _incomplete_verification_residuals(
 ) -> list[ResidualFailure]:
     """Convert every candidate finding into a residual when the verification scan is incomplete."""
     reason = _incomplete_reason(report)
-    residuals: list[ResidualFailure] = []
-    for relative, findings in sorted(open_targets.items()):
-        if relative not in candidate_files:
-            continue
-        for finding in findings:
-            payload = finding.fix
-            residuals.append(
-                ResidualFailure(
-                    policy_id=finding.policy_id,
-                    path=relative,
-                    fix_kind=payload.fix_kind if payload else "unknown",
-                    iterations=iteration,
-                    reason=reason,
-                )
-            )
-    return residuals
+    return [
+        residual
+        for relative, findings in sorted(open_targets.items())
+        if relative in candidate_files
+        for residual in _residuals(relative, findings, iteration, reason)
+    ]
+
+
+def _residuals(relative: str, findings: list[Finding], iteration: int, reason: str) -> list[ResidualFailure]:
+    return [
+        ResidualFailure(
+            policy_id=finding.policy_id,
+            path=relative,
+            fix_kind=finding.fix.fix_kind if finding.fix else "unknown",
+            iterations=iteration,
+            reason=reason,
+        )
+        for finding in findings
+    ]
 
 
 def _incomplete_reason(report: ScanReport) -> str:
-    """Return the first fatal issue message from an incomplete verification scan."""
+    """Name the first fatal issue of an incomplete verification scan, without its message, which can quote a file."""
     for issue in report.issues:
         if issue.fatal:
-            return issue.message
+            where = f" in {issue.path.as_posix()}" if issue.path else ""
+            return f"the patched copy's scan is incomplete: {issue.code}{where}"
     return "scan of the patched copy is incomplete"  # pragma: no cover - scan marks fatal issues
 
 
@@ -396,21 +477,15 @@ def _project_config_text(config: ProjectConfig) -> str:
     return stream.getvalue()
 
 
-def _scan_patched_copy(
-    config: ProjectConfig,
-    pack_path: Path,
-    original: dict[str, str],
-    patched: dict[str, str],
-) -> ScanReport:
+def _scan_patched_copy(config: ProjectConfig, pack_path: Path, files: Mapping[str, bytes]) -> ScanReport:
     """Re-scan the isolated patched copy with the same single scan engine."""
-    contents = {**original, **patched}
     with tempfile.TemporaryDirectory(prefix="conformdag-verify-") as temp:
         temp_root = Path(temp)
         (temp_root / "conformdag.yaml").write_text(_project_config_text(config), encoding="utf-8")
-        for relative, content in contents.items():
+        for relative, data in files.items():
             target = temp_root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content, encoding="utf-8")
+            target.write_bytes(data)
         return scan_repository(temp_root, pack_path)
 
 
@@ -450,7 +525,7 @@ def _record_proposed_moves(outcome: FixOutcome, contents: dict[str, str]) -> Non
             or relative not in contents
         ):
             continue
-        result = generate_spans(contents[relative], payload)
+        result = generate_spans(parser_text(contents[relative]), payload)
         if result is None:
             outcome.not_fixable.append(
                 NotFixable(
@@ -474,28 +549,54 @@ def _record_proposed_moves(outcome: FixOutcome, contents: dict[str, str]) -> Non
 
 def _finalize_patches(
     outcome: FixOutcome,
-    contents: dict[str, str],
+    sources: Mapping[str, _Source],
     verified: dict[str, str],
 ) -> None:
     for relative in sorted(verified):
-        if verified[relative] == contents.get(relative):
+        source = sources[relative]
+        if verified[relative] == source.text:
             continue
         outcome.patches.append(
             FilePatch(
                 path=relative,
-                original=contents[relative],
+                original=source.text,
                 updated=verified[relative],
-                diff=render_unified_diff(relative, contents[relative], verified[relative]),
+                diff=render_unified_diff(relative, source.text, verified[relative]),
+                codec=source.codec,
             )
         )
 
 
-def _apply_verified(root: Path, verified: dict[str, str]) -> list[str]:
+def _write_patches(
+    root: Path,
+    outcome: FixOutcome,
+    sources: Mapping[str, _Source],
+    targets: dict[str, list[Finding]],
+) -> None:
+    """Write the verified patches, withdrawing those whose file changed on disk."""
+    updated = {patch.path: patch.updated for patch in outcome.patches}
+    outcome.applied_files = _apply_verified(root, updated, sources)
+    for patch in outcome.patches:
+        if patch.path not in outcome.applied_files:
+            outcome.residuals.extend(_residuals(patch.path, targets[patch.path], 1, _CHANGED_ON_DISK))
+    outcome.patches = [patch for patch in outcome.patches if patch.path in outcome.applied_files]
+
+
+def _holds(path: Path, data: bytes) -> bool:
+    try:
+        return path.read_bytes() == data
+    except OSError:
+        return False
+
+
+def _apply_verified(root: Path, verified: dict[str, str], sources: Mapping[str, _Source]) -> list[str]:
     """Write verified contents after parsing each one as a final safety assertion.
 
     Args:
         root: Repository root to write into.
         verified: Verified per-file contents.
+        sources: The files as read before the scan. A file that no longer holds those
+            bytes is left alone.
 
     Returns:
         The sorted repository-relative paths that were written.
@@ -506,9 +607,13 @@ def _apply_verified(root: Path, verified: dict[str, str]) -> list[str]:
     """
     for relative, content in sorted(verified.items()):
         try:
-            ast.parse(content)
+            ast.parse(parser_text(content))
         except SyntaxError as exc:
             raise ValueError(f"refusing to apply unparsable verified content for {relative}: {exc}") from exc
-    for relative, content in verified.items():
-        (root / relative).write_text(content, encoding="utf-8")
-    return sorted(verified)
+    written: list[str] = []
+    for relative, content in sorted(verified.items()):
+        source = sources[relative]
+        if _holds(root / relative, source.data):
+            (root / relative).write_bytes(content.encode(source.codec))
+            written.append(relative)
+    return written

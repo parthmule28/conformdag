@@ -16,7 +16,7 @@ from conformdag.checks.registry import (
 from conformdag.checks.registry import (
     PROPOSED_ONLY_KINDS as _PROPOSED_ONLY_KINDS,
 )
-from conformdag.fixing.specs import EditSpan
+from conformdag.fixing.specs import EditSpan, source_lines
 from conformdag.models import RemediationAction, RemediationPayload
 
 AUTOFIX_KINDS: Final[frozenset[str]] = _AUTOFIX_KINDS
@@ -310,7 +310,7 @@ def fix_move_statement(
     if following is None or not following.body:
         return None
     anchor = following.body[0]
-    lines = source.splitlines(keepends=True)
+    lines = source_lines(source)
     moved = lines[statement.lineno - 1 : end_line]
     dedented = [line[statement.col_offset :] if line.strip() else line for line in moved]
     indented = "".join(" " * anchor.col_offset + line if line.strip() else line for line in dedented)

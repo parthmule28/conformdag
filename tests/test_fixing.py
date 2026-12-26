@@ -897,7 +897,7 @@ def test_patch_candidates_converts_codemod_parse_failures_into_residuals(
     )
 
     def generate_parse_error(_source: str, _payload: RemediationPayload) -> tuple[list[EditSpan], bool]:
-        raise SyntaxError("invalid syntax")
+        raise SyntaxError("cannot assign to customer_table")
 
     monkeypatch.setattr(engine_module, "generate_spans", generate_parse_error)
 
@@ -914,7 +914,7 @@ def test_patch_candidates_converts_codemod_parse_failures_into_residuals(
 
     assert candidates == {}
     assert len(residuals) == 1
-    assert "could not parse" in residuals[0].reason
+    assert residuals[0].reason == "codemod could not parse the current source"
 
 
 def test_patch_candidates_converts_equal_coordinate_replacements_into_residuals(
@@ -1002,8 +1002,9 @@ def test_incomplete_verification_never_applies(
     assert outcome.residuals
     assert outcome.verification_report is not None
     assert outcome.verification_report.complete is False
-    fatal_messages = {issue.message for issue in outcome.verification_report.issues if issue.fatal}
-    assert all(residual.reason in fatal_messages for residual in outcome.residuals)
+    assert {residual.reason for residual in outcome.residuals} == {
+        "the patched copy's scan is incomplete: PARSE_ERROR in dags/violations.py"
+    }
     assert all(residual.iterations == 1 for residual in outcome.residuals)
     after = (root / "dags/violations.py").read_text(encoding="utf-8")
     assert after == before
@@ -1014,12 +1015,12 @@ def test_apply_verified_refuses_unparsable_content(tmp_path: Path) -> None:
     from conformdag.fixing import engine as engine_module
 
     apply_verified = cast(
-        "Callable[[Path, dict[str, str]], list[str]]",
+        "Callable[[Path, dict[str, str], dict[str, object]], list[str]]",
         engine_module.__dict__["_apply_verified"],
     )
 
     with pytest.raises(ValueError, match="unparsable"):
-        apply_verified(tmp_path, {"dags/bad.py": "def broken(:\n"})
+        apply_verified(tmp_path, {"dags/bad.py": "def broken(:\n"}, {})
 
     assert list(tmp_path.rglob("*")) == []
 

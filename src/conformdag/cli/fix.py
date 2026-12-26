@@ -34,7 +34,8 @@ def fix(
     except (PolicyValidationError, ValueError, OSError) as exc:
         _fail(exc)
     for patch in outcome.patches:
-        typer.echo(patch.diff, nl=False)
+        # The file's own bytes, so that `git apply` of this output writes what `--apply` writes.
+        typer.echo(patch.diff_bytes, nl=False)
     for move in outcome.proposed_moves:
         typer.echo(f"PROPOSED ONLY (never applied) {move.policy_id} {move.path}")
         typer.echo(move.diff, nl=False)
@@ -44,8 +45,10 @@ def fix(
             err=True,
         )
     for item in outcome.residuals:
+        reason = " ".join(item.reason.split())
         typer.echo(
-            f"residual: {item.policy_id} {item.path} [{item.fix_kind}] unresolved after {item.iterations} iteration(s)",
+            f"residual: {item.policy_id} {item.path} [{item.fix_kind}] unresolved after {item.iterations} iteration(s)"
+            + (f": {reason}" if reason else ""),
             err=True,
         )
     if apply and outcome.applied_files:
