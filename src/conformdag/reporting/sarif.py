@@ -2,8 +2,30 @@
 
 from __future__ import annotations
 
-from conformdag.models import FindingStatus, ScanReport
+from urllib.parse import quote
+
+from conformdag.models import FindingStatus, RunIssue, ScanReport
 from conformdag.security.redaction import redact_credentials
+
+
+def _notification(issue: RunIssue) -> dict[str, object]:
+    notification: dict[str, object] = {
+        "descriptor": {"id": issue.code},
+        "level": "error" if issue.fatal else "warning",
+        "message": {"text": redact_credentials(issue.message)},
+    }
+    if issue.path:
+        # A file name that is not UTF-8 is encoded as its bytes.
+        uri = quote(redact_credentials(issue.path.as_posix()), errors="surrogateescape")
+        notification["locations"] = [{"physicalLocation": {"artifactLocation": {"uri": uri}}}]
+    return notification
+
+
+def _invocation(report: ScanReport) -> dict[str, object]:
+    return {
+        "executionSuccessful": report.complete and not any(issue.fatal for issue in report.issues),
+        "toolExecutionNotifications": [_notification(issue) for issue in report.issues],
+    }
 
 
 def render_sarif(report: ScanReport) -> dict[str, object]:
@@ -59,6 +81,7 @@ def render_sarif(report: ScanReport) -> dict[str, object]:
                         "rules": list(rules.values()),
                     }
                 },
+                "invocations": [_invocation(report)],
                 "results": results,
                 "automationDetails": {"id": report.result_fingerprint},
             }

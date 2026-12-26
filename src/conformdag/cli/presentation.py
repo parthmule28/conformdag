@@ -7,8 +7,9 @@ from pathlib import Path
 import typer
 
 from conformdag.application import ExecutionOutcome, classify_report
-from conformdag.models import ScanReport
+from conformdag.models import RunIssue, ScanReport
 from conformdag.reporting import render_html, render_sarif
+from conformdag.reporting.issues import issue_message, issue_path, split_issues
 from conformdag.semantic.context import SemanticContext
 
 from .common import ExitCode, emit_text
@@ -18,6 +19,8 @@ OUTCOME_EXIT_CODES: dict[ExecutionOutcome, ExitCode] = {
     ExecutionOutcome.POLICY_FAILURE: ExitCode.COMMAND_FAILURE,
     ExecutionOutcome.INCOMPLETE: ExitCode.INCOMPLETE,
 }
+# Of each code that is not fatal, so that a common one does not bury the rest.
+_TERMINAL_LINES_PER_CODE = 20
 
 
 class ReportFormat(StrEnum):
@@ -58,6 +61,29 @@ def project_evidence(report: ScanReport, *, no_evidence: bool) -> ScanReport:
     )
 
 
+def _issue_line(issue: RunIssue) -> str:
+    return " ".join(part for part in (issue_path(issue), f"[{issue.code}]", issue_message(issue)) if part)
+
+
+def _terminal_issues(issues: list[RunIssue]) -> str:
+    """List every fatal issue, then the first of each other code."""
+    fatal, other = split_issues(issues)
+    lines: list[str] = []
+    if fatal:
+        count = f"{len(fatal)} issue{'' if len(fatal) == 1 else 's'}"
+        lines += [f"Why the scan is incomplete: {count}", *(f"  {_issue_line(issue)}" for issue in fatal)]
+    if other:
+        lines.append(f"Other issues: {len(other)}")
+        by_code: dict[str, list[RunIssue]] = {}
+        for issue in other:
+            by_code.setdefault(issue.code, []).append(issue)
+        for code, same_code in by_code.items():
+            lines += [f"  {_issue_line(issue)}" for issue in same_code[:_TERMINAL_LINES_PER_CODE]]
+            if (hidden := len(same_code) - _TERMINAL_LINES_PER_CODE) > 0:
+                lines.append(f"  and {hidden} more {code}; --format json lists every one")
+    return "".join(f"{line}\n" for line in lines)
+
+
 def render_scan_report(report: ScanReport, report_format: ReportFormat, *, no_evidence: bool) -> str:
     """Render a scan report without mutating the application result."""
     projected = project_evidence(report, no_evidence=no_evidence)
@@ -72,6 +98,7 @@ def render_scan_report(report: ScanReport, report_format: ReportFormat, *, no_ev
         f"Files: {len(report.files_scanned)}\n"
         f"Findings: {len(report.findings)}\n"
         f"Result fingerprint: {report.result_fingerprint}\n"
+        f"{_terminal_issues(report.issues)}"
     )
 
 
@@ -85,6 +112,12 @@ def present_scan_report(
     """Render, emit, summarize, and classify one canonical report for the CLI."""
     rendered = render_scan_report(report, report_format, no_evidence=no_evidence)
     emit_text(rendered, destination)
+    # A log shows why a scan is incomplete, also when the report went to a file.
+    # The terminal report already says it on the same screen.
+    if report_format is not ReportFormat.TERMINAL:
+        for issue in report.issues:
+            if issue.fatal:
+                typer.echo(f"fatal: {_issue_line(issue)}", err=True)
     typer.echo(
         f"scan {'complete' if report.complete else 'incomplete'}: "
         f"{len(report.files_scanned)} files, {len(report.findings)} findings",
