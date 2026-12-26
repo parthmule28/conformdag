@@ -25,6 +25,7 @@ from conformdag.models import (
 )
 from conformdag.policy import load_policy_pack, policy_contract_hash
 from conformdag.roundtrip import RoundtripResult, run_fix_roundtrip
+from conformdag.ruff_adapter import RuffError
 from conformdag.scan import scan_repository
 
 
@@ -185,8 +186,7 @@ def test_tags_policy_routing_does_not_select_ruff_preflight(
     def unexpected_ruff(*_args: object, **_kwargs: object) -> None:
         pytest.fail("a tags policy must not invoke Ruff")
 
-    monkeypatch.setattr("conformdag.scan.ruff_binary", unexpected_ruff)
-    monkeypatch.setattr("conformdag.scan.run_ruff", unexpected_ruff)
+    monkeypatch.setattr("conformdag.scan.collect_ruff_violations", unexpected_ruff)
 
     report = scan_repository(tmp_path, pack_path)
 
@@ -479,13 +479,14 @@ def test_scan_fails_closed_when_ruff_is_unavailable(tmp_path: Path, monkeypatch:
     pack_path = _ruff_repository(tmp_path, [("AIR-TST-002", ["AIR002"])])
     _ruff_source(tmp_path)
 
-    monkeypatch.setattr("conformdag.scan.ruff_binary", lambda: None)
+    monkeypatch.setattr("conformdag.ruff_adapter.ruff_binary", lambda: None)
 
     report = scan_repository(tmp_path, pack_path)
 
     unavailable = [issue for issue in report.issues if issue.code == "RUFF_UNAVAILABLE"]
-    assert len(unavailable) == 1
-    assert unavailable[0].fatal is True
+    assert [(issue.message, issue.phase, issue.fatal) for issue in unavailable] == [
+        ("ruff binary not found; the ruff-air check was skipped", "deterministic", True)
+    ]
     assert report.complete is False
 
 
@@ -517,8 +518,7 @@ def test_scan_runs_ruff_once_with_union_rules_and_filters_findings(
         calls.append((root, rules, files))
         return payload
 
-    monkeypatch.setattr("conformdag.scan.ruff_binary", lambda: "/usr/bin/ruff")
-    monkeypatch.setattr("conformdag.scan.run_ruff", fake_run_ruff)
+    monkeypatch.setattr("conformdag.scan.collect_ruff_violations", fake_run_ruff)
 
     report = scan_repository(tmp_path, pack_path)
 
@@ -539,18 +539,17 @@ def test_scan_fails_closed_when_ruff_invocation_fails(tmp_path: Path, monkeypatc
     pack_path = _ruff_repository(tmp_path, [("AIR-TST-002", ["AIR002"])])
     _ruff_source(tmp_path)
 
-    monkeypatch.setattr("conformdag.scan.ruff_binary", lambda: "/usr/bin/ruff")
+    def failing_ruff(_root: Path, _rules: list[str], _files: list[Path]) -> None:
+        raise RuffError("ruff invocation failed (killed by signal 9)")
 
-    def fake_run_ruff(_root: Path, _rules: list[str], _files: list[Path]) -> None:
-        return None
-
-    monkeypatch.setattr("conformdag.scan.run_ruff", fake_run_ruff)
+    monkeypatch.setattr("conformdag.scan.collect_ruff_violations", failing_ruff)
 
     report = scan_repository(tmp_path, pack_path)
 
     unavailable = [issue for issue in report.issues if issue.code == "RUFF_UNAVAILABLE"]
-    assert len(unavailable) == 1
-    assert unavailable[0].fatal is True
+    assert [(issue.message, issue.phase, issue.fatal) for issue in unavailable] == [
+        ("ruff invocation failed (killed by signal 9); the ruff-air check was skipped", "deterministic", True)
+    ]
     assert report.complete is False
 
 
@@ -566,12 +565,10 @@ def test_scan_keeps_ruff_findings_suppressible(tmp_path: Path, monkeypatch: pyte
         }
     ]
 
-    monkeypatch.setattr("conformdag.scan.ruff_binary", lambda: "/usr/bin/ruff")
-
     def fake_run_ruff(_root: Path, _rules: list[str], _files: list[Path]) -> list[dict[str, Any]]:
         return payload
 
-    monkeypatch.setattr("conformdag.scan.run_ruff", fake_run_ruff)
+    monkeypatch.setattr("conformdag.scan.collect_ruff_violations", fake_run_ruff)
     first = scan_repository(tmp_path, pack_path)
     finding = next(item for item in first.findings if item.policy_id == "AIR-TST-002")
     suppressions = tmp_path / ".conformdag/suppressions.yaml"

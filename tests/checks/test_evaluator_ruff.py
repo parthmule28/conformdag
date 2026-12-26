@@ -487,14 +487,35 @@ def _air(policy: str, file: str) -> set[tuple[str, str, str]]:
 
 
 def test_cli_scan_is_incomplete_when_ruff_cannot_read_a_file(tmp_path: Path) -> None:
-    sources = {"latin.py": LATIN_1_SOURCE, "plain.py": DAG_SOURCE}
+    sources = {"latin.py": LATIN_1_SOURCE, "latin_too.py": LATIN_1_SOURCE, "plain.py": DAG_SOURCE}
     root = _ruff_project(tmp_path, {"ORG-AIR": ["AIR"]}, sources)
 
     code, report = _cli_scan(root)
 
     assert (code, report.complete) == (3, False)
-    assert [(issue.code, issue.fatal) for issue in report.issues] == [("RUFF_UNAVAILABLE", True)]
+    assert [(issue.code, issue.phase, issue.fatal) for issue in report.issues] == [
+        ("RUFF_UNAVAILABLE", "deterministic", True)
+    ]
+    assert report.issues[0].message == (
+        "ruff cannot read dags/latin.py, dags/latin_too.py (stream did not contain valid UTF-8); "
+        "the ruff-air check was skipped"
+    )
     assert report.findings == []
+
+
+def test_cli_scan_says_what_ruff_said_about_a_rule_it_does_not_know(tmp_path: Path) -> None:
+    root = _ruff_project(tmp_path, {"ORG-AIR": ["ZZZ999"]}, {"plain.py": DAG_SOURCE})
+
+    code, report = _cli_scan(root)
+
+    assert (code, report.complete) == (3, False)
+    assert [(issue.code, issue.phase, issue.fatal) for issue in report.issues] == [
+        ("RUFF_UNAVAILABLE", "deterministic", True)
+    ]
+    message = report.issues[0].message
+    assert message.startswith("ruff invocation failed (exit status 2: ")
+    assert "ZZZ999" in message  # Ruff's wording differs between versions
+    assert message.endswith("); the ruff-air check was skipped")
 
 
 def test_cli_scan_of_utf_8_files_reports_only_the_selected_rules(tmp_path: Path) -> None:
