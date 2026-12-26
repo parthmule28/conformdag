@@ -100,6 +100,9 @@ The dashboard shows the packs that the workspace file names, and saves edits to 
 repository's own `policy_pack` is listed as `repo/<repository name>`. The routes under
 `/api/v1/packs/` take that name as it is, or with the slash encoded as `%2F`.
 
+A save writes the whole pack file again, with every default spelled out and without the comments
+that were in it. Edit the file by hand if you want to keep them.
+
 Each policy records a hash of its [standards document](policy-authoring.md#provenance). When the
 document changes, the pack is not valid until each policy that cites it has the new hash: scans
 that use it fail, and `POST /api/v1/packs/{pack_name}/validate` names each stale policy. While
