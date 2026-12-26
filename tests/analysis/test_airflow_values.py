@@ -107,7 +107,8 @@ def _read(source: str) -> dict[str, object]:
     """Return the settings of each task as the checks read them."""
     model = _analyze(source)
     read: dict[str, object] = {}
-    for task in model.tasks:
+    # A function used only through override() is not a task of its own.
+    for task in (task for task in model.tasks if not task.definition_only):
         for setting in SETTINGS:
             found = _effective_value(model, task, setting)
             value = found.value if found.state is ValueState.RESOLVED else None
@@ -125,14 +126,36 @@ def _airflow(shape: str) -> dict[str, object]:
     }
 
 
+# What the shapes call DAG and the dag decorator.
+DAG_NAMES = ("DAG", "Workflow")
+DECORATOR_NAMES = ("dag", "pipeline", "legacy_dag")
+
+
+def _leaf(node: ast.expr) -> str:
+    return node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else ""
+
+
+def _written_id(node: ast.expr, otherwise: str | None) -> str | None:
+    """Return the dag_id a DAG call or decorator writes, or ``otherwise``."""
+    if not isinstance(node, ast.Call):
+        return otherwise
+    written = [*node.args[:1], *(keyword.value for keyword in node.keywords if keyword.arg == "dag_id")]
+    values = [value.value for value in written if isinstance(value, ast.Constant) and isinstance(value.value, str)]
+    return values[0] if values else otherwise
+
+
 def _dag_ids(source: str) -> dict[int, str]:
-    """Return the dag_id written in each DAG call, by the line of the call."""
+    """Return the dag_id of each DAG, by the line of the call or decorator that makes it."""
     ids: dict[int, str] = {}
     for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "DAG" and node.args:
-            first = node.args[0]
-            if isinstance(first, ast.Constant) and isinstance(first.value, str):
-                ids[node.lineno] = first.value
+        if isinstance(node, ast.Call) and _leaf(node.func) in DAG_NAMES:
+            if (dag_id := _written_id(node, None)) is not None:
+                ids[node.lineno] = dag_id
+        elif isinstance(node, ast.FunctionDef):
+            for decorator in node.decorator_list:
+                target = decorator.func if isinstance(decorator, ast.Call) else decorator
+                if _leaf(target) in DECORATOR_NAMES:
+                    ids[decorator.lineno] = cast(str, _written_id(decorator, node.name))
     return ids
 
 

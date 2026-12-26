@@ -3,12 +3,14 @@
 The first container loads the DAGs we ship. The second loads what ``fix --apply`` writes for the benchmark
 violations and the fix shapes. The benchmark recipe that calls the network on import is left out of both.
 The runtime entrypoint reports DAG ids and import errors only, so values such as the owner are not compared here.
+``airflow_values.py --check`` compares settings: Airflow still has to see the recorded values.
 """
 
 from __future__ import annotations
 
 import ast
 import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -146,6 +148,11 @@ def main() -> int:
                 write(root, repository / "dags")
                 count = _load(runner, profile, image, repository, label)
             print(f"{label}: {count} files load in Airflow {profile.value}")
+        recording = subprocess.run(
+            [sys.executable, str(root / "scripts" / "airflow_values.py"), "--check"], check=False
+        )
+        if recording.returncode != 0:
+            raise RuntimePhaseError("Airflow no longer sees the recorded setting values")
     except RuntimePhaseError as exc:
         print(f"runtime smoke test failed: {exc}", file=sys.stderr)
         return 1

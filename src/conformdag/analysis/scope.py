@@ -14,7 +14,7 @@ import ast
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Final
+from typing import Final, NamedTuple
 
 from conformdag.analysis.values import DATE_CALLS, DURATION_CALLS, UNKNOWN, Items, Table
 
@@ -42,6 +42,16 @@ def leaf_name(node: ast.AST) -> str:
     return (qualified_name(node.func) or "").rsplit(".", 1)[-1] if isinstance(node, ast.Call) else ""
 
 
+class _Binding(NamedTuple):
+    """One place a name is bound."""
+
+    # Where the name starts to hold it.
+    position: tuple[int, int]
+    # What an import binds, or None for anything else.
+    path: str | None
+    straight: bool
+
+
 @dataclass
 class Scope:
     parent: Scope | None = None
@@ -51,6 +61,7 @@ class Scope:
     unstable: set[str] = field(default_factory=set[str])
     declared: set[str] = field(default_factory=set[str])
     values: dict[str, object] = field(default_factory=dict[str, object])
+    bindings: dict[str, list[_Binding]] = field(default_factory=dict[str, list[_Binding]])
 
 
 @dataclass(frozen=True)
@@ -71,12 +82,20 @@ class Names:
         # Names used in some way that could change a dict or list they hold.
         self._escaped: set[str] = set()
         self._rebound_elsewhere: set[str] = set()
-        self._star_import = False
+        self._star_imports: list[tuple[int, int]] = []
         # Dict names changed by a statement that stands on its own, and where.
         self._changed: set[str] = set()
         self._changes: dict[ast.Name, Scope] = {}
         self._module = Scope()
         self._scopes: dict[ast.AST, Scope] = {}
+        # The other names that Airflow's DAG class and dag decorator have here.
+        self._dag_aliases = frozenset(
+            alias.asname
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom) and node.level == 0 and (node.module or "").split(".")[0] == "airflow"
+            for alias in node.names
+            if alias.name in ("DAG", "dag") and alias.asname
+        )
         self._survey(tree)
         self.scope = self._module
         # Set while reading a decorator, which keeps its arguments until the function is called.
@@ -95,7 +114,9 @@ class Names:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda, *_COMPREHENSIONS)):
                 inner = self._scopes[node] = Scope(scope, is_class=isinstance(node, ast.ClassDef))
                 scopes.append(inner)
-            if isinstance(node, _BRANCHING) or (isinstance(node, ast.With) and not _only_airflow_contexts(node)):
+            if isinstance(node, _BRANCHING) or (
+                isinstance(node, ast.With) and not _only_airflow_contexts(node, self._dag_aliases)
+            ):
                 straight = False
             for child in ast.iter_child_nodes(node):
                 child_scope, child_straight = scope, straight
@@ -112,9 +133,10 @@ class Names:
             if node.id not in scope.bound:
                 self._escaped.add(node.id)
 
-    def _bind_name(self, scope: Scope, name: str, stable: bool) -> None:
+    def _bind_name(self, scope: Scope, name: str, stable: bool, binding: _Binding) -> None:
         self._bindings[name] += 1
         scope.bound.add(name)
+        scope.bindings.setdefault(name, []).append(binding)
         if not stable:
             scope.unstable.add(name)
 
@@ -125,28 +147,33 @@ class Names:
                 self._changes[name] = scope
         if isinstance(node, ast.Name):
             if isinstance(node.ctx, ast.Load):
-                if node not in self._changes and not _leaves_unchanged(node, parent, visit.grandparent):
+                if node not in self._changes and not _leaves_unchanged(
+                    node, parent, visit.grandparent, self._dag_aliases
+                ):
                     self._escaped.add(node.id)
             elif not (isinstance(parent, ast.AnnAssign) and parent.value is None):
                 once = not isinstance(parent, (ast.AugAssign, ast.NamedExpr, ast.For, ast.AsyncFor, ast.comprehension))
-                self._bind_name(scope, node.id, visit.straight and once and isinstance(node.ctx, ast.Store))
+                stable = visit.straight and once and isinstance(node.ctx, ast.Store)
+                # An assigned name holds its value once the whole statement has run.
+                statement = parent if isinstance(parent, (ast.Assign, ast.AnnAssign)) else node
+                self._bind_name(scope, node.id, stable, _Binding(_end(statement), None, visit.straight))
         elif isinstance(node, ast.arg):
-            self._bind_name(scope, node.arg, True)
+            self._bind_name(scope, node.arg, True, _Binding(_start(node), None, visit.straight))
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            self._bind_name(scope, node.name, True)
+            self._bind_name(scope, node.name, True, _Binding(_end(node), None, visit.straight))
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
             for alias in node.names:
-                self._record_import(scope, node, alias)
+                self._record_import(scope, node, alias, visit.straight)
         elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name:
-            self._bind_name(scope, node.name, False)
+            self._bind_name(scope, node.name, False, _Binding(_start(node), None, False))
         elif isinstance(node, ast.MatchMapping) and node.rest:
-            self._bind_name(scope, node.rest, False)
+            self._bind_name(scope, node.rest, False, _Binding(_start(node), None, False))
         elif isinstance(node, (ast.Global, ast.Nonlocal)):
             scope.declared.update(node.names)
 
-    def _record_import(self, scope: Scope, node: ast.Import | ast.ImportFrom, alias: ast.alias) -> None:
+    def _record_import(self, scope: Scope, node: ast.Import | ast.ImportFrom, alias: ast.alias, straight: bool) -> None:
         if alias.name == "*":
-            self._star_import = True
+            self._star_imports.append(_start(node))
             return
         if isinstance(node, ast.Import):
             name = alias.asname or alias.name.partition(".")[0]
@@ -155,7 +182,7 @@ class Names:
             name = alias.asname or alias.name
             path = f"{'.' * node.level}{node.module or ''}.{alias.name}"
         self._imports.setdefault(name, []).append(path)
-        self._bind_name(scope, name, False)
+        self._bind_name(scope, name, False, _Binding(_start(node), path, straight))
 
     # Following the analysis
 
@@ -173,24 +200,60 @@ class Names:
 
     def value(self, name: str) -> object:
         """Return the certain value of ``name`` here, or UNKNOWN."""
-        if self._star_import or name in self._rebound_elsewhere:
+        if self._star_imports or name in self._rebound_elsewhere:
             return UNKNOWN
-        scope: Scope | None = self.scope
         outer = name not in self.scope.bound
         shared = name in self._escaped or self._bindings[name] != 1 or ((outer or self.held) and name in self._changed)
-        if outer:
-            # From inside, only a name with one binding in the whole file is certain.
-            if self._bindings[name] != 1:
-                return UNKNOWN
-            scope = self.scope.parent
-            while scope is not None and (scope.is_class or name not in scope.bound):
-                scope = scope.parent
+        # From inside, only a name with one binding in the whole file is certain.
+        if outer and self._bindings[name] != 1:
+            return UNKNOWN
+        scope = self.scope_of(name)
         if scope is None or name in scope.unstable:
             return UNKNOWN
         value = scope.values.get(name, UNKNOWN)
         if isinstance(value, (Table, Items)) and shared:
             return UNKNOWN
         return value
+
+    def scope_of(self, name: str) -> Scope | None:
+        """Return the scope whose binding of ``name`` is seen from here."""
+        if name in self.scope.bound:
+            return self.scope
+        scope = self.scope.parent
+        while scope is not None and (scope.is_class or name not in scope.bound):
+            scope = scope.parent
+        return scope
+
+    def airflow_path(self, node: ast.expr) -> tuple[str, ...] | None:
+        """Return the parts of the dotted name ``node`` stands for, if it certainly is something of Airflow.
+
+        The file's own imports decide. In the scope that binds a name, what counts is what the name
+        holds where ``node`` stands. From a scope inside it, every binding has to agree.
+        """
+        attributes: list[str] = []
+        place = _start(node)
+        while isinstance(node, ast.Attribute):
+            attributes.append(node.attr)
+            node = node.value
+        if not isinstance(node, ast.Name) or node.id in self._rebound_elsewhere:
+            return None
+        scope = self.scope_of(node.id)
+        bindings = sorted(scope.bindings.get(node.id, [])) if scope is not None else []
+        if scope is self.scope:
+            earlier = [binding for binding in bindings if binding.position < place]
+            bindings = list[_Binding]()
+            for binding in reversed(earlier):
+                bindings.append(binding)
+                if binding.straight:
+                    break
+        paths = sorted({binding.path or "" for binding in bindings})
+        if not paths or any(path.split(".")[0] != "airflow" for path in paths):
+            return None
+        first = min(binding.position for binding in bindings)
+        # A later star import may replace the name, and one name imported two ways has to be the same thing.
+        if any(star > first for star in self._star_imports) or len({path.rsplit(".", 1)[-1] for path in paths}) != 1:
+            return None
+        return (*paths[0].split("."), *reversed(attributes))
 
     def origin(self, node: ast.expr) -> str | None:
         """Return the dotted name that a called expression stands for, or None."""
@@ -223,8 +286,17 @@ def updated_name(node: ast.expr) -> ast.Name | None:
     return function.value if function.attr == "update" and isinstance(function.value, ast.Name) else None
 
 
-def _only_airflow_contexts(node: ast.With) -> bool:
-    return all(leaf_name(item.context_expr) in ("DAG", "TaskGroup") for item in node.items)
+def _start(node: ast.expr | ast.stmt | ast.arg | ast.excepthandler | ast.pattern) -> tuple[int, int]:
+    return node.lineno, node.col_offset
+
+
+def _end(node: ast.expr | ast.stmt) -> tuple[int, int]:
+    return node.end_lineno or node.lineno, node.end_col_offset or node.col_offset
+
+
+def _only_airflow_contexts(node: ast.With, dag_aliases: frozenset[str]) -> bool:
+    called = (leaf_name(item.context_expr) for item in node.items)
+    return all(name in ("DAG", "TaskGroup") or name in dag_aliases for name in called)
 
 
 def _runs_outside(node: ast.AST, child: ast.AST) -> bool:
@@ -234,12 +306,14 @@ def _runs_outside(node: ast.AST, child: ast.AST) -> bool:
     return False
 
 
-def _leaves_unchanged(node: ast.Name, parent: ast.AST | None, grandparent: ast.AST | None) -> bool:
+def _leaves_unchanged(
+    node: ast.Name, parent: ast.AST | None, grandparent: ast.AST | None, dag_aliases: frozenset[str]
+) -> bool:
     """Whether this use of a name cannot change a dict or list that it holds."""
     if isinstance(parent, ast.keyword):
         if parent.arg is None:
             return True
-        airflow = isinstance(grandparent, ast.Call) and _is_airflow_call(grandparent)
+        airflow = isinstance(grandparent, ast.Call) and _is_airflow_call(grandparent, dag_aliases)
         return airflow and parent.arg in _AIRFLOW_ARGUMENTS
     if isinstance(parent, ast.Dict):
         return any(key is None and value is node for key, value in zip(parent.keys, parent.values, strict=True))
@@ -255,9 +329,9 @@ def _leaves_unchanged(node: ast.Name, parent: ast.AST | None, grandparent: ast.A
     return isinstance(parent, ast.Starred) and isinstance(grandparent, (ast.List, ast.Tuple, ast.Set))
 
 
-def _is_airflow_call(node: ast.Call) -> bool:
+def _is_airflow_call(node: ast.Call, dag_aliases: frozenset[str]) -> bool:
     leaf = leaf_name(node)
-    return leaf in _AIRFLOW_CALLS or leaf.endswith(("Operator", "Sensor"))
+    return leaf in _AIRFLOW_CALLS or leaf in dag_aliases or leaf.endswith(("Operator", "Sensor"))
 
 
 def names_in(node: ast.expr, names: Names) -> Iterator[ast.Name]:

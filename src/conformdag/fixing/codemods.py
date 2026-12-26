@@ -66,23 +66,69 @@ def _qualified_name(node: ast.AST) -> str | None:
     return None
 
 
-def _is_dag_call(node: ast.Call) -> bool:
-    qualified = _qualified_name(node.func)
-    return bool(qualified and qualified.rsplit(".", 1)[-1] == "DAG")
+# Calls of a class with such a name, or of its partial(), make a task.
+_TASK_CLASSES = ("Operator", "Sensor", "SensorAsync")
 
 
-def _is_task_call(node: ast.Call) -> bool:
-    qualified = _qualified_name(node.func)
-    return bool(qualified and qualified.rsplit(".", 1)[-1].endswith("Operator"))
+def _imported_names(tree: ast.Module) -> dict[str, str]:
+    """Map each name that an import of Airflow gives to something else back to what it imports."""
+    return {
+        alias.asname: alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.level == 0 and (node.module or "").split(".")[0] == "airflow"
+        for alias in node.names
+        if alias.asname
+    }
 
 
-def _is_taskflow_decorator(node: ast.expr) -> bool:
-    qualified = _qualified_name(node.func if isinstance(node, ast.Call) else node)
-    return bool(qualified and qualified.rsplit(".", 1)[-1] == "task")
+def _name_parts(node: ast.expr, imported: dict[str, str]) -> list[str]:
+    """Return the dotted name of a callee or a decorator, the first part under the name Airflow gives it."""
+    first, *rest = (_qualified_name(node.func if isinstance(node, ast.Call) else node) or "").split(".")
+    return [imported.get(first, first), *rest]
 
 
-def _keyword(call: ast.Call, name: str) -> ast.keyword | None:
-    return next((keyword for keyword in call.keywords if keyword.arg == name), None)
+def _is_override(node: ast.AST) -> TypeGuard[ast.Call]:
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "override"
+
+
+def _is_task_call(node: ast.Call, imported: dict[str, str]) -> bool:
+    parts = _name_parts(node, imported)
+    if len(parts) > 1 and parts[-1] == "partial":
+        parts = parts[:-1]
+    return parts[-1].endswith(_TASK_CLASSES)
+
+
+def _task_decorator(node: ast.FunctionDef | ast.AsyncFunctionDef, imported: dict[str, str]) -> ast.expr | None:
+    """Return the decorator that takes the task's settings, or None if none can."""
+    for decorator in reversed(node.decorator_list):
+        parts = _name_parts(decorator, imported)
+        if parts[-1] == "task" or (parts[-2:-1] == ["task"] and parts[-1] not in {"skip_if", "run_if"}):
+            return decorator
+        if parts[-1] in {"setup", "teardown"}:
+            # @setup and @teardown take no settings.
+            return None
+    return None
+
+
+def _dag_makers(tree: ast.Module) -> list[ast.expr]:
+    """Return the DAG calls and the dag decorators of a file."""
+    imported = _imported_names(tree)
+    found: list[ast.expr] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and _name_parts(node, imported)[-1] == "DAG":
+            found.append(node)
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            found += [each for each in node.decorator_list if _name_parts(each, imported)[-1] == "dag"]
+    return found
+
+
+def _arguments(node: ast.expr) -> list[ast.keyword]:
+    """Return the keywords of a call. A decorator written without parentheses has none."""
+    return node.keywords if isinstance(node, ast.Call) else []
+
+
+def _keyword(call: ast.expr, name: str) -> ast.keyword | None:
+    return next((keyword for keyword in _arguments(call) if keyword.arg == name), None)
 
 
 def _insert_span(line: int, col: int, text: str) -> EditSpan:
@@ -97,12 +143,14 @@ def _bound_variables(tree: ast.Module) -> dict[ast.expr, str]:
             bound[node.value] = node.targets[0].id
         elif isinstance(node, ast.withitem) and isinstance(node.optional_vars, ast.Name):
             bound[node.context_expr] = node.optional_vars.id
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            bound.update(dict.fromkeys(node.decorator_list, node.name))
     return bound
 
 
-def _reported_dags(tree: ast.Module, payload: RemediationPayload) -> list[ast.Call]:
-    """Return the DAG calls a finding may be about: those on its line, narrowed by the variable name."""
-    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and _is_dag_call(node)]
+def _reported_dags(tree: ast.Module, payload: RemediationPayload) -> list[ast.expr]:
+    """Return the DAG calls and dag decorators a finding may be about: those on its line, narrowed by name."""
+    calls = _dag_makers(tree)
     target = payload.target
     if target is None:
         return calls
@@ -124,24 +172,31 @@ def _task_name(call: ast.Call, otherwise: str | None) -> str | None:
 
 
 def _reported_tasks(tree: ast.Module, payload: RemediationPayload) -> list[ast.expr]:
-    """Return the operator calls and ``@task`` decorators a finding may be about.
+    """Return the task calls, override() calls and task decorators a finding may be about.
 
     They are those on its line, narrowed by the task name. A ``task_id`` that is not
     written as a string could be any name, so such a task stays a possibility.
     """
     target = payload.target
+    imported = _imported_names(tree)
     found: list[tuple[str | None, ast.expr]] = []
+    # An override() that another one is called on only adds to what the last one gives.
+    inner: set[ast.expr] = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and _is_task_call(node) and (target is None or node.lineno == target.line):
-            found.append((_task_name(node, _qualified_name(node.func)), node))
+        if _is_override(node):
+            inner.add(cast(ast.Attribute, node.func).value)
+        if isinstance(node, ast.Call) and (target is None or node.lineno == target.line):
+            if _is_override(node):
+                if node not in inner:
+                    found.append((_task_name(node, None), node))
+            elif _is_task_call(node, imported):
+                found.append((_task_name(node, _qualified_name(node.func)), node))
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and (
             target is None or node.lineno == target.line
         ):
-            found.extend(
-                (_task_name(item, node.name) if isinstance(item, ast.Call) else node.name, item)
-                for item in node.decorator_list
-                if _is_taskflow_decorator(item)
-            )
+            item = _task_decorator(node, imported)
+            if item is not None:
+                found.append((_task_name(item, node.name) if isinstance(item, ast.Call) else node.name, item))
     if len(found) > 1 and target is not None:
         found = [item for item in found if item[0] in {None, target.enclosing}] or found
     return [node for _, node in found]
@@ -283,14 +338,22 @@ def _holds_comment(source: str, start: int, end: int) -> bool:
     return any(token.type == tokenize.COMMENT for token in _tokens(f"({source[start:end]})"))
 
 
-def _refuse_unpacked(call: ast.Call, name: str, text: str) -> None:
+def _refuse_unpacked(call: ast.expr, name: str, text: str) -> None:
     """Refuse to add a keyword to a call that unpacks a mapping, which may already hold it."""
-    if any(keyword.arg is None for keyword in call.keywords):
+    if any(keyword.arg is None for keyword in _arguments(call)):
         raise CodemodRefusal(f"the call unpacks a mapping that may already set {name}; set {name}={text} there by hand")
 
 
+def _add_argument(source: str, node: ast.expr, argument: str) -> list[EditSpan]:
+    """Add an argument to a call. A decorator written without parentheses gains them for it."""
+    if isinstance(node, ast.Call):
+        return _append_item_spans(source, node, argument)
+    end = _node_range(source, node)[1]
+    return [_replace(source, end, end, f"({argument})")]
+
+
 def _keyword_spans(
-    source: str, call: ast.Call, action: RemediationAction, name: str, text: str
+    source: str, call: ast.expr, action: RemediationAction, name: str, text: str
 ) -> list[EditSpan] | None:
     """Return the edits that give ``call`` the keyword ``name=text``."""
     if action is RemediationAction.SET_KWARG:
@@ -302,7 +365,7 @@ def _keyword_spans(
             raise CodemodRefusal(f"the value of {name} holds a comment, so set {name}={text} by hand")
         return [_replace(source, start, end, _over_lines(source[start:end], text))]
     _refuse_unpacked(call, name, text)
-    return _append_item_spans(source, call, f"{name}={text}")
+    return _add_argument(source, call, f"{name}={text}")
 
 
 def _string_literal(value: str) -> str:
@@ -340,16 +403,16 @@ def _bound_without_name_node(node: ast.AST) -> list[str]:
     return []
 
 
-def _default_args_dict(tree: ast.Module, name: str) -> tuple[ast.Dict, list[ast.Call]] | None:
-    """Return the dict ``name`` stands for and the DAG calls that receive it, if nothing else uses the name."""
-    received: dict[ast.expr, ast.Call] = {}
+def _default_args_dict(tree: ast.Module, name: str) -> tuple[ast.Dict, list[ast.expr]] | None:
+    """Return the dict ``name`` stands for and the DAGs that receive it, if nothing else uses the name."""
+    received: dict[ast.expr, ast.expr] = {}
+    for maker in _dag_makers(tree):
+        keyword = _keyword(maker, "default_args")
+        if keyword is not None:
+            received[keyword.value] = maker
     assignments: list[ast.Assign] = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and _is_dag_call(node):
-            keyword = _keyword(node, "default_args")
-            if keyword is not None:
-                received[keyword.value] = node
-        elif isinstance(node, ast.Assign) and len(node.targets) == 1:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
             target = node.targets[0]
             if isinstance(target, ast.Name) and target.id == name:
                 assignments.append(node)
@@ -373,7 +436,7 @@ def _literal_owner(table: ast.Dict) -> object:
     return None
 
 
-def _requested_owner(call: ast.Call) -> object:
+def _requested_owner(call: ast.expr) -> object:
     """Return what a DAG call's own ``owner`` argument asks for, or None if it has none."""
     argument = _keyword(call, "owner")
     if argument is None:
@@ -443,13 +506,7 @@ def _fix_task_kwarg(
     where = f" on line {payload.target.line}" if payload.target else ""
     reason = f"more than one task{where} matches this finding; set {name}={text} on the right one by hand"
     task = _only(_reported_tasks(tree or ast.parse(source), payload), reason)
-    if task is None:
-        return None
-    if isinstance(task, ast.Call):
-        return _keyword_spans(source, task, payload.action, name, text)
-    # A bare @task gains the parentheses that take the argument.
-    end = _node_range(source, task)[1]
-    return [_replace(source, end, end, f"({name}={text})")]
+    return None if task is None else _keyword_spans(source, task, payload.action, name, text)
 
 
 def fix_owner(source: str, payload: RemediationPayload, tree: ast.Module | None = None) -> list[EditSpan] | None:
@@ -474,22 +531,22 @@ def fix_owner(source: str, payload: RemediationPayload, tree: ast.Module | None 
         )
     defaults = _keyword(call, "default_args")
     if defaults is None:
-        if any(keyword.arg is None for keyword in call.keywords):
+        if any(keyword.arg is None for keyword in _arguments(call)):
             raise CodemodRefusal(
                 f"the DAG call unpacks a mapping that may already set default_args; add {requested} to default_args there"
             )
         addition = f"default_args={{{entry}}}"
         if argument is None:
-            return _append_item_spans(source, call, addition)
+            return _add_argument(source, call, addition)
         return [_replace(source, *_node_range(source, argument), addition)]
     table = _editable_defaults(source, tree, defaults.value, payload.value, requested)
     spans = _owner_entry_spans(source, table, payload.value, requested)
     if argument is not None:
-        spans.append(_remove_keyword_span(source, call, argument))
+        spans.append(_remove_keyword_span(source, cast(ast.Call, call), argument))
     return spans
 
 
-def _written_owner(tree: ast.Module, call: ast.Call) -> str | None:
+def _written_owner(tree: ast.Module, call: ast.expr) -> str | None:
     """Return the string that the ``default_args`` of a DAG call writes as its owner, or None."""
     defaults = _keyword(call, "default_args")
     table = defaults.value if defaults else None
@@ -542,7 +599,7 @@ def fix_tags(source: str, payload: RemediationPayload, tree: ast.Module | None =
         additions = [f"owner:{owner}" if tag == "owner" else tag for tag in additions]
     rendered = ", ".join(map(_string_literal, additions))
     if tags is None:
-        return _append_item_spans(source, call, f"tags=[{rendered}]")
+        return _add_argument(source, call, f"tags=[{rendered}]")
     return _append_item_spans(source, tags, rendered)
 
 

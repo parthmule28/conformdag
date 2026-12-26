@@ -180,10 +180,15 @@ The fixability matrix is explicit per fix kind:
 - `forbidden-operators` and other judgment-call kinds are reported as not fixable
   with remediation guidance.
 
-A fix edits the call on the reported line. For a TaskFlow task that is the `@task` decorator, and a
-bare `@task` gains parentheses. The call is left as written, with a residual, when the line holds
-several calls that no name tells apart, when the call unpacks a mapping that may already set the
-keyword, or when the value to replace holds a comment.
+A fix edits the call on the reported line. For a DAG or task made by a decorator, that is the `@dag`
+or task decorator, and a bare one gains parentheses. For a copy made by `.override()`, it is that
+call. The call is left as written, with a residual, when the line holds several calls that no name
+tells apart, when the call unpacks a mapping that may already set the keyword, or when the value to
+replace holds a comment.
+
+A timeout or retry finding is reported as not fixable, with what to do, when the value may differ
+when Airflow runs, when `@setup` or `@teardown` has no `@task` below it (neither takes settings), and
+when the new value would also replace what an `.override()` copy takes from `default_args`.
 
 A new `timedelta` value needs `datetime.timedelta`. Unless a module-level import already stands above
 every use, the fix adds one that does, usually after the first run of imports. If the file also binds or
@@ -367,10 +372,17 @@ the stable `/api/v1` contract, and the single-admin authentication posture.
 
 ## Current limitations
 
-- The scanner reads a bounded subset of Python and Airflow syntax. It reads DAGs and
-  their `default_args` from `DAG(...)` calls only. A `@dag`-decorated function is not
-  read as a DAG: owner, tag, start-date and catchup checks report nothing for it, and
-  its `default_args` are ignored.
+- The scanner reads a bounded subset of Python and Airflow syntax. It reads DAGs from
+  `DAG(...)` calls and `@dag` functions. It reads tasks from operator and sensor calls and
+  their `.partial()`, from `@task`, `@task.<kind>`, `@setup` and `@teardown` functions, and
+  from `.override()` of such a function in the same file.
+- An `*Operator(...)` call, `DAG(...)` and `@task` count wherever they are imported from.
+  The other forms count when the file's imports show that they come from Airflow. Timeout and
+  retry checks therefore skip a sensor class of your own, `.partial()` of your own operator, and
+  `@my_dag.task.bash`. A task group is known by the names `TaskGroup` and `task_group`, not by an
+  alias.
+- `@asset` and `@asset.multi` functions are not read as DAGs, so the owner, tag, start-date
+  and catchup checks report nothing for them.
 - Settings are read without running the file: constants, names, dicts, lists, durations,
   dates and simple expressions built from them, `**` arguments, and the `default_args` of
   task groups. Nothing is imported from other files.
@@ -387,8 +399,10 @@ the stable `/api/v1` contract, and the single-admin authentication posture.
 - An unresolved retry or timeout setting is reported as an error and leaves the scan
   incomplete.
 - Changes to `dag.default_args` or `dag.tags` after the DAG is made are not followed.
-- A `@task` function defined outside a task group and called inside it does not get the
-  group's `default_args`.
+- A task function, or a function that makes an operator, does not get the `default_args` of
+  a task group around the place that calls it, or of `.override()` on a task group. A
+  function that several DAGs use is read as part of one of them. A finding on a setting that
+  these may give is left for you to fix.
 - Runtime mode requires Docker and does not replace review of untrusted code.
 - Semantic findings depend on the configured provider and remain advisory unless their
   policy contract declares blocking behavior or an `always-block` gate lists the policy.

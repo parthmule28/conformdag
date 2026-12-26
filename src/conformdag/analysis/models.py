@@ -110,6 +110,8 @@ class DagRecord:
     # What finding fingerprints are made of. Both stay as they were before more could be read.
     anchor_tags: tuple[str, ...] = ()
     start_date_written: bool = False
+    # Made by the dag decorator. Its tasks are those made where its function runs.
+    decorated: bool = False
 
     def doubtful(self, setting: str) -> bool:
         return any(setting == name for name, _, _ in self.doubts)
@@ -133,6 +135,17 @@ class TaskRecord:
     # before the DAG's. The second lists the keys they give without a readable value.
     defaults: dict[str, object] | None = None
     unresolved_defaults: tuple[str, ...] = ()
+    # Settings that where the task is made may give, beyond what is read for it.
+    uncertain: frozenset[str] = frozenset()
+    # Why a fix cannot write a setting into this record's call or decorator.
+    manual_hint: str | None = None
+    # On a copy made by override(): the position of the record it copies, what the override calls
+    # give, and what a fix cannot change on the last of them because it comes from before.
+    override_of: int | None = None
+    overridden: frozenset[str] = frozenset()
+    inherited: frozenset[str] = frozenset()
+    # A function used only through override(), so that Airflow makes no task of it as written.
+    definition_only: bool = False
 
     def doubtful(self, setting: str) -> bool:
         return any(setting == name for name, _, _ in self.doubts)

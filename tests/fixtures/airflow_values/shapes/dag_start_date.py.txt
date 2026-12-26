@@ -71,5 +71,5 @@ with DAG("airflow_compat", start_date=compat_timezone.datetime(2020, 1, 2)):
 with DAG("airflow_naive", start_date=airflow_timezone.datetime(2020, 1, 2, tzinfo=None)):
     pass
 
-with DAG("today", start_date=pendulum.today()):
+with DAG("today", start_date=pendulum.today().replace(year=2024, month=1, day=1)):
     pass

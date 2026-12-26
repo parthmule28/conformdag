@@ -148,8 +148,10 @@ Before you rely on a check:
 - `sensitive-logging` does not inspect logging calls, and `logging_calls` has no effect.
 - `effective-owner` reads `default_args["owner"]`. It fails a `DAG(owner=...)` argument, which
   Airflow does not accept.
-- Owner, tag, start-date and catchup checks read `DAG(...)` calls only. They report nothing for
-  a `@dag` function.
+- Owner, tag, start-date and catchup checks read `DAG(...)` calls and `@dag` decorators. They
+  report nothing for an `@asset` function.
+- The body of a `@dag` function counts as module level, because Airflow runs it each time it
+  parses the file. The bodies of the functions in it do not.
 - A deterministic policy with no `deterministic_checks` is skipped, unless its ID has a
   [legacy alias](compatibility.md).
 

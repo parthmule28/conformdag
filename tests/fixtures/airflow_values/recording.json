@@ -187,6 +187,176 @@
         }
       ]
     },
+    "dag_decorator": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "aliased_class",
+          "owner": "platform",
+          "start_aware": false,
+          "start_date": "2024-01-01",
+          "tags": [
+            "w"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": true,
+          "id": "aliased_class_assigned",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "aliased_decorator",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "aliased"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "bare",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "empty_parentheses",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "keyword_id",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "legacy_path",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "legacy"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "positional_id",
+          "owner": null,
+          "start_aware": true,
+          "start_date": "2024-05-01",
+          "tags": [
+            "a"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": false,
+          "id": "through_the_module",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [
+            "sdk"
+          ],
+          "tasks": {}
+        },
+        {
+          "catchup": true,
+          "id": "with_settings",
+          "owner": "platform",
+          "start_aware": false,
+          "start_date": "2024-01-01",
+          "tags": [
+            "domain:data"
+          ],
+          "tasks": {}
+        }
+      ]
+    },
+    "dag_decorator_tasks": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "decorated",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "added_to_the_instance": {
+              "execution_timeout": 600.0,
+              "retries": 2,
+              "retry_delay": 30.0
+            },
+            "defined_in_body": {
+              "execution_timeout": 600.0,
+              "retries": 2,
+              "retry_delay": 30.0
+            },
+            "defined_outside": {
+              "execution_timeout": 600.0,
+              "retries": 2,
+              "retry_delay": 30.0
+            },
+            "function_in_section": {
+              "execution_timeout": 600.0,
+              "retries": 5,
+              "retry_delay": 30.0
+            },
+            "grouped_function": {
+              "execution_timeout": 600.0,
+              "retries": 3,
+              "retry_delay": 30.0
+            },
+            "grouped_operator": {
+              "execution_timeout": 600.0,
+              "retries": 3,
+              "retry_delay": 30.0
+            },
+            "made_by_helper": {
+              "execution_timeout": 600.0,
+              "retries": 2,
+              "retry_delay": 30.0
+            },
+            "operator_in_body": {
+              "execution_timeout": 600.0,
+              "retries": 1,
+              "retry_delay": 30.0
+            },
+            "operator_in_section": {
+              "execution_timeout": 600.0,
+              "retries": 5,
+              "retry_delay": 30.0
+            },
+            "outside_with_retries": {
+              "execution_timeout": 600.0,
+              "retries": 4,
+              "retry_delay": 30.0
+            }
+          }
+        }
+      ]
+    },
     "dag_start_date": {
       "dags": [
         {
@@ -356,7 +526,7 @@
           "id": "today",
           "owner": null,
           "start_aware": true,
-          "start_date": "2026-12-25",
+          "start_date": "2024-01-01",
           "tags": [],
           "tasks": {}
         },
@@ -1306,6 +1476,189 @@
         }
       ]
     },
+    "sensors_and_partial": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "sensors",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "aliased_operator": {
+              "execution_timeout": null,
+              "retries": 4,
+              "retry_delay": 300.0
+            },
+            "aliased_sensor": {
+              "execution_timeout": null,
+              "retries": 3,
+              "retry_delay": 300.0
+            },
+            "bash_sensor": {
+              "execution_timeout": 20.0,
+              "retries": 1,
+              "retry_delay": 300.0
+            },
+            "deferred": {
+              "execution_timeout": null,
+              "retries": 2,
+              "retry_delay": 300.0
+            },
+            "file": {
+              "execution_timeout": null,
+              "retries": 2,
+              "retry_delay": 300.0
+            },
+            "mapped_alias": {
+              "execution_timeout": null,
+              "retries": 1,
+              "retry_delay": 300.0
+            },
+            "mapped_by_kwargs": {
+              "execution_timeout": null,
+              "retries": 1,
+              "retry_delay": 300.0
+            },
+            "mapped_function": {
+              "execution_timeout": null,
+              "retries": 4,
+              "retry_delay": 300.0
+            },
+            "mapped_in_group": {
+              "execution_timeout": null,
+              "retries": 3,
+              "retry_delay": 300.0
+            },
+            "mapped_sensor": {
+              "execution_timeout": null,
+              "retries": 2,
+              "retry_delay": 9.0
+            },
+            "mapped_with_settings": {
+              "execution_timeout": 30.0,
+              "retries": 5,
+              "retry_delay": 300.0
+            },
+            "mapped_without_settings": {
+              "execution_timeout": null,
+              "retries": 2,
+              "retry_delay": 300.0
+            },
+            "sensor_in_group": {
+              "execution_timeout": null,
+              "retries": 3,
+              "retry_delay": 300.0
+            }
+          }
+        }
+      ]
+    },
+    "task_decorators": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "decorated",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "aliased": {
+              "execution_timeout": null,
+              "retries": 3,
+              "retry_delay": 300.0
+            },
+            "bash_with_settings": {
+              "execution_timeout": 30.0,
+              "retries": 3,
+              "retry_delay": 300.0
+            },
+            "bash_without_settings": {
+              "execution_timeout": null,
+              "retries": 2,
+              "retry_delay": 300.0
+            },
+            "branching": {
+              "execution_timeout": null,
+              "retries": 2,
+              "retry_delay": 10.0
+            },
+            "clean_up": {
+              "execution_timeout": null,
+              "retries": 2,
+              "retry_delay": 300.0
+            },
+            "clean_up_strictly": {
+              "execution_timeout": null,
+              "retries": 2,
+              "retry_delay": 300.0
+            },
+            "from_decorators": {
+              "execution_timeout": null,
+              "retries": 4,
+              "retry_delay": 300.0
+            },
+            "named_kind": {
+              "execution_timeout": null,
+              "retries": 1,
+              "retry_delay": 300.0
+            },
+            "prepare": {
+              "execution_timeout": null,
+              "retries": 2,
+              "retry_delay": 300.0
+            },
+            "run_sometimes": {
+              "execution_timeout": 50.0,
+              "retries": 2,
+              "retry_delay": 300.0
+            },
+            "setup_over_task": {
+              "execution_timeout": null,
+              "retries": 5,
+              "retry_delay": 300.0
+            },
+            "short": {
+              "execution_timeout": null,
+              "retries": 1,
+              "retry_delay": 300.0
+            },
+            "skipped_sometimes": {
+              "execution_timeout": null,
+              "retries": 3,
+              "retry_delay": 300.0
+            },
+            "task_over_setup": {
+              "execution_timeout": null,
+              "retries": 2,
+              "retry_delay": 300.0
+            },
+            "teardown_over_bash": {
+              "execution_timeout": null,
+              "retries": 4,
+              "retry_delay": 300.0
+            },
+            "through_the_module": {
+              "execution_timeout": null,
+              "retries": 1,
+              "retry_delay": 300.0
+            },
+            "virtual": {
+              "execution_timeout": null,
+              "retries": 4,
+              "retry_delay": 300.0
+            },
+            "waiting": {
+              "execution_timeout": 40.0,
+              "retries": 5,
+              "retry_delay": 300.0
+            }
+          }
+        }
+      ]
+    },
     "task_groups": {
       "dags": [
         {
@@ -1385,6 +1738,105 @@
               "execution_timeout": 3600.0,
               "retries": 8,
               "retry_delay": 300.0
+            }
+          }
+        }
+      ]
+    },
+    "task_override": {
+      "dags": [
+        {
+          "catchup": false,
+          "id": "overridden_in_decorated",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "decorated_copy": {
+              "execution_timeout": null,
+              "retries": 1,
+              "retry_delay": 300.0
+            }
+          }
+        },
+        {
+          "catchup": false,
+          "id": "overrides",
+          "owner": null,
+          "start_aware": null,
+          "start_date": null,
+          "tags": [],
+          "tasks": {
+            "chained": {
+              "execution_timeout": 5.0,
+              "retries": 1,
+              "retry_delay": 11.0
+            },
+            "copy_in_group": {
+              "execution_timeout": 100.0,
+              "retries": 5,
+              "retry_delay": 300.0
+            },
+            "defaults_do_not_win": {
+              "execution_timeout": 100.0,
+              "retries": 3,
+              "retry_delay": 11.0
+            },
+            "first_copy": {
+              "execution_timeout": 100.0,
+              "retries": 2,
+              "retry_delay": 300.0
+            },
+            "keeps_own_defaults": {
+              "execution_timeout": 100.0,
+              "retries": 7,
+              "retry_delay": 9.0
+            },
+            "mapped_override": {
+              "execution_timeout": 100.0,
+              "retries": 1,
+              "retry_delay": 11.0
+            },
+            "more_retries": {
+              "execution_timeout": 100.0,
+              "retries": 4,
+              "retry_delay": 11.0
+            },
+            "plain_and_overridden": {
+              "execution_timeout": 100.0,
+              "retries": 3,
+              "retry_delay": 11.0
+            },
+            "replaced_defaults": {
+              "execution_timeout": 100.0,
+              "retries": 2,
+              "retry_delay": 1.0
+            },
+            "retries_none": {
+              "execution_timeout": 100.0,
+              "retries": 0,
+              "retry_delay": 11.0
+            },
+            "same_as_definition": {
+              "execution_timeout": 100.0,
+              "retries": 3,
+              "retry_delay": 11.0
+            },
+            "second_copy": {
+              "execution_timeout": 7.0,
+              "retries": 2,
+              "retry_delay": 300.0
+            },
+            "stored_copy": {
+              "execution_timeout": 100.0,
+              "retries": 5,
+              "retry_delay": 300.0
+            },
+            "unpacked": {
+              "execution_timeout": 100.0,
+              "retries": 6,
+              "retry_delay": 11.0
             }
           }
         }

@@ -1,0 +1,54 @@
+"""override() makes a task with the settings of the decorator, replaced by its own."""
+
+from datetime import timedelta
+
+from airflow.sdk import DAG, TaskGroup, dag, task
+
+DEFAULTS = {"retries": 2, "execution_timeout": timedelta(seconds=100)}
+
+with DAG("overrides", default_args=DEFAULTS):
+
+    @task(retries=3, retry_delay=timedelta(seconds=11))
+    def plain_and_overridden(value=0):
+        return value
+
+    plain_and_overridden()
+    plain_and_overridden.override(task_id="same_as_definition")()
+    plain_and_overridden.override(task_id="more_retries", retries=4)()
+    plain_and_overridden.override(task_id="retries_none", retries=None)()
+    plain_and_overridden.override(task_id="defaults_do_not_win", default_args={"retries": 9})()
+    plain_and_overridden.override(task_id="chained", retries=1).override(execution_timeout=timedelta(seconds=5))()
+    plain_and_overridden.override(**{"retries": 6, "task_id": "unpacked"})()
+    plain_and_overridden.override(task_id="mapped_override", retries=1).expand(value=[1])
+
+    @task(default_args={"retries": 7, "retry_delay": timedelta(seconds=9)})
+    def with_own_defaults():
+        return 1
+
+    with_own_defaults.override(task_id="keeps_own_defaults")()
+    with_own_defaults.override(task_id="replaced_defaults", default_args={"retry_delay": timedelta(seconds=1)})()
+
+    @task
+    def only_overridden():
+        return 1
+
+    only_overridden.override(task_id="first_copy")()
+    only_overridden.override(task_id="second_copy", execution_timeout=timedelta(seconds=7))()
+
+    stored = only_overridden.override(task_id="stored_copy", retries=5)
+    stored()
+
+    with TaskGroup("g", default_args={"retries": 5}):
+        only_overridden.override(task_id="copy_in_group")()
+
+
+@dag(default_args={"retries": 1})
+def overridden_in_decorated():
+    @task
+    def helper():
+        return 1
+
+    helper.override(task_id="decorated_copy")()
+
+
+overridden_in_decorated()
