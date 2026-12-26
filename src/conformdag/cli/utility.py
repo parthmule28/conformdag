@@ -45,6 +45,17 @@ def init(path: Path = Path("."), force: bool = False) -> None:
         root / "policies" / "pack.yaml": ('schema_version: "1"\nid: default\nversion: 0.1.0\npolicies: []\n'),
         root / "standards" / "dag-authoring.md": "# DAG Authoring Standards\n",
         root / ".conformdag" / "suppressions.yaml": "suppressions: []\n",
+        root / ".conformdag" / ".gitignore": (
+            "# ConformDAG generates these. Commit suppressions.yaml.\n"
+            "agent-verdict-cache.json\n"
+            "benchmark-report.json\n"
+            "benchmark-report.md\n"
+            "packs/\n"
+            "report.sarif\n"
+            "semantic-cache.json\n"
+            "semantic-cache.json.lock\n"
+            ".semantic-cache.json.*.tmp\n"
+        ),
     }
     for target, content in files.items():
         if target.exists() and not force:

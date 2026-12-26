@@ -14,8 +14,9 @@ conformdag() { uv run --project /path/to/conformdag conformdag "$@"; }
 conformdag init
 ```
 
-`init` creates `conformdag.yaml`, `policies/pack.yaml`, `standards/dag-authoring.md` and
-`.conformdag/suppressions.yaml`. It skips files that already exist.
+`init` creates `conformdag.yaml`, `conformdag-workspace.yaml`, `policies/pack.yaml`,
+`standards/dag-authoring.md`, `.conformdag/suppressions.yaml` and `.conformdag/.gitignore`. It
+skips files that already exist.
 
 ## Example
 
