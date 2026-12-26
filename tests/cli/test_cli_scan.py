@@ -1352,9 +1352,18 @@ def _cli_expected_projection(report: ScanReport, output_format: str, *, no_evide
         f"Files: {len(report.files_scanned)}\n"
         f"Findings: {len(report.findings)}\n"
         f"Result fingerprint: {report.result_fingerprint}\n"
+        "Findings needing action: 3\n"
+        "  dags/a.py\n"
+        "    line 7 | ERROR | critical | A-POLICY [BLOCKING] | Bearer [REDACTED]\n"
+        "  dags/b.py\n"
+        "    line 12 | FAIL | low | B-POLICY | tie <b>& explanation\n"
+        "  dags/m.py\n"
+        "    line 20 | FAIL | medium | M-POLICY | medium <m>& explanation\n"
         "Other issues: 2\n"
         "  dags/z.py [Z-ISSUE] z issue\n"
         "  dags/a.py [A-ISSUE] a issue\n"
+        "Status counts (all findings, including suppressed): ERROR=1 FAIL=3 NEEDS_REVIEW=0 PASS=1 "
+        "NOT_APPLICABLE=0 SKIPPED=0; suppressed=1\n"
     )
 
 
@@ -1597,8 +1606,8 @@ def test_scan_output_bytes_match_frozen_c18_projection(
         ("sarif", True): "eb0fbff8831d44c807ba320a5f4d94a56492205dfa84020449628582b7cf7497",
         ("html", False): "1c332815b5951b922c70d128ee69a65b503a3f362e7559e56d38278a09a0f629",
         ("html", True): "691c4a4562f9cac91d6d556762b30d83e10ad8670fb4661b2c53715654528be1",
-        ("terminal", False): "438d8c07834cec08b38f5e4edf16f7c29e8d7c6ae2d6548a7d827af88a3c8ef8",
-        ("terminal", True): "438d8c07834cec08b38f5e4edf16f7c29e8d7c6ae2d6548a7d827af88a3c8ef8",
+        ("terminal", False): "f28fe7364fdea4725c8b3715a4b3ba83a7e99a78771d1175b1e8798153652810",
+        ("terminal", True): "f28fe7364fdea4725c8b3715a4b3ba83a7e99a78771d1175b1e8798153652810",
     }
 
     assert result.exit_code == 1
@@ -1637,9 +1646,18 @@ def test_scan_output_bytes_match_frozen_c18_projection(
             "Files: 3",
             "Findings: 5",
             "Result fingerprint: seed-result-fingerprint",
+            "Findings needing action: 3",
+            "  dags/a.py",
+            "    line 7 | ERROR | critical | A-POLICY [BLOCKING] | Bearer [REDACTED]",
+            "  dags/b.py",
+            "    line 12 | FAIL | low | B-POLICY | tie <b>& explanation",
+            "  dags/m.py",
+            "    line 20 | FAIL | medium | M-POLICY | medium <m>& explanation",
             "Other issues: 2",
             "  dags/z.py [Z-ISSUE] z issue",
             "  dags/a.py [A-ISSUE] a issue",
+            "Status counts (all findings, including suppressed): ERROR=1 FAIL=3 NEEDS_REVIEW=0 PASS=1 "
+            "NOT_APPLICABLE=0 SKIPPED=0; suppressed=1",
         ]
 
 
