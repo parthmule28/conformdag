@@ -225,9 +225,15 @@ class _ModelVisitor(ast.NodeVisitor):
         self._visit_scope(node)
 
     def _visit_scope(self, node: ast.AST) -> None:
+        # Decorators are evaluated in the scope around the function or class, so their names are read there.
+        decorators: list[ast.expr] = getattr(node, "decorator_list", [])
         self.names.enter(node)
-        self.generic_visit(node)
+        for child in ast.iter_child_nodes(node):
+            if child not in decorators:
+                self.visit(child)
         self.names.leave()
+        for decorator in decorators:
+            self.visit(decorator)
 
     def visit_For(self, node: ast.For) -> None:
         if self._function_depth == 0:
