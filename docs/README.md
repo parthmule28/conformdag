@@ -3,6 +3,7 @@
 Using ConformDAG:
 
 - [User guide](user-guide.md): installation, configuration, scans, fixes, the agent and exit codes.
+- [Configuration reference](configuration.md): application, Compose, and maintainer settings, defaults, and requirements.
 - [Policy authoring](policy-authoring.md): write, validate and gate a policy pack.
 - [Platform deploy guide](platform-deploy.md): the dashboard, worker and PostgreSQL under Compose.
 - [Platform logs](observability.md): log events, their fields and what stays out of them.
