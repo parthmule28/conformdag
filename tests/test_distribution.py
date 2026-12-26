@@ -12,7 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from shutil import copyfile
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 
 import pytest
 from ruamel.yaml import YAML
@@ -188,6 +188,11 @@ def test_pull_pack_rejects_invalid_pack_and_cleans_up(tmp_path: Path) -> None:
     assert not (tmp_path / "cache" / "broken").exists()
 
 
+def _action_steps() -> list[dict[str, Any]]:
+    loaded = YAML(typ="safe").load(Path("action.yml").read_text(encoding="utf-8"))  # pyright: ignore[reportUnknownMemberType]
+    return cast("dict[str, Any]", loaded)["runs"]["steps"]
+
+
 def test_action_yml_is_a_valid_composite_action() -> None:
     action = YAML(typ="safe").load(Path("action.yml").read_text(encoding="utf-8"))  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
 
@@ -198,6 +203,43 @@ def test_action_yml_is_a_valid_composite_action() -> None:
     assert "sarif_file" in (upload.get("with") or {})
     blocking = steps[-1]
     assert blocking["if"] is not None and "fail-on-blocking" in str(blocking["if"])
+
+
+def test_action_scripts_take_their_inputs_from_the_environment() -> None:
+    steps = _action_steps()
+
+    assert [step["name"] for step in steps if "${{" in step.get("run", "")] == []
+
+
+@pytest.mark.parametrize(
+    ("source", "name"),
+    [
+        ("https://host.example/org/policies.git", "policies"),
+        ("https://host.example/org/policies", "policies"),
+        ("https://host.example/org/policies.git?ref=a/b#c", "policies"),
+        ("git@host.example:org/policies.git", "policies"),
+        ('https://host.example/$(touch made)/"; touch made; "/policies.git', "policies"),
+    ],
+)
+def test_the_action_pulls_the_pack_as_it_was_given(tmp_path: Path, source: str, name: str) -> None:
+    script = next(step["run"] for step in _action_steps() if step.get("id") == "prepare-pack")
+    stand_in = tmp_path / "bin" / "uvx"
+    stand_in.parent.mkdir()
+    stand_in.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > calls\n', encoding="utf-8")
+    stand_in.chmod(0o755)
+    environment = {
+        "PATH": f"{stand_in.parent}{os.pathsep}{os.environ['PATH']}",
+        "PACK_INPUT": source,
+        "CLI_FROM": "conformdag",
+        "GITHUB_OUTPUT": str(tmp_path / "output"),
+    }
+
+    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], cwd=tmp_path, env=environment, check=True)
+
+    called = (tmp_path / "calls").read_text(encoding="utf-8").splitlines()
+    assert called == ["--from", "conformdag", "conformdag", "pack", "pull", source, "--name", name]
+    assert (tmp_path / "output").read_text(encoding="utf-8") == f"pack=.conformdag/packs/{name}/policies/pack.yaml\n"
+    assert not (tmp_path / "made").exists()
 
 
 def test_package_build_requires_the_frontend_build() -> None:
