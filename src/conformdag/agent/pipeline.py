@@ -108,7 +108,7 @@ def run_agent_pipeline(
     if verifier is not None:
         # Not outcome.verification_report: its copy can still hold edits of a file that was then given up.
         after = scan_repository(root, policy_pack)
-        pipeline.verdict = verifier.verify(pipeline.diff, outcome.initial_report, after)
+        pipeline.verdict = verifier.verify(pipeline.diff, outcome.initial_report, after, fixed=pipeline.fixed_findings)
         if pipeline.verdict.verdict in {"reject", "escalate"}:
             pipeline.blocked = True
             return pipeline

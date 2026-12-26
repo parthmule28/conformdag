@@ -71,8 +71,11 @@ answers, not prompts or raw responses. A file that is not a cache is never repla
 `agent run` writes its fixes into the working tree even without `--open-pr`, and they stay there
 when the verifier rejects them. With `--open-pr` it switches to a `conformdag/fix…` branch, commits
 only the verified content, pushes with your Git credentials and opens the pull request with
-`CONFORMDAG_GITHUB_TOKEN`. It does not publish a file that had uncommitted changes. The verifier
-receives the redacted diff at `CONFORMDAG_AGENT_BASE_URL`, which is not required to use HTTPS.
+`CONFORMDAG_GITHUB_TOKEN`. It does not publish a file that had uncommitted changes.
+
+The verifier at `CONFORMDAG_AGENT_BASE_URL`, which is not required to use HTTPS, receives the
+redacted diff, a redacted line for each of up to 20 fixed findings and the result of the re-scan,
+delimited as untrusted data. Repository text cannot contain the delimiters.
 
 ## Secrets and redaction
 

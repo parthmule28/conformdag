@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Final, Literal, cast
 
@@ -25,6 +27,15 @@ VERDICT_SYSTEM_PROMPT = (
 UNTRUSTED_OPEN = "<<<UNTRUSTED_EVIDENCE>>>"
 UNTRUSTED_CLOSE = "<<<END_UNTRUSTED_EVIDENCE>>>"
 REQUEST_TIMEOUT: Final[float] = 120.0
+# How many fixed findings the evidence lists, and how long each of those lines can be.
+MAX_LISTED_FINDINGS: Final = 20
+MAX_FINDING_CHARS: Final = 200
+
+# Text that reads as one of the two delimiters.
+_DELIMITER = re.compile(r"<<<[ \t]*((?:END_)?UNTRUSTED_EVIDENCE)[ \t]*>>>", re.IGNORECASE)
+# Line breaks other than the line feed. A line that starts after one of them has no diff marker.
+_OTHER_BREAKS = re.compile(r"\r(?!\n)|[\v\f\x1c-\x1e\x85\u2028\u2029]")
+_DIFF_MARKERS = ("+", "-", " ", "@@", "\\")
 
 
 class VerdictError(RuntimeError):
@@ -66,27 +77,54 @@ def _sanitize_verdict(verdict: Verdict) -> Verdict:
     )
 
 
+def _without_delimiters(text: str) -> str:
+    """Rewrite what reads as a delimiter. Its words stay, so the model still sees them."""
+    return _DELIMITER.sub(r"(quoted delimiter: \1)", text)
+
+
+def _patch_text(diff: str) -> str:
+    """Redact the patch and keep each of its lines a diff line that holds no delimiter."""
+    text = _OTHER_BREAKS.sub(lambda found: found[0].encode("unicode_escape").decode("ascii"), redact_credentials(diff))
+    # A file name with a line break in it splits a diff header and leaves a line without a marker.
+    lines = [line if not line or line.startswith(_DIFF_MARKERS) else f"\\ {line}" for line in text.split("\n")]
+    return _without_delimiters("\n".join(lines))
+
+
+def _finding_text(line: str) -> str:
+    """Make one fixed finding a single redacted line of a bounded length."""
+    text = _without_delimiters(" ".join(redact_credentials(line).split()))
+    return text if len(text) <= MAX_FINDING_CHARS else f"{text[: MAX_FINDING_CHARS - 3]}..."
+
+
 def build_verifier_evidence(
     diff: str,
     before_report: ScanReport,
     after_report: ScanReport,
     max_chars: int,
+    fixed: Sequence[str] = (),
 ) -> str:
-    """Build the delimited, redacted, bounded evidence block for verification."""
+    """Build the delimited, redacted, bounded evidence block for verification.
+
+    ``fixed`` holds one line for each finding whose fix is in the patch.
+    """
     unchecked = sorted({issue.code for issue in after_report.issues if issue.fatal})
     completeness = f"no ({', '.join(unchecked)}); the repository is not fully checked" if unchecked else "yes"
+    listed = [f"- {_finding_text(line)}" for line in fixed[:MAX_LISTED_FINDINGS]]
+    if len(fixed) > MAX_LISTED_FINDINGS:
+        listed.append(f"and {len(fixed) - MAX_LISTED_FINDINGS} more, not listed")
     header = [
         UNTRUSTED_OPEN,
-        "FIXED FINDINGS:",
-        before_report.result_fingerprint or "unknown-before-fingerprint",
-        # Ahead of the patch, so that a long patch cannot cut these lines off.
+        # Ahead of the findings and the patch, so that neither can cut these lines off.
         "AFTER RE-SCAN RESULT:",
         after_report.result_fingerprint or "unknown-after-fingerprint",
         f"scan complete: {completeness}",
         f"blocking findings after re-scan: {'at least ' if unchecked else ''}{len(blocking_findings(after_report))}",
+        "FIXED FINDINGS:",
+        before_report.result_fingerprint or "unknown-before-fingerprint",
+        *listed,
         "PROPOSED PATCH (unified diff):",
     ]
-    patch = redact_credentials(diff)
+    patch = _patch_text(diff)
     evidence = "\n".join([*header, patch, UNTRUSTED_CLOSE])
     if len(evidence) <= max_chars:
         return evidence
@@ -119,13 +157,16 @@ class Verifier:
         self._limits = request_limits
         self._cache_path = cache_path
 
-    def verify(self, diff: str, before_report: ScanReport, after_report: ScanReport) -> Verdict:
+    def verify(
+        self, diff: str, before_report: ScanReport, after_report: ScanReport, *, fixed: Sequence[str] = ()
+    ) -> Verdict:
         """Verify one verified patch for semantic sanity.
 
         Args:
             diff: The combined unified diff of all verified patches.
             before_report: The report before the fix.
             after_report: A scan of the repository with the verified patches in it.
+            fixed: One line for each finding whose fix is in the patch.
 
         Returns:
             A schema-validated verdict; reject and escalate block the PR.
@@ -133,7 +174,7 @@ class Verifier:
         Raises:
             VerdictError: If no schema-valid verdict is produced within bounds.
         """
-        evidence = build_verifier_evidence(diff, before_report, after_report, self._limits.max_input_chars)
+        evidence = build_verifier_evidence(diff, before_report, after_report, self._limits.max_input_chars, fixed)
         cache_key = self._cache_key(diff, evidence)
         cached = self._cache_read(cache_key)
         if cached is not None:
