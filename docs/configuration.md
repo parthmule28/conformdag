@@ -11,21 +11,22 @@ are not stored in effective scan settings or report metadata.
 | --- | --- | --- | --- | --- |
 | `CONFORMDAG_PLATFORM_DSN` | `platform.app.load_settings`, the runner, `conformdag platform` reachability checks, and Alembic when `sqlalchemy.url` is unset | Unset outside Compose; Compose sets the driver prefix and supplies connection fields through libpq | API and worker startup; a runner can instead receive `--dsn`; configured Alembic URL takes precedence | Yes; a DSN can contain credentials |
 | `CONFORMDAG_PLATFORM_TOKEN` | API mutation authentication; Compose forwards it to the API | Unset outside Compose | Needed for mutations; Compose also requires it at deployment | Yes |
-| `CONFORMDAG_PLATFORM_RETENTION_KEEP` | `platform.app.load_settings` and `platform.worker.WorkerSettings.from_environment` | `50` in both readers | Optional; must be at least `1` | No |
+| `CONFORMDAG_PLATFORM_RETENTION_KEEP` | API and worker: number of full report artifacts kept per repository | `50` in both readers | Optional; must be at least `1` | No |
 | `CONFORMDAG_PLATFORM_CORS_ORIGINS` | API CORS settings | `http://localhost:5173` | Optional; comma-separated explicit origins, with `*` rejected | No |
 | `CONFORMDAG_PLATFORM_ALLOWED_HOSTS` | `platform.app.load_settings`, through the name in `platform.hosts.ALLOWED_HOSTS_VARIABLE` | Empty list | Optional; add comma-separated host names that the API should answer | No |
 | `CONFORMDAG_WORKSPACE` | API startup workspace loader | Unset; Compose sets `/workspace/conformdag-workspace.yaml` | Optional outside Compose; when set, the file must exist and load successfully | No |
-| `CONFORMDAG_WORKER_POLL_SECONDS` | `platform.worker.WorkerSettings.from_environment` | `2.0` | Optional; must be finite and greater than `0` | No |
-| `CONFORMDAG_WORKER_IDLE_SECONDS` | `platform.worker.WorkerSettings.from_environment` | `600` | Optional; must be positive and at least twice the poll interval | No |
-| `CONFORMDAG_WORKER_TIMEOUT_SECONDS` | `platform.worker.WorkerSettings.from_environment` | `1800` | Optional; must be greater than `0` | No |
-| `CONFORMDAG_WORKER_MAX_ATTEMPTS` | `platform.worker.WorkerSettings.from_environment` | `3` | Optional; must be at least `1` | No |
+| `CONFORMDAG_WORKER_POLL_SECONDS` | Worker: interval between queue polls, in seconds | `2.0` | Optional; must be finite and greater than `0` | No |
+| `CONFORMDAG_WORKER_IDLE_SECONDS` | Worker: seconds without a heartbeat before reclaiming a scan | `600` | Optional; must be positive and at least twice the poll interval | No |
+| `CONFORMDAG_WORKER_TIMEOUT_SECONDS` | Worker: scan subprocess timeout, in seconds | `1800` | Optional; must be greater than `0` | No |
+| `CONFORMDAG_WORKER_MAX_ATTEMPTS` | Worker: maximum attempts before marking a scan failed | `3` | Optional; must be at least `1` | No |
 | `CONFORMDAG_WORKER_PARSE_CACHE_DIR` | `platform.runner.worker_parse_cache` | Unset; parse cache disabled | Optional; set only to a directory trusted by the worker because cached entries are unpickled | No |
 | `CONFORMDAG_MODEL_API_KEY` | Fixed key read by semantic `scan`; also the default key name used by the agent verifier | Unset | `conformdag scan --semantic`, or verifier-enabled `conformdag agent run` when `CONFORMDAG_AGENT_API_KEY_ENV` is unset or names this variable | Yes |
 | `CONFORMDAG_AGENT_API_KEY_ENV` | `conformdag agent run` uses this value as the name of the environment variable containing the verifier key | `CONFORMDAG_MODEL_API_KEY` | Optional; the selected key is required when the verifier is enabled | No; this is a variable name |
-| `CONFORMDAG_AGENT_BASE_URL` | Agent verifier HTTP endpoint | Unset | Required when the verifier is enabled; not needed with `--no-verifier` | No |
+| `CONFORMDAG_AGENT_BASE_URL` | Agent verifier HTTP endpoint | Unset | Required when the verifier is enabled; not needed with `--no-verifier` | Can contain credentials |
 | `CONFORMDAG_AGENT_MODEL` | Agent verifier model ID | Unset | Required when the verifier is enabled; not needed with `--no-verifier` | No |
 | `CONFORMDAG_GITHUB_TOKEN` | Agent pull-request creation | Unset | Required with `conformdag agent run --open-pr`; not needed for a local run | Yes |
 | `CONFORMDAG_GITHUB_REPO` | Agent pull-request destination (`owner/name`) | Unset | Required with `conformdag agent run --open-pr`; not needed for a local run | No |
+| `XDG_CACHE_HOME` | Agent verifier verdict cache, under `conformdag/agent-verdicts.json` | `~/.cache`; an unset or relative value uses the default | Optional; set an absolute path to use another directory | No |
 
 The agent key name is the one dynamic application setting: `CONFORMDAG_AGENT_API_KEY_ENV` can select
 another environment variable for the verifier key. The selected value remains a secret; the
@@ -97,7 +98,7 @@ settings unless a row says that a task passes the value to a CLI flag.
 | `CONFORMDAG_RELEASE_REF` | Release workflow passes it to `scripts/verify_runtime_release.py` | Set by CI from the release ref | Required in the release verification job | No |
 | `CONFORMDAG_RUNTIME_PROFILE` | `scripts/runtime_smoke.py`; CI also sets it for runtime jobs | Unset | Required by `mise run test:runtime-smoke`; currently the supported value is `3.3.0` | No |
 | `CONFORMDAG_RUN_SEMANTIC_SMOKE` | GitHub Actions condition for the opt-in semantic smoke job | Unset, which leaves the job disabled | Set to `true` to run that job | No |
-| `CONFORMDAG_SEMANTIC_BASE_URL` | `mise run scan:semantic-example` passes it as `--semantic-base-url`; CI supplies it to the same task | Unset | Required when running that task | No |
+| `CONFORMDAG_SEMANTIC_BASE_URL` | `mise run scan:semantic-example` passes it as `--semantic-base-url`; CI supplies it to the same task | Unset | Required when running that task | Can contain credentials |
 | `CONFORMDAG_SEMANTIC_MODEL` | `mise run scan:semantic-example` passes it as `--semantic-model`; CI supplies it to the same task | Unset | Required when running that task | No |
 | `CONFORMDAG_STRESS_ARTIFACT_DIR` | Stress-test failure artifacts | Pytest temporary directory | Optional; CI sets a job-specific directory | No |
 | `CONFORMDAG_STRESS_ITERATIONS` | Stress-test iteration count | `3` locally; CI uses the workflow input or `30` | Optional; if set, must be at least `1` | No |

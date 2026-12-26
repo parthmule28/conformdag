@@ -10,8 +10,13 @@ import pytest
 
 _REPOSITORY = Path(__file__).resolve().parents[2]
 _CONFIGURATION_DOC = Path("docs/configuration.md")
-_VARIABLE = re.compile(r"^(?:CONFORMDAG_[A-Z0-9_]+|POSTGRES_SUPERUSER_PASSWORD)$")
-_VARIABLE_IN_TEXT = re.compile(r"\b(CONFORMDAG_[A-Z0-9_]+|POSTGRES_SUPERUSER_PASSWORD)\b")
+_VARIABLE_NAME = r"CONFORMDAG_[A-Z0-9_]+|POSTGRES_SUPERUSER_PASSWORD|XDG_CACHE_HOME"
+_VARIABLE = re.compile(rf"(?:{_VARIABLE_NAME})")
+_WORKFLOW_REFERENCE = re.compile(
+    r"(?:^\s*(?=[A-Z][A-Z0-9_]*\s*:)|(?<!\$)\$\{?|\b(?:vars|secrets)\."
+    r"""|\bos\.environ(?:\[|\.get\()["']|\bgithub_env\.write\(f["'](?=[A-Z][A-Z0-9_]*=))"""
+    rf"({_VARIABLE_NAME})\b"
+)
 _COMPOSE_INTERPOLATION = re.compile(r"(?<!\$)\$\{([A-Z][A-Z0-9_]*)")
 _MISE_INTERPOLATION = re.compile(r"(?<!\$)\$([A-Z][A-Z0-9_]*)")
 _DYNAMIC_AGENT_KEY_DEFAULT = ("CONFORMDAG_AGENT_API_KEY_ENV", "CONFORMDAG_MODEL_API_KEY")
@@ -111,6 +116,8 @@ def _text_references(root: Path, relative: Path, pattern: re.Pattern[str]) -> di
     if not source.is_file():
         return references
     for line_number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), start=1):
+        if line.lstrip().startswith("#"):
+            continue
         for name in {match.group(1) for match in pattern.finditer(line)}:
             references.setdefault(name, []).append(f"{relative}:{line_number}")
     return references
@@ -128,8 +135,9 @@ def _consumer_references(root: Path) -> dict[str, list[str]]:
         _text_references(root, Path("deploy/docker-compose.yml"), _COMPOSE_INTERPOLATION),
     )
     _merge_references(references, _text_references(root, Path("mise.toml"), _MISE_INTERPOLATION))
-    for workflow in sorted((root / ".github" / "workflows").glob("*.yml")):
-        _merge_references(references, _text_references(root, workflow.relative_to(root), _VARIABLE_IN_TEXT))
+    workflows = root / ".github" / "workflows"
+    for workflow in sorted([*workflows.glob("*.yml"), *workflows.glob("*.yaml")]):
+        _merge_references(references, _text_references(root, workflow.relative_to(root), _WORKFLOW_REFERENCE))
     return references
 
 
@@ -211,3 +219,33 @@ def test_inventory_rejects_a_documented_row_without_a_consumer(tmp_path: Path) -
 
     with pytest.raises(AssertionError, match="CONFORMDAG_UNUSED"):
         _assert_inventory_consistent(tmp_path)
+
+
+def test_inventory_counts_workflow_inputs_but_not_comments_or_diagnostics(tmp_path: Path) -> None:
+    _scratch_inventory(tmp_path)
+    workflow = tmp_path / ".github" / "workflows" / "ci.yml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text(
+        """\
+# Example: ${{ vars.CONFORMDAG_STALE }}
+jobs:
+  run:
+    if: ${{ vars.CONFORMDAG_ENABLED == 'true' }}
+    env:
+      CONFORMDAG_STAGE: test
+    steps:
+      - run: |
+          echo "CONFORMDAG_OLD_NAME is no longer used"
+          run-check "$CONFORMDAG_TASK_INPUT"
+          github_env.write(f"CONFORMDAG_TEST_POSTGRES_DSN={dsn}\\n")
+""",
+        encoding="utf-8",
+    )
+
+    assert set(_consumer_references(tmp_path)) == {
+        "CONFORMDAG_ENABLED",
+        "CONFORMDAG_PLATFORM_DSN",
+        "CONFORMDAG_STAGE",
+        "CONFORMDAG_TASK_INPUT",
+        "CONFORMDAG_TEST_POSTGRES_DSN",
+    }
