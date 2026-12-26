@@ -188,7 +188,7 @@ def test_request_middleware_handles_unexpected_exception(
         raise RuntimeError("request exploded")
 
     monkeypatch.setattr(app.state, "session_factory", exploding_session_factory)
-    error_client = TestClient(app, raise_server_exceptions=False)
+    error_client = TestClient(app, base_url="http://127.0.0.1", raise_server_exceptions=False)
     request_id = "error-request-123"
     with caplog.at_level(logging.INFO, logger="conformdag.platform.request"):
         response = _as_httpx(error_client).get("/api/v1/repos", headers={"X-Request-ID": request_id})

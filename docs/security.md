@@ -75,6 +75,9 @@ loopback only.
 - **Reads are not authenticated.** Anyone who reaches the port can read repository paths, findings
   with their evidence, reports, suppressions, policy packs and the API schema (`/openapi.json`,
   `/docs`, `/redoc`).
+- A request whose `Host` header is not `localhost` or a name under it, an IP address or a name in
+  `CONFORMDAG_PLATFORM_ALLOWED_HOSTS` gets 400. A request without the header is answered. This
+  check does not restrict who can connect. See [host names](platform-deploy.md#host-names).
 - The token is one shared secret with full control. Its holder can register any directory the
   server can read, load any workspace file and edit registered packs.
 - The server speaks plain HTTP and has no rate limit. Put TLS and authentication in front of it

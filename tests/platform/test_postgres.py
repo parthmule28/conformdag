@@ -1635,7 +1635,7 @@ def test_suppression_expiry_instant_ignores_the_database_session_timezone(
     with factory() as session:
         assert session.scalar(text("SHOW TIME ZONE")) == "Asia/Kolkata"
     settings = PlatformSettings(dsn="postgresql+psycopg://unused", admin_token="secret-token")
-    client = TestClient(create_app(factory, settings))
+    client = TestClient(create_app(factory, settings), base_url="http://127.0.0.1")
     headers = {"Authorization": "Bearer secret-token"}
     expected = datetime(2030, 6, 1, 12, tzinfo=UTC)
     inputs = ["2030-06-01T12:00:00", "2030-06-01T12:00:00Z", "2030-06-01T04:00:00-08:00"]

@@ -11,6 +11,7 @@ import threading
 import time
 from contextlib import suppress
 from dataclasses import dataclass
+from math import isfinite
 
 from sqlalchemy import inspect, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -72,6 +73,8 @@ class WorkerSettings:
     retention_keep: int = DEFAULT_RETENTION_KEEP
 
     def __post_init__(self) -> None:
+        if not isfinite(self.poll_seconds):
+            raise ValueError("CONFORMDAG_WORKER_POLL_SECONDS must be finite")
         if self.poll_seconds <= 0:
             raise ValueError("CONFORMDAG_WORKER_POLL_SECONDS must be greater than zero")
         if self.idle_seconds <= 0:

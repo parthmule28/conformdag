@@ -5,12 +5,34 @@ import typer
 from .common import fail as _fail
 
 
+def _database_error(error: Exception, dsn: str) -> str:
+    """Describe a database start-up failure without the password of ``dsn``."""
+    # The URL parser splits at the first "@", so a library can quote the rest of such a password as a host or port.
+    if dsn.partition("://")[2].count("@") > 1:
+        return "cannot use the database; the error is not shown because CONFORMDAG_PLATFORM_DSN has more than one '@'"
+    # Some libraries quote the whole URL, plainly or as its Python representation.
+    return str(error).replace(repr(dsn)[1:-1], "<database URL>").replace(dsn, "<database URL>")
+
+
 def _platform_session_factory():
+    from sqlalchemy.exc import SQLAlchemyError
+
     from conformdag.platform.app import load_settings
-    from conformdag.platform.persistence.migrations import initialize_session_factory
+    from conformdag.platform.persistence.migrations import PlatformError, initialize_session_factory
 
     settings = load_settings()
-    return settings, initialize_session_factory(settings.dsn)
+    try:
+        return settings, initialize_session_factory(settings.dsn)
+    except (
+        FileNotFoundError,
+        ImportError,
+        IsADirectoryError,
+        NotADirectoryError,
+        PermissionError,
+        SQLAlchemyError,
+        ValueError,
+    ) as exc:
+        raise PlatformError(_database_error(exc, settings.dsn)) from exc
 
 
 def baseline_set(scan_id: str) -> None:
@@ -65,8 +87,11 @@ def serve(
         from conformdag.platform.app import create_app
     except ImportError as exc:  # pragma: no cover - guarded by the platform extra
         _fail(ValueError(f"platform extra is not installed: {exc}"))
-    settings, session_factory = _platform_session_factory()
-    platform_app = create_app(session_factory, settings)
+    try:
+        settings, session_factory = _platform_session_factory()
+        platform_app = create_app(session_factory, settings)
+    except (RuntimeError, ValueError) as exc:
+        _fail(exc)
     uvicorn.run(platform_app, host=host, port=port, log_level="info")
 
 
@@ -76,6 +101,10 @@ def worker_command() -> None:
         from conformdag.platform.worker import WorkerSettings, run_worker
     except ImportError as exc:  # pragma: no cover - guarded by the platform extra
         _fail(ValueError(f"platform extra is not installed: {exc}"))
-    settings, session_factory = _platform_session_factory()
+    try:
+        settings, session_factory = _platform_session_factory()
+        worker_settings = WorkerSettings.from_environment()
+    except (RuntimeError, ValueError) as exc:
+        _fail(exc)
     typer.echo("platform worker started", err=True)
-    run_worker(session_factory, settings.dsn, WorkerSettings.from_environment())
+    run_worker(session_factory, settings.dsn, worker_settings)

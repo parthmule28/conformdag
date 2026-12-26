@@ -142,6 +142,8 @@ def discover_python_files(
     issues: list[ParseIssue] = []
     issue_keys: set[tuple[str, ParseIssueCode]] = set()
     for pattern in include:
+        if Path(pattern).is_absolute():
+            raise ValueError(f"scan.include pattern must be relative to the repository root: {pattern!r}")
         for candidate in root.glob(pattern):
             try:
                 relative = candidate.relative_to(root).as_posix()
