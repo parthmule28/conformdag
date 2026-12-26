@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import ipaddress
 import json
+import re
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
@@ -20,32 +20,8 @@ class SemanticProviderError(RuntimeError):
     """Raised for unavailable providers or invalid structured responses."""
 
 
-def _normalize_url_hostname(hostname: str) -> str | None:
-    if ":" in hostname:
-        try:
-            ipaddress.IPv6Address(hostname)
-        except ValueError:
-            return None
-        return hostname.lower()
-    try:
-        normalized = hostname.encode("idna").decode("ascii")
-    except UnicodeError:
-        return None
-    allowed = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~!$&'()*+,;=")
-    hexadecimal = frozenset("0123456789abcdefABCDEF")
-    index = 0
-    while index < len(normalized):
-        character = normalized[index]
-        if character == "%":
-            encoded = normalized[index + 1 : index + 3]
-            if len(encoded) != 2 or any(digit not in hexadecimal for digit in encoded):
-                return None
-            index += 3
-        elif character in allowed:
-            index += 1
-        else:
-            return None
-    return normalized.lower()
+# RFC 3986 registered names (HTTPX separately checks IP literals and IDNA hostnames).
+_REG_NAME = re.compile(r"(?:[a-zA-Z0-9._~!$&'()*+,;=-]|%[0-9a-fA-F]{2})+")
 
 
 def parse_semantic_base_url(value: str) -> httpx.URL:
@@ -66,17 +42,17 @@ def parse_semantic_base_url(value: str) -> httpx.URL:
         port = parsed.port
     except ValueError:
         raise ValueError("semantic base URL has an invalid port") from None
+    if hostname.isascii() and ":" not in hostname and not _REG_NAME.fullmatch(hostname):
+        raise ValueError("semantic base URL has an invalid host")
     try:
         request_url = httpx.URL(value)
-        request_host = request_url.raw_host.decode("ascii").lower()
+        # Normalize default ports and internationalized hosts the same way in both parsers.
+        authority = httpx.URL(scheme=parsed.scheme, host=hostname, port=port)
     except (httpx.InvalidURL, UnicodeError):
         raise ValueError("semantic base URL has an invalid host") from None
-    parsed_host = _normalize_url_hostname(hostname)
-    if parsed_host is None:
+    if request_url.scheme != authority.scheme or request_url.raw_host.lower() != authority.raw_host.lower():
         raise ValueError("semantic base URL has an invalid host")
-    if request_url.scheme != parsed.scheme or request_host != parsed_host:
-        raise ValueError("semantic base URL has an invalid host")
-    if request_url.port != port:
+    if request_url.port != authority.port:
         raise ValueError("semantic base URL has an invalid port")
     return request_url
 

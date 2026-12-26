@@ -78,7 +78,7 @@ class _CliRuntimeExecutor:
 
 def _validate_semantic_base_url(value: str) -> str:
     parsed = parse_semantic_base_url(value)
-    if parsed.scheme == "http" and parsed.host.lower() not in {"localhost", "127.0.0.1", "::1"}:
+    if parsed.scheme == "http" and parsed.raw_host.lower() not in {b"localhost", b"127.0.0.1", b"::1"}:
         raise ValueError("semantic base URL must use HTTPS except for a loopback endpoint")
     return value
 

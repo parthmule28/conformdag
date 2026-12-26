@@ -236,12 +236,13 @@ not lock the file, so do not edit sources while `--apply` runs.
 ## Semantic review
 
 Semantic evaluation is BYOK, opt-in, and networked. It runs only with `--semantic`, sends to the
-URL in `--semantic-base-url`, and reads the key from `CONFORMDAG_MODEL_API_KEY`. Other settings can
-live in `conformdag.yaml`:
+URL in `--semantic-base-url`, and reads the key from `CONFORMDAG_MODEL_API_KEY`.
 
 The base URL must have an HTTP or HTTPS scheme and a usable host and port. HTTP is limited to
 `localhost`, `127.0.0.1`, and `[::1]`; invalid addresses are reported as input errors without
 echoing URL credentials.
+
+Other settings can live in `conformdag.yaml`:
 
 ```yaml
 semantic:
