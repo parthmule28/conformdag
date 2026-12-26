@@ -183,3 +183,28 @@ def test_an_owner_inside_an_unpacked_dict_is_not_written_over(
     assert [issue.code for issue in report.issues] == ["SETTINGS_NOT_CHECKED"] * issues
     fixed = (tmp_path / "dags" / "violations.py").read_text(encoding="utf-8")
     assert 'default_args={**BASE, "retries": 1}' in fixed
+
+
+@pytest.mark.parametrize("value", ["load()", "N * 5"])
+@pytest.mark.parametrize(
+    "task",
+    [
+        "BashOperator(task_id='t', default_args={'retries': VALUE})\n",
+        "@task(default_args={'retries': VALUE})\ndef t(): pass\n",
+        "with TaskGroup('g', default_args={'retries': VALUE}):\n    BashOperator(task_id='t')\n",
+    ],
+    ids=["operator", "taskflow", "group"],
+)
+def test_a_setting_that_cannot_be_read_in_the_default_args_of_a_task_is_reported(task: str, value: str) -> None:
+    source = "N = 1\nif load():\n    N = 3\n" + task.replace("VALUE", value)
+
+    [issue] = unchecked_settings(_analyze(source))
+
+    assert issue.startswith("check the task t at line ")
+    assert "retries in the default_args of the task or its task group cannot be read" in issue
+
+
+def test_no_issue_for_a_default_that_the_task_sets_itself_or_that_no_check_reads() -> None:
+    source = "BashOperator(task_id='t', retries=1, default_args={'retries': load(), 'owner': load()})\n"
+
+    assert list(unchecked_settings(_analyze(source))) == []
