@@ -77,6 +77,23 @@ uvx --from conformdag==1.0.0b1 conformdag scan \
   --format terminal
 ```
 
+The command above uses `1.0.0b1`, which prints the scan summary but not individual findings.
+After `1.0.0b1`, terminal output lists up to 50 unsuppressed `ERROR`, `FAIL` and
+`NEEDS_REVIEW` findings by file, prioritizes blocking findings when limited, and ends with
+counts by status. Suppressed findings are counted but not listed. For a copy of
+`examples/sample-repository` with its task timeout set to two days, the output is:
+
+```text
+ConformDAG scan complete
+Files: 1
+Findings: 2
+Result fingerprint: baf5785b59513c8835331283fe6075b6f7ecb32befa72bcf47ec15e29f547ee2
+Findings needing action: 1
+  dags/valid_example.py
+    line 18 | FAIL | high | COM-DET-001 [BLOCKING] | task start effective timeout=172800.0 seconds
+Status counts (all findings, including suppressed): ERROR=0 FAIL=1 NEEDS_REVIEW=0 PASS=1 NOT_APPLICABLE=0 SKIPPED=0; suppressed=0
+```
+
 Fix findings — a dry run prints the diff and changes nothing:
 
 ```bash

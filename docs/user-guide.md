@@ -129,6 +129,22 @@ mise exec -- uvx --from conformdag==1.0.0b1 conformdag scan --path . --format sa
 mise exec -- uvx --from conformdag==1.0.0b1 conformdag scan --path . --format html --output report.html
 ```
 
+The terminal command above uses `1.0.0b1`, which prints scan metadata but not individual
+findings. After `1.0.0b1`, terminal output lists up to 50 unsuppressed `ERROR`, `FAIL` and
+`NEEDS_REVIEW` findings, grouped by file. `[BLOCKING]` marks findings that would block a scan
+without a quality gate, and those findings take priority when the list is limited. A configured
+gate can change the overall scan outcome. If any findings are omitted, use `--format json` to
+see all of them. The final status counts include suppressed findings, whose details are not listed.
+This output excerpt comes from a copy of `examples/sample-repository` with its task timeout
+set to two days:
+
+```text
+Findings needing action: 1
+  dags/valid_example.py
+    line 18 | FAIL | high | COM-DET-001 [BLOCKING] | task start effective timeout=172800.0 seconds
+Status counts (all findings, including suppressed): ERROR=0 FAIL=1 NEEDS_REVIEW=0 PASS=1 NOT_APPLICABLE=0 SKIPPED=0; suppressed=0
+```
+
 Use `--no-evidence` when a rendered artifact must exclude source excerpts. Generated
 reports should be treated as potentially sensitive even though credential-like values
 are redacted.
