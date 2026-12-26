@@ -1352,6 +1352,9 @@ def _cli_expected_projection(report: ScanReport, output_format: str, *, no_evide
         f"Files: {len(report.files_scanned)}\n"
         f"Findings: {len(report.findings)}\n"
         f"Result fingerprint: {report.result_fingerprint}\n"
+        "Other issues: 2\n"
+        "  dags/z.py [Z-ISSUE] z issue\n"
+        "  dags/a.py [A-ISSUE] a issue\n"
     )
 
 
@@ -1590,12 +1593,12 @@ def test_scan_output_bytes_match_frozen_c18_projection(
     expected_hashes = {
         ("json", False): "f63fca643c5b21ac0ca3c2dceecc8e760cb9e01c98c85f59ba4d4adf06a142cf",
         ("json", True): "78a2c46a1a889eeedfce94db971d5d7d46a9eec6a7445c30c7607983f9406f2e",
-        ("sarif", False): "56f461dbd971c3a22df4cc92a895c6bbff8d6cc1b194c55e7bbf3272a12ef1e3",
-        ("sarif", True): "56f461dbd971c3a22df4cc92a895c6bbff8d6cc1b194c55e7bbf3272a12ef1e3",
-        ("html", False): "362d8a26d101b2777e48760e51e54d001ae048b0acf563028c46208063e7a411",
-        ("html", True): "60ea8b57ba97818116cff42a984342ad19664191c9553fd260df05dcf4090374",
-        ("terminal", False): "39cee3a4a5df7835ba46ef8debb116c104b366db5ef3eae767264eb71ed0e7f3",
-        ("terminal", True): "39cee3a4a5df7835ba46ef8debb116c104b366db5ef3eae767264eb71ed0e7f3",
+        ("sarif", False): "eb0fbff8831d44c807ba320a5f4d94a56492205dfa84020449628582b7cf7497",
+        ("sarif", True): "eb0fbff8831d44c807ba320a5f4d94a56492205dfa84020449628582b7cf7497",
+        ("html", False): "1c332815b5951b922c70d128ee69a65b503a3f362e7559e56d38278a09a0f629",
+        ("html", True): "691c4a4562f9cac91d6d556762b30d83e10ad8670fb4661b2c53715654528be1",
+        ("terminal", False): "438d8c07834cec08b38f5e4edf16f7c29e8d7c6ae2d6548a7d827af88a3c8ef8",
+        ("terminal", True): "438d8c07834cec08b38f5e4edf16f7c29e8d7c6ae2d6548a7d827af88a3c8ef8",
     }
 
     assert result.exit_code == 1
@@ -1634,6 +1637,9 @@ def test_scan_output_bytes_match_frozen_c18_projection(
             "Files: 3",
             "Findings: 5",
             "Result fingerprint: seed-result-fingerprint",
+            "Other issues: 2",
+            "  dags/z.py [Z-ISSUE] z issue",
+            "  dags/a.py [A-ISSUE] a issue",
         ]
 
 

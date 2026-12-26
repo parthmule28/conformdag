@@ -194,3 +194,14 @@ classes under an import alias, sensors, `.partial()`, `@task.<kind>`, `@setup`, 
 - `fix` leaves more to you where a task group around a call, or a second DAG, may set the value that
   it would write, and where the value would also reach an `.override()` copy that takes it from
   `default_args`.
+
+### SARIF files of incomplete scans
+
+Releases up to `1.0.0b1` wrote a SARIF file that did not say that the scan was incomplete. After
+`1.0.0b1`, such a file has `executionSuccessful: false`, and GitHub code scanning refuses it with
+the processing error "unsuccessful execution", so its findings do not appear there.
+
+If you upload the file yourself, for example with `github/codeql-action/upload-sarif`, fix the file
+that cannot be checked, or exclude it with `scan.exclude` in `conformdag.yaml`. The ConformDAG
+GitHub Action stops after exit 3 and does not upload, as before. See
+[what a scan could not check](user-guide.md#what-a-scan-could-not-check).

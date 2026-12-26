@@ -7,6 +7,8 @@ from jinja2 import Environment, select_autoescape
 from conformdag.models import ScanReport
 from conformdag.security.redaction import redact_credentials
 
+from .issues import issue_message, issue_path, split_issues
+
 
 def render_html(report: ScanReport, include_evidence: bool = True) -> str:
     """Render a self-contained offline HTML report with accessible table markup."""
@@ -28,6 +30,17 @@ th{background:#eee}.evidence{font-family:monospace;margin-top:.4rem;white-space:
 <h1>ConformDAG report</h1>
 <p>Complete: {{ report.complete }}; Result fingerprint:
 <code>{{ report.result_fingerprint }}</code></p>
+{% for caption, issues in issue_tables %}
+{% if issues %}
+<table style="margin-bottom:1.5rem"><caption>{{ caption }}</caption><thead><tr>
+<th scope="col">Code</th><th scope="col">Path</th><th scope="col">Message</th>
+</tr></thead><tbody>
+{% for issue in issues %}<tr>
+<td>{{ issue.code }}</td><td>{{ issue_path(issue) }}</td><td>{{ issue_message(issue) }}</td>
+</tr>{% endfor %}
+</tbody></table>
+{% endif %}
+{% endfor %}
 <table><caption>Policy findings</caption><thead><tr>
 <th scope="col">Policy</th><th scope="col">Status</th><th scope="col">Severity</th>
 <th scope="col">Location</th><th scope="col">Explanation</th>
@@ -42,4 +55,12 @@ th{background:#eee}.evidence{font-family:monospace;margin-top:.4rem;white-space:
 </tbody></table></body></html>
 """
     )
-    return template.render(report=report, include_evidence=include_evidence, redact_credentials=redact_credentials)
+    fatal, other = split_issues(report.issues)
+    return template.render(
+        report=report,
+        include_evidence=include_evidence,
+        redact_credentials=redact_credentials,
+        issue_tables=(("Why the scan is incomplete", fatal), ("Other issues", other)),
+        issue_path=issue_path,
+        issue_message=issue_message,
+    )

@@ -6,8 +6,8 @@ from conformdag.reporting import render_html
 
 from .fixtures import fixed_report
 
-EXPECTED_HTML_TRUE_SHA256 = "362d8a26d101b2777e48760e51e54d001ae048b0acf563028c46208063e7a411"
-EXPECTED_HTML_FALSE_SHA256 = "60ea8b57ba97818116cff42a984342ad19664191c9553fd260df05dcf4090374"
+EXPECTED_HTML_TRUE_SHA256 = "1c332815b5951b922c70d128ee69a65b503a3f362e7559e56d38278a09a0f629"
+EXPECTED_HTML_FALSE_SHA256 = "691c4a4562f9cac91d6d556762b30d83e10ad8670fb4661b2c53715654528be1"
 
 
 def test_render_html_matches_frozen_full_output_for_both_evidence_modes() -> None:
@@ -17,8 +17,8 @@ def test_render_html_matches_frozen_full_output_for_both_evidence_modes() -> Non
 
     assert hashlib.sha256(with_evidence.encode("utf-8")).hexdigest() == EXPECTED_HTML_TRUE_SHA256
     assert hashlib.sha256(without_evidence.encode("utf-8")).hexdigest() == EXPECTED_HTML_FALSE_SHA256
-    assert len(with_evidence) == 1745
-    assert len(without_evidence) == 1515
+    assert len(with_evidence) == 2063
+    assert len(without_evidence) == 1833
     assert with_evidence != without_evidence
 
 

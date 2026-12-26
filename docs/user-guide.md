@@ -148,6 +148,33 @@ policy gets an `E902` finding for the file, and no Ruff rule of any policy check
 Exit codes are `0` for a complete successful run, `1` for a complete blocking policy
 failure, `2` for invalid input/configuration, and `3` for an incomplete or failed phase.
 
+### What a scan could not check
+
+A report lists under `issues` what the scan could not check, and suppressions that did not apply.
+Each issue has a code, a message and, when it is about one file, a path. A fatal issue, such as
+`PARSE_ERROR`, leaves the scan incomplete (exit 3), so do not read its findings as a pass. A
+non-fatal issue, such as `SETTINGS_NOT_CHECKED`, does not change the exit code.
+`EVALUATION_ERROR` only counts the findings it is about. The `ERROR` findings in the JSON, SARIF
+or HTML report name the files.
+
+After `1.0.0b1`, every format shows the issues, and the message of a `PARSE_ERROR` ends with the
+line when the parser gives one. With `--format terminal`, the report names the fatal issues. The
+other formats also print them on stderr before the summary line, as
+`fatal: <path> [<code>] <message>`, so a log shows them when the report goes to a file.
+
+- Terminal: under `Why the scan is incomplete` and `Other issues`. Every fatal issue is listed. Of
+  each non-fatal code, the first 20 are listed and the rest are counted.
+- HTML: tables above the findings.
+- SARIF: `executionSuccessful` and `toolExecutionNotifications` in the run's `invocations`. A fatal
+  issue has level `error`, a non-fatal one `warning`. GitHub code scanning does not show them.
+
+GitHub code scanning does not process the SARIF file of an incomplete scan, which has
+`executionSuccessful: false`. The upload ends in the processing error "unsuccessful execution", so
+the findings of that scan do not appear there, and `github/codeql-action/upload-sarif` fails its
+step. To upload results, clear the fatal issues, for example by fixing the file that cannot be
+checked or excluding it with `scan.exclude` in `conformdag.yaml`. The ConformDAG GitHub Action
+stops after exit 3 and does not upload.
+
 ## Suppressions
 
 A suppression is a time-bounded, owned exception for one exact finding fingerprint and
@@ -399,7 +426,7 @@ the stable `/api/v1` contract, and the single-admin authentication posture.
   assigned to the name. A finding on it is left for you to fix.
 - The report has a `SETTINGS_NOT_CHECKED` issue for a DAG or task with such a setting, with a
   part of `default_args` or `**` that cannot be read, or with a `catchup` that cannot. The
-  issue does not change the exit code.
+  issue does not change the exit code. See [what a scan could not check](#what-a-scan-could-not-check).
 - An unresolved retry or timeout setting is reported as an error and leaves the scan
   incomplete.
 - Changes to `dag.default_args` or `dag.tags` after the DAG is made are not followed.
