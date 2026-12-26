@@ -20,6 +20,7 @@ def agent_run(
 ) -> None:
     """Fix findings deterministically, verify semantically, and optionally open a PR."""
     from conformdag.agent import AgentSettings, PrClient, Verifier, VerifierRequest, run_agent_pipeline
+    from conformdag.agent.verifier import default_verdict_cache_path
 
     try:
         settings = AgentSettings.from_environment(require_verifier=not no_verifier, require_github=open_pr)
@@ -31,7 +32,7 @@ def agent_run(
                 settings.base_url,
                 settings.api_key,
                 VerifierRequest(model=settings.model),
-                cache_path=root / ".conformdag" / "agent-verdict-cache.json",
+                cache_path=default_verdict_cache_path(),
             )
         pull_requests = None
         if open_pr:

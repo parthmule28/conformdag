@@ -75,7 +75,9 @@ only the verified content, pushes with your Git credentials and opens the pull r
 
 The verifier at `CONFORMDAG_AGENT_BASE_URL`, which is not required to use HTTPS, receives the
 redacted diff, a redacted line for each of up to 20 fixed findings and the result of the re-scan,
-delimited as untrusted data. Repository text cannot contain the delimiters.
+delimited as untrusted data. Repository text cannot contain the delimiters. Its verdicts are cached
+in your [user cache directory](user-guide.md#agentic-fix-loop), not in the scanned repository, in a
+file that only you can read.
 
 ## Secrets and redaction
 

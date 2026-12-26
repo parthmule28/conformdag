@@ -31,6 +31,12 @@ from conformdag.models import RunIssue, RunMetadata, ScanReport
 from conformdag.scan import scan_repository
 
 
+@pytest.fixture(name="user_cache", autouse=True)
+def user_cache_fixture(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the verdicts of these runs out of the developer's own cache."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path_factory.mktemp("cache")))
+
+
 def _verdict_content(verdict: str) -> str:
     return json.dumps(
         {

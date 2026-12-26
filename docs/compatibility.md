@@ -153,6 +153,15 @@ documents, must also resolve inside the repository. To use a pack kept elsewhere
 `--policy-pack` or register its own path, not a link to it from inside the repository. Move a
 shared suppression file or cache into the repository.
 
+### The agent's verdict cache
+
+Releases up to `1.0.0b1` keep the verifier's verdicts in `.conformdag/agent-verdict-cache.json` in
+the scanned repository. After `1.0.0b1`, they are kept in
+`$XDG_CACHE_HOME/conformdag/agent-verdicts.json`, by default
+`~/.cache/conformdag/agent-verdicts.json`. The old file is not read, written or deleted, so you can
+remove it. The first run after an upgrade asks the model again. A CI job that keeps verdicts between
+runs has to save the new directory.
+
 ### The `owner` argument of `DAG()`
 
 Airflow reads a DAG's owner from `default_args["owner"]`. Airflow `3.3.0` does not accept `owner` as

@@ -363,7 +363,12 @@ line each, with a count of the rest. File names, explanations and patch lines ca
 the delimiters or pass for a line of the evidence itself. A patch that is too long to show in
 full is marked as cut off.
 
-A cached verdict is used only for the same patch and the same evidence.
+Verdicts are cached in `$XDG_CACHE_HOME/conformdag/agent-verdicts.json`, by default
+`~/.cache/conformdag/agent-verdicts.json`, never in the scanned repository. A relative
+`XDG_CACHE_HOME` is ignored. A cached verdict is used only for the same patch, evidence, model
+and endpoint (scheme, host, port and path). The file holds verdicts and their redacted reasons,
+and only you can read it; delete it to ask the model again. Without a home directory, or when
+the file cannot be written, the run works without a cache.
 
 `conformdag agent policy-review` aggregates scan reports on disk into a
 governance proposal (fail rates, suppression rates, stale suppressions) for the

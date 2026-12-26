@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import os
 import re
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Final, Literal, cast
@@ -15,6 +18,8 @@ from pydantic import BaseModel, Field
 from conformdag.gates import blocking_findings
 from conformdag.models import ScanReport
 from conformdag.security.redaction import redact_credentials
+
+LOGGER = logging.getLogger("conformdag.agent")
 
 VERDICT_SYSTEM_PROMPT = (
     "You are the semantic reviewer for ConformDAG, an Airflow policy fixer. "
@@ -94,6 +99,22 @@ def _finding_text(line: str) -> str:
     """Make one fixed finding a single redacted line of a bounded length."""
     text = _without_delimiters(" ".join(redact_credentials(line).split()))
     return text if len(text) <= MAX_FINDING_CHARS else f"{text[: MAX_FINDING_CHARS - 3]}..."
+
+
+def default_verdict_cache_path() -> Path | None:
+    """Return the user's verdict cache, or None when no home directory can be found.
+
+    It is ``$XDG_CACHE_HOME/conformdag/agent-verdicts.json``, with ``~/.cache`` for a variable that
+    is unset, empty or relative.
+    """
+    base = os.environ.get("XDG_CACHE_HOME", "")
+    if not os.path.isabs(base):
+        home = os.path.expanduser("~")
+        # A relative one would put the cache under the current directory, which may be the repository.
+        if not os.path.isabs(home):
+            return None
+        base = os.path.join(home, ".cache")
+    return Path(base, "conformdag", "agent-verdicts.json")
 
 
 def build_verifier_evidence(
@@ -228,50 +249,58 @@ class Verifier:
             raise VerdictError("verifier response is not JSON") from exc
 
     def _cache_key(self, diff: str, evidence: str) -> str:
-        """Identify a verdict by the whole patch and by everything the model is shown."""
+        """Identify a verdict by the whole patch, everything the model is shown and the server asked."""
+        url = self._client.base_url
         identity = json.dumps(
             {
                 "diff": hashlib.sha256(diff.encode("utf-8")).hexdigest(),
                 "prompt": hashlib.sha256(VERDICT_SYSTEM_PROMPT.encode("utf-8")).hexdigest(),
                 "evidence": hashlib.sha256(evidence.encode("utf-8")).hexdigest(),
                 "model": self._limits.model,
+                # Without the user, password and query.
+                "endpoint": [url.scheme, url.host, url.port, url.raw_path.partition(b"?")[0].decode().rstrip("/")],
             },
             sort_keys=True,
         )
         return hashlib.sha256(identity.encode("utf-8")).hexdigest()
 
-    def _cache_read(self, cache_key: str) -> Verdict | None:
-        if self._cache_path is None or not self._cache_path.is_file():
-            return None
+    def _cached_entries(self) -> dict[str, Any]:
+        """Return what the cache holds, or nothing when there is no cache that can be read."""
+        if self._cache_path is None:
+            return {}
         try:
-            cached = json.loads(self._cache_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            if not self._cache_path.is_file():
+                return {}
+            loaded = json.loads(self._cache_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, RecursionError):
+            return {}
+        return cast("dict[str, Any]", loaded) if isinstance(loaded, dict) else {}
+
+    def _cache_read(self, cache_key: str) -> Verdict | None:
+        try:
+            return Verdict.model_validate(self._cached_entries().get(cache_key))
+        except ValueError:
             return None
-        if not isinstance(cached, dict):
-            return None
-        entries = cast("dict[str, Any]", cached)
-        entry = entries.get(cache_key)
-        if isinstance(entry, dict):
-            try:
-                return Verdict.model_validate(entry)
-            except ValueError:
-                return None
-        return None
 
     def _cache_write(self, cache_key: str, verdict: Verdict) -> None:
+        """Replace the cache with one that also holds this verdict. A run works without it."""
         if self._cache_path is None:
             return
-        cached: dict[str, object] = {}
-        if self._cache_path.is_file():
+        entries = {**self._cached_entries(), cache_key: verdict.model_dump(mode="json")}
+        try:
+            self._cache_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            # Written beside the cache and renamed over it, so that no run reads half a file.
+            # ``mkstemp`` creates a file that only its owner can read.
+            descriptor, name = tempfile.mkstemp(prefix=".agent-verdicts-", dir=self._cache_path.parent)
+            temporary = Path(name)
             try:
-                loaded = json.loads(self._cache_path.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    cached = cast("dict[str, Any]", loaded)
-            except (OSError, ValueError):
-                cached = {}
-        cached[cache_key] = verdict.model_dump(mode="json")
-        self._cache_path.parent.mkdir(parents=True, exist_ok=True)
-        self._cache_path.write_text(json.dumps(cached, indent=2, sort_keys=True), encoding="utf-8")
+                with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                    json.dump(entries, stream, indent=2, sort_keys=True)
+                temporary.replace(self._cache_path)
+            finally:
+                temporary.unlink(missing_ok=True)
+        except OSError as exc:
+            LOGGER.warning("verdict cache not written: %s", exc)
 
     def close(self) -> None:
         """Release the underlying HTTP client."""
