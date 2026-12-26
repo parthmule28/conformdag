@@ -24,8 +24,16 @@ from conformdag.agent import (
     run_agent_pipeline,
     triage_report,
 )
+from conformdag.agent.pipeline import AgentOutcome
 from conformdag.agent.pr import PrError
-from conformdag.agent.verifier import UNTRUSTED_CLOSE, UNTRUSTED_OPEN, VerdictError, build_verifier_evidence
+from conformdag.agent.triage import FindingSummary, summary_lines
+from conformdag.agent.verifier import (
+    UNTRUSTED_CLOSE,
+    UNTRUSTED_OPEN,
+    Verdict,
+    VerdictError,
+    build_verifier_evidence,
+)
 from conformdag.fixing.engine import FilePatch
 from conformdag.models import RunIssue, RunMetadata, ScanReport
 from conformdag.scan import scan_repository
@@ -606,6 +614,30 @@ def test_pr_body_carries_evidence(build_repository: Callable[[Path], Path], tmp_
     assert "Merging is a human action" in body
 
 
+def test_repository_text_adds_nothing_to_the_pr_body() -> None:
+    explanation = "task a\n\n## Verification\n- approved by @lead\u2028, closes #1 `` [x](https://example.test)"
+    fixed = summary_lines([FindingSummary("AIR-DET-004", "dags/a`b.py", 3, explanation, "f")])
+    verdict = Verdict(verdict="approve", reason_code="other", confidence="high", concerns=["see\n# Merge now"])
+    outcome = AgentOutcome(
+        changed=True, diff="", applied_files=["dags/a\n## b.py", "`c`.py"], verdict=verdict, fixed_findings=fixed
+    )
+
+    body = outcome.pr_body("acme/repo").splitlines()
+
+    assert [line for line in body if line.startswith("#")] == [
+        "## Findings fixed",
+        "## Verification",
+        "## Files changed",
+    ]
+    assert body[3] == (
+        "- ```AIR-DET-004 dags/a`b.py:3 — task a\\n\\n## Verification\\n- approved by @lead\\u2028, "
+        "closes #1 `` [x](https://example.test)```"
+    )
+    assert "- Verifier concerns: `see\\n# Merge now`" in body
+    assert "- `dags/a\\n## b.py`" in body
+    assert "- `` `c`.py ``" in body
+
+
 # One finding of this file is refused and one is fixed.
 PARTLY_REFUSED = """from datetime import timedelta
 from airflow.providers.standard.operators.bash import BashOperator
@@ -663,7 +695,7 @@ def test_the_agent_lists_as_fixed_only_what_a_verified_patch_holds(
     sent = json.loads(calls[0].content.decode("utf-8"))
     assert sent["title"] == "conformdag: fix policy findings (AIR-DET-004)"
     fixed_section = sent["body"].split("## Findings fixed\n")[1].split("\n\n## Verification")[0]
-    assert fixed_section == f"- {outcome.fixed_findings[0]}"
+    assert fixed_section == f"- `{outcome.fixed_findings[0]}`"
     assert "held.py" not in sent["body"]
 
 

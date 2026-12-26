@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from conformdag.agent.pr import PrClient
-from conformdag.agent.triage import Triage, summary_lines, triage_report
+from conformdag.agent.triage import Triage, one_line, summary_lines, triage_report
 from conformdag.agent.verifier import Verdict, Verifier
 from conformdag.fixing import FixOutcome, run_fix
 from conformdag.models import Finding, FindingStatus, ScanReport
@@ -55,7 +56,7 @@ class AgentOutcome:
     def pr_body(self, repo_label: str) -> str:
         """Render the evidence-rich PR body from this outcome."""
         lines = ["Automated policy conformance fixes by ConformDAG.", "", "## Findings fixed"]
-        lines.extend(f"- {line}" for line in self.fixed_findings)
+        lines.extend(f"- {_code(line)}" for line in self.fixed_findings)
         lines.extend(["", "## Verification", "- Deterministic re-scan: clean for all fixed findings"])
         if self.verdict is not None:
             lines.append(
@@ -63,9 +64,9 @@ class AgentOutcome:
                 f"({self.verdict.reason_code}, confidence {self.verdict.confidence})"
             )
             if self.verdict.concerns:
-                lines.append(f"- Verifier concerns: {'; '.join(self.verdict.concerns)}")
+                lines.append(f"- Verifier concerns: {'; '.join(map(_code, self.verdict.concerns))}")
         lines.extend(["", "## Files changed"])
-        lines.extend(f"- `{path}`" for path in self.applied_files)
+        lines.extend(f"- {_code(path)}" for path in self.applied_files)
         lines.extend(
             [
                 "",
@@ -134,7 +135,7 @@ def _finding_lines(outcome: FixOutcome) -> tuple[list[str], list[str], int]:
     """
     report = outcome.initial_report
     fixed = {id(finding) for finding in outcome.fixed}
-    reasons = {id(item.finding): " ".join(item.reason.split()) for item in outcome.residuals}
+    reasons = {id(item.finding): one_line(" ".join(item.reason.split())) for item in outcome.residuals}
     manual = summary_lines(triage_report(report).manual)
     held: list[str] = []
     for finding in report.findings:
@@ -159,14 +160,16 @@ def _not_checked(report: ScanReport) -> list[str]:
             continue
         # The evaluation issue only counts its findings, so their files are named here.
         paths = (unevaluated if issue.code == "EVALUATION_ERROR" else [issue.path]) or [None]
-        entries.extend(f"{_one_line(path)} [{issue.code}]" if path else f"[{issue.code}]" for path in paths)
+        entries.extend(f"{one_line(path.as_posix())} [{issue.code}]" if path else f"[{issue.code}]" for path in paths)
     return list(dict.fromkeys(entries))
 
 
-def _one_line(path: Path) -> str:
-    """Name a file on one line, whatever characters its name holds."""
-    name = path.as_posix()
-    return name if name.isprintable() else repr(name)[1:-1]
+def _code(text: str) -> str:
+    """Quote text as Markdown code, so that no link, mention or heading in it takes effect."""
+    line = one_line(text)
+    fence = "`" * (max((len(run) for run in re.findall("`+", line)), default=0) + 1)
+    pad = " " if line.startswith("`") or line.endswith("`") else ""
+    return f"{fence}{pad}{line}{pad}{fence}"
 
 
 def _triage(report: ScanReport, findings: Sequence[Finding]) -> Triage:
