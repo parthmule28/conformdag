@@ -33,8 +33,32 @@ CREDENTIAL_PATTERNS: tuple[str, ...] = (
 
 _REDACTED = "[REDACTED]"
 _NAME_PATTERN = re.compile(_NAME)
-_SEPARATOR_PATTERN = re.compile(_SEPARATOR)
-_VALUE_PATTERN = re.compile(_VALUE)
+# What can stand between a name and its operator: the end of a quoted key, or of a subscript.
+_KEY_END_PATTERN = re.compile(r"(?:\\*+['\"])?+(?:\s*+\])?+")
+_OPERATOR_PATTERN = re.compile(r"\s*+(?P<operator>[:=!]=|[:=])\s*+")
+# Between a command line option and its value. Another option is not a value.
+_OPTION_GAP_PATTERN = re.compile(r"[ \t]++(?!-)")
+_COMMA_PATTERN = re.compile(r"\s*+,\s*+")
+_CALL_END_PATTERN = re.compile(r"\s*+\)")
+_OPENING_PATTERN = re.compile(r"(?:\(\s*+)++")
+# A value without quotes. One that ends in ``Bearer`` or ``Basic`` has the credential after it.
+_PLAIN_VALUE_PATTERN = re.compile(
+    r"(?:\[REDACTED\][^\s,'\";}\]\)]*+|[^\s,'\";}\]\)]++)"
+    r"(?:(?i:(?<=bearer)|(?<=basic))\s++[^\s,'\";}\]\)]++)*+"
+)
+# A string literal of Python, or a string with escaped quotes inside another one. A string that is
+# never closed goes to the end of its line.
+_STRING_PATTERN = re.compile(
+    r"(?:(?i:[bfrtu]|[bft]r|r[bft])?(?P<quote>(?>\"\"\"|'''|\"|'))"
+    r"(?:(?P<body>(?:\\[\s\S]|(?!(?P=quote))[^\\])*+)(?P=quote)|(?P<unclosed>[^\n]*+))"
+    r"|(?P<escaped>\\++['\"])"
+    r"(?:(?P<escaped_body>(?:(?!(?<!\\)(?P=escaped))[\s\S])*+)(?P=escaped)|(?P<escaped_unclosed>[^\n]*+)))"
+)
+# Between the parts of one value: on a line, and inside parentheses. A diff line starts with ``+`` or ``-``.
+_GAP_PATTERN = re.compile(r"(?:[ \t+]|\\\n-?)*+")
+_INNER_GAP_PATTERN = re.compile(r"(?:[\s+\\-]|#[^\n]*+)*+")
+# The end of a type annotation: ``] = `` or ``| None = ``.
+_ANNOTATION_END_PATTERN = re.compile(r"(?:\]|[ \t]*+\|[ \t]*+[\w.\[\]]++)*+[ \t]*+=(?!=)[ \t]*+")
 _BEARER_PATTERN = re.compile(CREDENTIAL_PATTERNS[1])
 _URI_AUTHORITY_PATTERN = re.compile(CREDENTIAL_PATTERNS[2])
 _SIMPLE_CREDENTIAL_MARKERS: frozenset[str] = frozenset(
@@ -59,28 +83,73 @@ def credential_name_like(name: str) -> bool:
     )
 
 
+def _after(pattern: re.Pattern[str], text: str, position: int) -> int:
+    match = pattern.match(text, position)
+    return position if match is None else match.end()
+
+
+def _contents(string: re.Match[str]) -> tuple[int, int]:
+    # The last group that matched is the text behind the opening quote, closed or not.
+    return string.span(string.lastindex or 0)
+
+
+def _value_spans(text: str, position: int) -> tuple[list[tuple[int, int]], int]:
+    """Return what to redact of the value that starts here, and where the value ends.
+
+    That is a value without quotes, or the contents of each string that belongs to it.
+    """
+    spans: list[tuple[int, int]] = []
+    end = position
+    start = _after(_OPENING_PATTERN, text, position)
+    gap = _GAP_PATTERN if start == position else _INNER_GAP_PATTERN
+    string = _STRING_PATTERN.match(text, position if start == position else _after(gap, text, start))
+    if string is None:
+        plain = _PLAIN_VALUE_PATTERN.match(text, position)
+        if plain is None:
+            return spans, end
+        spans.append(plain.span())
+        end = plain.end()
+        if text[end - 1] == "(":
+            gap = _INNER_GAP_PATTERN
+            string = _STRING_PATTERN.match(text, _after(gap, text, end))
+        elif text[end - 1] in "=[{":
+            string = _STRING_PATTERN.match(text, end)
+    while string is not None:
+        spans.append(_contents(string))
+        end = string.end()
+        string = _STRING_PATTERN.match(text, _after(gap, text, end))
+    return spans, end
+
+
+def _credential_spans(text: str, start: int, end: int) -> list[tuple[int, int]]:
+    """Return what to redact after a credential name."""
+    key_end = _after(_KEY_END_PATTERN, text, end)
+    operator = _OPERATOR_PATTERN.match(text, key_end)
+    if operator is None:
+        option = _OPTION_GAP_PATTERN.match(text, end) if text[max(start - 2, 0) : start] == "--" else None
+        if option:
+            return _value_spans(text, option.end())[0]
+        # The last two arguments of a call, ``option("password", "...")``, but not a list of names.
+        comma = _COMMA_PATTERN.match(text, key_end)
+        string = _STRING_PATTERN.match(text, comma.end()) if comma and text[key_end - 1] in "'\"" else None
+        return [_contents(string)] if string and _CALL_END_PATTERN.match(text, string.end()) else []
+    spans, end = _value_spans(text, operator.end())
+    annotation = _ANNOTATION_END_PATTERN.match(text, end) if operator["operator"] == ":" else None
+    return spans + _value_spans(text, annotation.end())[0] if spans and annotation else spans
+
+
 def _redact_assignments(text: str) -> str:
     result: list[str] = []
     cursor = 0
     copied = 0
     while (name := _NAME_PATTERN.search(text, cursor)) is not None:
-        start, end = name.span()
-        quoted = start > cursor and text[start - 1] in "'\"" and text[start - 1] == text[end : end + 1]
-        separator = _SEPARATOR_PATTERN.match(text, end + quoted)
-        if separator is None:
-            # No shorter part of this name has a separator after it either.
-            cursor = end
-            continue
-        cursor = separator.end()
+        # The search goes on behind the name: what follows is the same for every shorter part of it.
+        cursor = name.end()
         if not credential_name_like(name.group()):
             continue
-        found = _VALUE_PATTERN.match(text, cursor)
-        if found is None:
-            continue
-        value = found.group("value")
-        quote = value[0] if len(value) >= 2 and value[0] in {"'", '"'} and value[-1] == value[0] else ""
-        result.extend((text[copied:cursor], f"{quote}{_REDACTED}{quote}"))
-        cursor = copied = found.end()
+        for start, end in _credential_spans(text, name.start(), cursor):
+            result.extend((text[copied:start], _REDACTED))
+            cursor = copied = end
 
     result.append(text[copied:])
     return "".join(result)
@@ -94,7 +163,11 @@ def _replace_value(match: re.Match[str]) -> str:
 
 
 def redact_credentials(text: str) -> str:
-    """Redact credential values in assignment, bearer, and URI text forms."""
+    """Redact the values of credential names, bearer tokens and passwords in URLs.
+
+    A value can be assigned, compared, annotated, a dictionary entry, a command line option, or the
+    argument after its name.
+    """
     redacted = _redact_assignments(text)
     redacted = _BEARER_PATTERN.sub(_replace_value, redacted)
     redacted = _URI_AUTHORITY_PATTERN.sub(_replace_value, redacted)
