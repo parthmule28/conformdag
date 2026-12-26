@@ -1,0 +1,10 @@
+from typing import TYPE_CHECKING
+
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG
+
+if TYPE_CHECKING:
+    from datetime import timedelta
+
+with DAG("shape_import_for_type_checkers", default_args={"owner": "platform"}, tags=["domain:data", "owner:platform"]) as dag:
+    EmptyOperator(task_id="slow", retry_delay=99999)

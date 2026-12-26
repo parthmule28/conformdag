@@ -39,6 +39,11 @@ def fix(
     for move in outcome.proposed_moves:
         typer.echo(f"PROPOSED ONLY (never applied) {move.policy_id} {move.path}")
         typer.echo(move.diff, nl=False)
+    for issue in outcome.initial_report.issues:
+        if issue.fatal:
+            # The code alone: the issue's message can quote the source.
+            where = f"{issue.path.as_posix()} " if issue.path else ""
+            typer.echo(f"not checked: {where}[{issue.code}] run conformdag scan for details", err=True)
     for item in outcome.not_fixable:
         typer.echo(
             f"not fixable: {item.policy_id} {item.path} [{item.fix_kind}] {item.reason}",
@@ -46,8 +51,9 @@ def fix(
         )
     for item in outcome.residuals:
         reason = " ".join(item.reason.split())
+        where = f"{item.path}:{item.line}" if item.line else item.path
         typer.echo(
-            f"residual: {item.policy_id} {item.path} [{item.fix_kind}] unresolved after {item.iterations} iteration(s)"
+            f"residual: {item.policy_id} {where} [{item.fix_kind}] unresolved after {item.iterations} iteration(s)"
             + (f": {reason}" if reason else ""),
             err=True,
         )

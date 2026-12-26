@@ -36,12 +36,16 @@ def source_lines(text: str) -> list[str]:
     return io.StringIO(text, newline="").readlines()
 
 
+def character_column(line: str, byte_column: int) -> int:
+    """Convert a column in UTF-8 bytes, as ``ast`` and ``EditSpan`` count it, to one in characters."""
+    encoded = line.encode("utf-8")
+    return len(encoded[:byte_column].decode("utf-8", "ignore")) + max(byte_column - len(encoded), 0)
+
+
 def _offset(lines: list[str], line: int, col: int) -> int:
     if line < 1 or line > len(lines):
         raise ValueError(f"edit span line {line} outside source")
-    encoded = lines[line - 1].encode("utf-8")
-    characters = len(encoded[:col].decode("utf-8", "ignore")) + max(col - len(encoded), 0)
-    return sum(len(text) for text in lines[: line - 1]) + characters
+    return sum(len(text) for text in lines[: line - 1]) + character_column(lines[line - 1], col)
 
 
 def _line_end(lines: list[str], line: int) -> str:

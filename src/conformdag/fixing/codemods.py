@@ -7,7 +7,7 @@ import io
 import json
 import tokenize
 from bisect import bisect_right
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from itertools import accumulate
 from pathlib import Path
 from typing import Any, Final, NamedTuple, TypeGuard, cast
@@ -22,7 +22,7 @@ from conformdag.checks.registry import (
 from conformdag.checks.registry import (
     PROPOSED_ONLY_KINDS as _PROPOSED_ONLY_KINDS,
 )
-from conformdag.fixing.specs import EditSpan, source_lines
+from conformdag.fixing.specs import EditSpan, character_column, source_lines
 from conformdag.models import RemediationAction, RemediationPayload
 
 AUTOFIX_KINDS: Final[frozenset[str]] = _AUTOFIX_KINDS
@@ -76,8 +76,8 @@ def _is_task_call(node: ast.Call) -> bool:
     return bool(qualified and qualified.rsplit(".", 1)[-1].endswith("Operator"))
 
 
-def _is_taskflow_decorator_call(node: ast.Call) -> bool:
-    qualified = _qualified_name(node.func)
+def _is_taskflow_decorator(node: ast.expr) -> bool:
+    qualified = _qualified_name(node.func if isinstance(node, ast.Call) else node)
     return bool(qualified and qualified.rsplit(".", 1)[-1] == "task")
 
 
@@ -89,79 +89,69 @@ def _insert_span(line: int, col: int, text: str) -> EditSpan:
     return EditSpan(line, col, line, col, text)
 
 
-def _kwarg_addition_span(call: ast.Call, text: str) -> EditSpan:
-    if call.keywords:
-        line, col = _end_position(call.keywords[-1].value)
-        return _insert_span(line, col, f", {text}")
-    close_line, close_col = _end_position(call)
-    prefix = ", " if call.args else ""
-    return _insert_span(close_line, close_col - 1, f"{prefix}{text}")
-
-
-def _set_kwarg_span(call: ast.Call, name: str, text: str) -> EditSpan | None:
-    keyword = _keyword(call, name)
-    if keyword is None:
-        return None
-    end_line, end_col = _end_position(keyword.value)
-    return EditSpan(keyword.value.lineno, keyword.value.col_offset, end_line, end_col, text)
-
-
-def _nearest(candidates: list[ast.Call], line: int) -> ast.Call:
-    return min(candidates, key=lambda node: abs(node.lineno - line))
-
-
-def _find_dag_call(tree: ast.Module, payload: RemediationPayload) -> ast.Call | None:
-    enclosing = payload.target.enclosing if payload.target else None
-    candidates = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and _is_dag_call(node)]
-    if not candidates:
-        return None
-    if enclosing and not enclosing.startswith("dag@"):
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.Assign)
-                and len(node.targets) == 1
-                and isinstance(node.targets[0], ast.Name)
-                and node.targets[0].id == enclosing
-                and isinstance(node.value, ast.Call)
-                and _is_dag_call(node.value)
-            ):
-                return node.value
-    if payload.target is None:
-        return candidates[0]
-    return _nearest(candidates, payload.target.line)
-
-
-def _find_task_call(tree: ast.Module, payload: RemediationPayload) -> ast.Call | None:
-    enclosing = payload.target.enclosing if payload.target else None
-    candidates = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and _is_task_call(node)]
-    if not candidates:
-        return None
-    if enclosing:
-        for node in candidates:
-            task_id = _keyword(node, "task_id")
-            if task_id is not None and isinstance(task_id.value, ast.Constant) and task_id.value.value == enclosing:
-                return node
-        for node in candidates:
-            if _qualified_name(node.func) == enclosing:
-                return node
-    if payload.target is None:
-        return candidates[0]
-    return _nearest(candidates, payload.target.line)
-
-
-def _find_taskflow_decorator(tree: ast.Module, payload: RemediationPayload) -> ast.Call | None:
-    """Locate the ``@task(...)`` decorator of the decorated function named by the payload."""
-    if payload.target is None:
-        return None
+def _bound_variables(tree: ast.Module) -> dict[ast.expr, str]:
+    """Map an expression to the variable that an assignment or a ``with`` binds it to."""
+    bound: dict[ast.expr, str] = {}
     for node in ast.walk(tree):
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        if node.lineno != payload.target.line:
-            continue
-        for decorator in node.decorator_list:
-            if isinstance(decorator, ast.Call) and _is_taskflow_decorator_call(decorator):
-                return decorator
-    return None
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+            bound[node.value] = node.targets[0].id
+        elif isinstance(node, ast.withitem) and isinstance(node.optional_vars, ast.Name):
+            bound[node.context_expr] = node.optional_vars.id
+    return bound
+
+
+def _reported_dags(tree: ast.Module, payload: RemediationPayload) -> list[ast.Call]:
+    """Return the DAG calls a finding may be about: those on its line, narrowed by the variable name."""
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and _is_dag_call(node)]
+    target = payload.target
+    if target is None:
+        return calls
+    calls = [call for call in calls if call.lineno == target.line]
+    if len(calls) > 1:
+        bound = _bound_variables(tree)
+        enclosing = target.enclosing
+        variable = None if enclosing is None or enclosing.startswith("dag@") else enclosing
+        calls = [call for call in calls if bound.get(call) == variable] or calls
+    return calls
+
+
+def _task_name(call: ast.Call, otherwise: str | None) -> str | None:
+    """Return the name the scan gives a task, or None if its ``task_id`` is not written as a string."""
+    task_id = _keyword(call, "task_id")
+    if task_id is None:
+        return otherwise
+    return str(task_id.value.value) if _is_string(task_id.value) else None
+
+
+def _reported_tasks(tree: ast.Module, payload: RemediationPayload) -> list[ast.expr]:
+    """Return the operator calls and ``@task`` decorators a finding may be about.
+
+    They are those on its line, narrowed by the task name. A ``task_id`` that is not
+    written as a string could be any name, so such a task stays a possibility.
+    """
+    target = payload.target
+    found: list[tuple[str | None, ast.expr]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and _is_task_call(node) and (target is None or node.lineno == target.line):
+            found.append((_task_name(node, _qualified_name(node.func)), node))
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and (
+            target is None or node.lineno == target.line
+        ):
+            found.extend(
+                (_task_name(item, node.name) if isinstance(item, ast.Call) else node.name, item)
+                for item in node.decorator_list
+                if _is_taskflow_decorator(item)
+            )
+    if len(found) > 1 and target is not None:
+        found = [item for item in found if item[0] in {None, target.enclosing}] or found
+    return [node for _, node in found]
+
+
+def _only[Node: ast.expr](nodes: list[Node], reason: str) -> Node | None:
+    """Return the one reported node or None, and refuse when the finding does not settle which it is."""
+    if len(nodes) > 1:
+        raise CodemodRefusal(reason)
+    return nodes[0] if nodes else None
 
 
 class _Token(NamedTuple):
@@ -182,28 +172,35 @@ def _line_starts(source: str) -> tuple[list[str], list[int]]:
 
 
 def _node_range(source: str, node: ast.expr | ast.keyword) -> tuple[int, int]:
-    """Return the character offsets of a node. The parser counts its columns in UTF-8 bytes."""
+    """Return the character offsets of a node."""
     lines, starts = _line_starts(source)
 
     def offset(line: int, byte_column: int) -> int:
-        return starts[line - 1] + len(lines[line - 1].encode("utf-8")[:byte_column].decode("utf-8"))
+        return starts[line - 1] + character_column(lines[line - 1], byte_column)
 
     return offset(node.lineno, node.col_offset), offset(*_end_position(node))
+
+
+def _tokens(text: str) -> Iterator[tokenize.TokenInfo]:
+    return tokenize.generate_tokens(io.StringIO(text).readline)
 
 
 def _tokens_within(source: str, node: ast.expr | ast.keyword) -> list[_Token]:
     """Return the code tokens of a node, without comments and layout."""
     start, end = _node_range(source, node)
-    _, starts = _line_starts(source)
-    found: list[_Token] = []
-    for token in tokenize.generate_tokens(io.StringIO(source).readline):
-        if token.type in _LAYOUT_TOKENS:
-            continue
-        first = starts[token.start[0] - 1] + token.start[1]
-        last = starts[token.end[0] - 1] + token.end[1]
-        if start <= first and last <= end:
-            found.append(_Token(token.string, first, last))
-    return found
+    # The parentheses let a node that spans lines be tokenized on its own.
+    text = f"({source[start:end]})"
+    _, starts = _line_starts(text)
+    found = [
+        _Token(
+            token.string,
+            start - 1 + starts[token.start[0] - 1] + token.start[1],
+            start - 1 + starts[token.end[0] - 1] + token.end[1],
+        )
+        for token in _tokens(text)
+        if token.type not in _LAYOUT_TOKENS
+    ]
+    return found[1:-1]
 
 
 def _position(source: str, offset: int) -> tuple[int, int]:
@@ -218,12 +215,23 @@ def _replace(source: str, start: int, end: int, text: str) -> EditSpan:
 
     Findings are fixed one at a time and find their call by line, so an edit must not move the code below it.
     """
-    text += "\n" * source.count("\n", start, end)
+    text += "\n" * (source.count("\n", start, end) - text.count("\n"))
     return EditSpan(*_position(source, start), *_position(source, end), text)
 
 
-def _append_item_spans(source: str, node: ast.Call | ast.Dict, item: str) -> list[EditSpan]:
-    """Add ``item`` as the last argument of a call or the last entry of a dict literal.
+def _over_lines(old: str, new: str) -> str:
+    """Lay the call ``new`` over the lines of the value it replaces, so that no blank lines follow it."""
+    lines = old.split("\n")
+    name, bracket, arguments = new.partition("(")
+    if len(lines) == 1 or not bracket:
+        return new
+    inner, closing = (line[: len(line) - len(line.lstrip())] for line in (lines[1], lines[-1]))
+    breaks = "\n" * (len(lines) - 2)
+    return f"{name}(\n{inner}{arguments[:-1]}{breaks}{closing if breaks else ''})"
+
+
+def _append_item_spans(source: str, node: ast.Call | ast.Dict | ast.List, item: str) -> list[EditSpan]:
+    """Add ``item`` as the last argument of a call or the last entry of a dict or list literal.
 
     The place comes from the tokens. Node positions leave out the parentheses around an argument
     and say nothing about a trailing comma. If a comment follows the last value, the item goes on
@@ -231,7 +239,7 @@ def _append_item_spans(source: str, node: ast.Call | ast.Dict, item: str) -> lis
     """
     tokens = _tokens_within(source, node)
     last, closing = tokens[-2], tokens[-1]
-    if last.text in {"(", "{"}:
+    if last.text in {"(", "{", "["}:
         return [_replace(source, last.end, last.end, item)]
     trailing_comma = last.text == ","
     point = tokens[-3].end if trailing_comma else last.end
@@ -270,6 +278,33 @@ def _remove_keyword_span(source: str, call: ast.Call, keyword: ast.keyword) -> E
     return _replace(source, start, end, "")
 
 
+def _holds_comment(source: str, start: int, end: int) -> bool:
+    """Return whether the expression at ``source[start:end]`` has a comment inside it."""
+    return any(token.type == tokenize.COMMENT for token in _tokens(f"({source[start:end]})"))
+
+
+def _refuse_unpacked(call: ast.Call, name: str, text: str) -> None:
+    """Refuse to add a keyword to a call that unpacks a mapping, which may already hold it."""
+    if any(keyword.arg is None for keyword in call.keywords):
+        raise CodemodRefusal(f"the call unpacks a mapping that may already set {name}; set {name}={text} there by hand")
+
+
+def _keyword_spans(
+    source: str, call: ast.Call, action: RemediationAction, name: str, text: str
+) -> list[EditSpan] | None:
+    """Return the edits that give ``call`` the keyword ``name=text``."""
+    if action is RemediationAction.SET_KWARG:
+        keyword = _keyword(call, name)
+        if keyword is None:
+            return None
+        start, end = _node_range(source, keyword.value)
+        if _holds_comment(source, start, end):
+            raise CodemodRefusal(f"the value of {name} holds a comment, so set {name}={text} by hand")
+        return [_replace(source, start, end, _over_lines(source[start:end], text))]
+    _refuse_unpacked(call, name, text)
+    return _append_item_spans(source, call, f"{name}={text}")
+
+
 def _string_literal(value: str) -> str:
     """Render ``value`` as a double-quoted Python literal, as Black and Ruff write it."""
     escaped = "".join(
@@ -286,27 +321,6 @@ def _requested_entry(tree: ast.Module, owner: str) -> str:
     """Render the entry a refusal asks for. Reasons carry no source text, so a value the file writes is not repeated."""
     written = any(isinstance(node, ast.Constant) and node.value == owner for node in ast.walk(tree))
     return f'"owner": {"<an approved owner>" if written else _string_literal(owner)}'
-
-
-def _find_owner_call(tree: ast.Module, payload: RemediationPayload, entry: str) -> ast.Call | None:
-    """Locate the DAG call of an owner finding: by the variable it is bound to, then by the nearest line."""
-    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and _is_dag_call(node)]
-    if payload.target is not None and calls:
-        bound: dict[ast.expr, str] = {}
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
-                bound[node.value] = node.targets[0].id
-            elif isinstance(node, ast.withitem) and isinstance(node.optional_vars, ast.Name):
-                bound[node.context_expr] = node.optional_vars.id
-        enclosing = payload.target.enclosing
-        variable = None if enclosing is None or enclosing.startswith("dag@") else enclosing
-        calls = [call for call in calls if bound.get(call) == variable] or calls
-        line = payload.target.line
-        distance = min(abs(call.lineno - line) for call in calls)
-        calls = [call for call in calls if abs(call.lineno - line) == distance]
-    if len(calls) > 1:
-        raise CodemodRefusal(f"more than one DAG call matches this finding; add {entry} to each one's default_args")
-    return calls[0] if calls else None
 
 
 def _bound_without_name_node(node: ast.AST) -> list[str]:
@@ -418,25 +432,24 @@ def _owner_entry_spans(source: str, table: ast.Dict, owner: str, entry: str) -> 
 def _fix_dag_kwarg(
     source: str, payload: RemediationPayload, name: str, text: str, tree: ast.Module | None = None
 ) -> list[EditSpan] | None:
-    call = _find_dag_call(tree or ast.parse(source), payload)
-    if call is None:
-        return None
-    if payload.action is RemediationAction.SET_KWARG:
-        span = _set_kwarg_span(call, name, text)
-        return [span] if span else None
-    return [_kwarg_addition_span(call, f"{name}={text}")]
+    reason = f"more than one DAG call matches this finding; set {name}={text} on the right one by hand"
+    call = _only(_reported_dags(tree or ast.parse(source), payload), reason)
+    return None if call is None else _keyword_spans(source, call, payload.action, name, text)
 
 
 def _fix_task_kwarg(
     source: str, payload: RemediationPayload, name: str, text: str, tree: ast.Module | None = None
 ) -> list[EditSpan] | None:
-    call = _find_task_call(tree or ast.parse(source), payload)
-    if call is None:
+    where = f" on line {payload.target.line}" if payload.target else ""
+    reason = f"more than one task{where} matches this finding; set {name}={text} on the right one by hand"
+    task = _only(_reported_tasks(tree or ast.parse(source), payload), reason)
+    if task is None:
         return None
-    if payload.action is RemediationAction.SET_KWARG:
-        span = _set_kwarg_span(call, name, text)
-        return [span] if span else None
-    return [_kwarg_addition_span(call, f"{name}={text}")]
+    if isinstance(task, ast.Call):
+        return _keyword_spans(source, task, payload.action, name, text)
+    # A bare @task gains the parentheses that take the argument.
+    end = _node_range(source, task)[1]
+    return [_replace(source, end, end, f"({name}={text})")]
 
 
 def fix_owner(source: str, payload: RemediationPayload, tree: ast.Module | None = None) -> list[EditSpan] | None:
@@ -450,7 +463,8 @@ def fix_owner(source: str, payload: RemediationPayload, tree: ast.Module | None 
     tree = tree or ast.parse(source)
     entry = f'"owner": {_string_literal(payload.value)}'
     requested = _requested_entry(tree, payload.value)
-    call = _find_owner_call(tree, payload, requested)
+    reason = f"more than one DAG call matches this finding; add {requested} to each one's default_args"
+    call = _only(_reported_dags(tree, payload), reason)
     if call is None:
         return None
     argument = _keyword(call, "owner")
@@ -475,25 +489,61 @@ def fix_owner(source: str, payload: RemediationPayload, tree: ast.Module | None 
     return spans
 
 
+def _written_owner(tree: ast.Module, call: ast.Call) -> str | None:
+    """Return the string that the ``default_args`` of a DAG call writes as its owner, or None."""
+    defaults = _keyword(call, "default_args")
+    table = defaults.value if defaults else None
+    if isinstance(table, ast.Name):
+        found = _default_args_dict(tree, table.id)
+        table = found[0] if found else None
+    if not isinstance(table, ast.Dict):
+        return None
+    owner = None
+    for key, value in zip(table.keys, table.values, strict=True):
+        if not isinstance(key, ast.Constant):
+            owner = None  # it unpacks a mapping or computes a key, which may replace the owner
+        elif key.value == "owner":
+            owner = value.value if _is_string(value) else None
+    return str(owner) if owner is not None else None
+
+
 def fix_tags(source: str, payload: RemediationPayload, tree: ast.Module | None = None) -> list[EditSpan] | None:
+    """Append the reported tags to the DAG's list of tags.
+
+    A bare ``owner`` key is written as ``owner:<owner>``, with the owner that ``default_args`` writes.
+
+    Raises:
+        CodemodRefusal: The source cannot be edited safely.
+    """
     if payload.value is None:
         return None
     additions = _string_list(payload.value)
     if additions is None:
         return None
-    call = _find_dag_call(tree or ast.parse(source), payload)
+    # A reason must not repeat a value from the source, so it names the owner tag by its key.
+    wanted = ", ".join(_string_literal("owner:<team>" if tag == "owner" else tag) for tag in additions)
+    tree = tree or ast.parse(source)
+    reason = f"more than one DAG call matches this finding; add {wanted} to the tags of the right one by hand"
+    call = _only(_reported_dags(tree, payload), reason)
     if call is None:
         return None
-    rendered = ", ".join(repr(item) for item in additions)
     keyword = _keyword(call, "tags")
-    if keyword is None:
-        return [_kwarg_addition_span(call, f"tags=[{rendered}]")]
-    if not isinstance(keyword.value, ast.List):
-        return None
-    if keyword.value.elts:
-        line, col = _end_position(keyword.value.elts[-1])
-        return [_insert_span(line, col, f", {rendered}")]
-    return [_insert_span(keyword.value.lineno, keyword.value.col_offset + 1, rendered)]
+    tags = None if keyword is None else keyword.value
+    if tags is None:
+        _refuse_unpacked(call, "tags", f"[{wanted}]")
+    elif not isinstance(tags, ast.List):
+        raise CodemodRefusal(f"tags is not a list literal; add {wanted} where it is built")
+    if "owner" in additions:
+        owner = _written_owner(tree, call)
+        if owner is None:
+            raise CodemodRefusal(
+                f'default_args writes no "owner" string that is certain to apply; add {wanted} to the tags by hand'
+            )
+        additions = [f"owner:{owner}" if tag == "owner" else tag for tag in additions]
+    rendered = ", ".join(map(_string_literal, additions))
+    if tags is None:
+        return _append_item_spans(source, call, f"tags=[{rendered}]")
+    return _append_item_spans(source, tags, rendered)
 
 
 def fix_execution_timeout(
@@ -505,27 +555,14 @@ def fix_execution_timeout(
     return _fix_task_kwarg(source, payload, "execution_timeout", text, tree)
 
 
-def _fix_retry_kwarg(
-    source: str, payload: RemediationPayload, name: str, text: str, tree: ast.Module | None = None
-) -> list[EditSpan] | None:
-    parsed = tree or ast.parse(source)
-    call = _find_taskflow_decorator(parsed, payload) or _find_task_call(parsed, payload)
-    if call is None:
-        return None
-    if payload.action is RemediationAction.SET_KWARG:
-        span = _set_kwarg_span(call, name, text)
-        return [span] if span else None
-    return [_kwarg_addition_span(call, f"{name}={text}")]
-
-
 def fix_retry_bounds(source: str, payload: RemediationPayload, tree: ast.Module | None = None) -> list[EditSpan] | None:
     if payload.value is None or payload.kwarg is None:
         return None
     if payload.kwarg == "retries":
-        return _fix_retry_kwarg(source, payload, "retries", payload.value, tree)
+        return _fix_task_kwarg(source, payload, "retries", payload.value, tree)
     if payload.kwarg == "retry_delay":
         text = f"timedelta(seconds={payload.value})"
-        return _fix_retry_kwarg(source, payload, "retry_delay", text, tree)
+        return _fix_task_kwarg(source, payload, "retry_delay", text, tree)
     return None
 
 
@@ -533,22 +570,99 @@ def fix_catchup(source: str, payload: RemediationPayload, tree: ast.Module | Non
     return _fix_dag_kwarg(source, payload, "catchup", "False", tree)
 
 
-def _needs_timedelta_import(tree: ast.Module) -> bool:
-    for node in ast.walk(tree):
-        if (
+def _is_datetime_import(node: ast.AST) -> TypeGuard[ast.ImportFrom]:
+    return isinstance(node, ast.ImportFrom) and node.module == "datetime" and node.level == 0
+
+
+def _import_end(tree: ast.Module) -> tuple[int, int] | None:
+    """Return where the first module-level ``from datetime import timedelta`` ends, or None."""
+    ends = [
+        _end_position(node)
+        for node in tree.body
+        if _is_datetime_import(node)
+        and any(alias.name == "timedelta" and alias.asname in {None, "timedelta"} for alias in node.names)
+    ]
+    return min(ends, default=None)
+
+
+def needs_timedelta_import(source: str) -> bool:
+    """Return whether a use of ``timedelta`` has no module-level import of ``datetime.timedelta`` above it."""
+    tree = ast.parse(source)
+    imported = _import_end(tree)
+    return imported is None or any(
+        (node.lineno, node.col_offset) < imported
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Name) and node.id == "timedelta" and isinstance(node.ctx, ast.Load)
+    )
+
+
+def _timedelta_means_something_else(source: str) -> bool:
+    """Return whether the file binds ``timedelta`` to anything but ``datetime.timedelta``, or may do so."""
+    tree = ast.parse(source)
+    good = {
+        alias
+        for node in ast.walk(tree)
+        if _is_datetime_import(node)
+        for alias in node.names
+        if alias.name == "timedelta"
+    }
+    imported = _import_end(tree)
+    # A star import below the import can replace the name.
+    last_safe_line = imported[0] if imported else timedelta_import_span(source).start_line - 1
+    return any(
+        (isinstance(node, ast.Name) and node.id == "timedelta" and not isinstance(node.ctx, ast.Load))
+        or (node not in good and "timedelta" in _bound_without_name_node(node))
+        or (
             isinstance(node, ast.ImportFrom)
-            and node.module == "datetime"
-            and any(alias.name == "timedelta" and alias.asname is None for alias in node.names)
-        ):
-            return False
-    return True
+            and node.module != "datetime"
+            and node.lineno > last_safe_line
+            and any(alias.name == "*" for alias in node.names)
+        )
+        for node in ast.walk(tree)
+    )
+
+
+def _is_import(statement: ast.stmt) -> bool:
+    return isinstance(statement, ast.Import | ast.ImportFrom)
+
+
+def _leading_imports_end(body: list[ast.stmt]) -> int:
+    """Return the line that the first run of imports ends on, or the docstring if there is none, else 0.
+
+    Statements that share its last line count too, so that a new line can follow it.
+    """
+    first = next((index for index, statement in enumerate(body) if _is_import(statement)), None)
+    if first is not None:
+        anchor = first
+        while anchor + 1 < len(body) and _is_import(body[anchor + 1]):
+            anchor += 1
+    elif body and isinstance(body[0], ast.Expr) and _is_string(body[0].value):
+        anchor = 0
+    else:
+        return 0
+    line = _end_position(body[anchor])[0]
+    for statement in body[anchor + 1 :]:
+        if statement.lineno > line:
+            break
+        line = _end_position(statement)[0]
+    return line
+
+
+def _first_statement_line(body: list[ast.stmt]) -> int:
+    """Return the first line of the first statement that may follow an added import."""
+    for index, statement in enumerate(body):
+        docstring = index == 0 and isinstance(statement, ast.Expr) and _is_string(statement.value)
+        if not docstring and not (isinstance(statement, ast.ImportFrom) and statement.module == "__future__"):
+            decorators: list[ast.expr] = getattr(statement, "decorator_list", [])
+            return min([statement.lineno, *(decorator.lineno for decorator in decorators)])
+    return 1
 
 
 def timedelta_import_span(source: str) -> EditSpan:
-    """Build a zero-width span inserting the timedelta import at a stable position.
+    """Build the zero-width span that adds the ``timedelta`` import to the leading import block.
 
-    The import is placed after the last top-level import, after the module
-    docstring, or after a shebang line when neither exists.
+    The import follows the first run of imports, or the docstring when the file has no import. If a
+    use of ``timedelta`` comes before that place, it goes before the first statement instead.
 
     Args:
         source: The complete current content of the target file.
@@ -557,23 +671,14 @@ def timedelta_import_span(source: str) -> EditSpan:
         A zero-width EditSpan inserting ``from datetime import timedelta``.
     """
     tree = ast.parse(source)
-    imports = [node for node in tree.body if isinstance(node, (ast.Import, ast.ImportFrom))]
-    if imports:
-        line, _ = _end_position(imports[-1])
-        return _insert_span(line + 1, 0, "from datetime import timedelta\n")
-    docstring = next(
-        (
-            node
-            for node in tree.body
-            if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
-        ),
-        None,
-    )
-    if docstring is not None:
-        line, _ = _end_position(docstring)
-        return _insert_span(line + 1, 0, "from datetime import timedelta\n")
-    skip = 2 if source.startswith("#!") else 1
-    return _insert_span(skip, 0, "from datetime import timedelta\n")
+    used = [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Name) and node.id == "timedelta" and isinstance(node.ctx, ast.Load)
+    ]
+    end = _leading_imports_end(tree.body)
+    line = end + 1 if end and (not used or end < min(used)) else _first_statement_line(tree.body)
+    return _insert_span(line, 0, "from datetime import timedelta\n")
 
 
 def fix_move_statement(
@@ -622,19 +727,20 @@ FIXERS: Final[dict[str, Codemod]] = {
     "top-level-io": fix_move_statement,
 }
 
-TIMEDELTA_KINDS: Final[frozenset[str]] = frozenset({"execution-timeout", "retry-bounds"})
-
 
 def generate_spans(source: str, payload: RemediationPayload) -> tuple[list[EditSpan], bool] | None:
-    """Run the registered codemod for a payload, reporting timedelta import needs.
+    """Run the registered codemod for a payload.
 
     Args:
         source: The complete current content of the target file.
         payload: The finding's remediation payload describing the edit.
 
     Returns:
-        A tuple of the edit spans and whether a timedelta import must be
-        inserted, or None when the codemod cannot handle the construct.
+        A tuple of the edit spans and whether the edit uses ``timedelta``,
+        or None when the codemod cannot handle the construct.
+
+    Raises:
+        CodemodRefusal: The source cannot be edited safely.
     """
     codemod = FIXERS.get(payload.fix_kind)
     if codemod is None:
@@ -642,5 +748,7 @@ def generate_spans(source: str, payload: RemediationPayload) -> tuple[list[EditS
     spans = codemod(source, payload)
     if spans is None:
         return None
-    needs_import = payload.fix_kind in TIMEDELTA_KINDS and _needs_timedelta_import(ast.parse(source))
-    return spans, needs_import
+    uses_timedelta = payload.fix_kind == "execution-timeout" or payload.kwarg == "retry_delay"
+    if uses_timedelta and _timedelta_means_something_else(source):
+        raise CodemodRefusal(f"timedelta may not stay datetime.timedelta in this file, so set {payload.kwarg} by hand")
+    return spans, uses_timedelta

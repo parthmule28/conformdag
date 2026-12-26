@@ -1,0 +1,5 @@
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG; SCHEDULE = None
+
+with DAG("shape_import_beside_code", default_args={"owner": "platform"}, tags=["domain:data", "owner:platform"]) as dag:
+    EmptyOperator(task_id="slow", retry_delay=99999)
