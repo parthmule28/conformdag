@@ -67,6 +67,30 @@ def test_load_settings_reads_configured_cors_origins(monkeypatch: pytest.MonkeyP
     assert settings.cors_origins == ["https://dashboard.example", "http://localhost:5173"]
 
 
+def test_api_and_worker_retention_defaults_stay_in_parity(monkeypatch: pytest.MonkeyPatch) -> None:
+    from conformdag.platform.app import load_settings
+    from conformdag.platform.worker import WorkerSettings
+
+    monkeypatch.setenv("CONFORMDAG_PLATFORM_DSN", "sqlite:///platform.db")
+    for name in (
+        "CONFORMDAG_PLATFORM_RETENTION_KEEP",
+        "CONFORMDAG_PLATFORM_CORS_ORIGINS",
+        "CONFORMDAG_PLATFORM_ALLOWED_HOSTS",
+        "CONFORMDAG_PLATFORM_TOKEN",
+        "CONFORMDAG_WORKSPACE",
+        "CONFORMDAG_WORKER_POLL_SECONDS",
+        "CONFORMDAG_WORKER_IDLE_SECONDS",
+        "CONFORMDAG_WORKER_TIMEOUT_SECONDS",
+        "CONFORMDAG_WORKER_MAX_ATTEMPTS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    api_settings = load_settings()
+    worker_settings = WorkerSettings.from_environment()
+
+    assert (api_settings.retention_keep, worker_settings.retention_keep) == (50, 50)
+
+
 def test_json_formatter_emits_single_line_json() -> None:
     from conformdag.platform import logging as platform_logging
 

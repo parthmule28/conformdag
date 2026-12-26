@@ -833,6 +833,8 @@ def test_scan_semantic_adapter_uses_effective_values_and_api_key_at_adapter_boun
     )
 
     assert result.exit_code == 0, result.stderr
+    if "secret-c07-key" in result.output:
+        pytest.fail("provider credential appeared in serialized scan report", pytrace=False)
     assert provider_inputs == [("https://invoke.example/v1", "invoke-model", "secret-c07-key", False)]
     assert cached_provider_calls == [True]
     assert cache_paths == [root / ".conformdag" / "semantic-cache.json"]

@@ -105,6 +105,8 @@ Configuration resolves in this order:
 3. package defaults.
 
 Provider keys and the GitHub token are read only from the environment.
+See the [configuration reference](configuration.md) for application, Compose, and maintainer
+settings, their defaults, and when each is required.
 
 `conformdag.yaml` belongs to the scanned repository, so it cannot start semantic review or runtime
 analysis, or say where they connect or what they run. Those come from command-line options only.
@@ -326,15 +328,8 @@ policy compliance, and an LLM performs only one bounded role — a semantic
 sanity review of the diff against a strict verdict schema (`approve`, `reject`,
 or `escalate`; reject and escalate block the pull request).
 
-Configure through namespaced environment variables:
-
-| Variable | Meaning |
-|---|---|
-| `CONFORMDAG_AGENT_BASE_URL` | OpenAI-compatible chat endpoint for the verifier |
-| `CONFORMDAG_AGENT_MODEL` | Exact verifier model ID |
-| `CONFORMDAG_AGENT_API_KEY_ENV` | Name of the env var holding the API key (default `CONFORMDAG_MODEL_API_KEY`) |
-| `CONFORMDAG_GITHUB_TOKEN` | GitHub App installation token used to open PRs |
-| `CONFORMDAG_GITHUB_REPO` | `owner/name` slug for PR creation |
+Configure the verifier and pull-request environment variables as described in the
+[configuration reference](configuration.md#application-settings).
 
 `agent run` prints a `fixed` line for each finding whose fix is in a verified patch, and the pull
 request lists the same findings. A finding that could be fixed but was refused or held back is

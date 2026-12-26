@@ -109,17 +109,6 @@ a major platform version. `/docs` and `/redoc` show it in a browser.
 
 ## Environment variables
 
-| Variable | Used by | Meaning |
-|---|---|---|
-| `CONFORMDAG_PLATFORM_DSN` | api, worker | Required database URL (Postgres in production) |
-| `CONFORMDAG_PLATFORM_TOKEN` | api | Single-admin bearer token; unset disables mutations |
-| `CONFORMDAG_PLATFORM_ALLOWED_HOSTS` | api | Host names answered besides `localhost` and IP addresses (default none) |
-| `CONFORMDAG_POSTGRES_USER` | Compose | Required Postgres username |
-| `CONFORMDAG_POSTGRES_PASSWORD` | Compose | Required Postgres password; no Compose default is provided |
-| `CONFORMDAG_POSTGRES_DB` | Compose | Required Postgres database name |
-| `CONFORMDAG_PLATFORM_RETENTION_KEEP` | api, worker | Full report artifacts kept per repo (default 50) |
-| `CONFORMDAG_WORKSPACE` | api | Workspace file loaded at startup; load errors abort startup |
-| `CONFORMDAG_WORKER_POLL_SECONDS` | worker | Idle poll interval (default 2.0) |
-| `CONFORMDAG_WORKER_IDLE_SECONDS` | worker | Reclaim a running scan after this idle time (default 600) |
-| `CONFORMDAG_WORKER_TIMEOUT_SECONDS` | worker | Hard subprocess timeout per scan (default 1800) |
-| `CONFORMDAG_WORKER_MAX_ATTEMPTS` | worker | Reclaim budget before a scan is failed (default 3) |
+See the [configuration reference](configuration.md#application-settings) for application settings
+and [Compose inputs](configuration.md#compose-inputs), including defaults, required conditions and
+secret status.
