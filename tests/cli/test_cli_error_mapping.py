@@ -117,8 +117,8 @@ def test_runtime_execution_failure_is_an_incomplete_scan_on_stdout(
 class _UnavailableProvider:
     message = ""
 
-    def __init__(self, *_args: object, **_kwargs: object) -> None:
-        pass
+    def __init__(self, base_url: str, *_args: object, **_kwargs: object) -> None:
+        self.base_url = base_url
 
     def evaluate_many(self, *_args: object, **_kwargs: object) -> NoReturn:
         raise SemanticProviderError(self.message)

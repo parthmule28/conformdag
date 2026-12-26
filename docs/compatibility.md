@@ -153,6 +153,13 @@ documents, must also resolve inside the repository. To use a pack kept elsewhere
 `--policy-pack` or register its own path, not a link to it from inside the repository. Move a
 shared suppression file or cache into the repository.
 
+### Cached semantic answers
+
+After `1.0.0b1`, a cached semantic answer belongs to the server that gave it: the scheme, host, port
+and path of its base URL. Answers cached before are asked for once more, so the first semantic scan
+after an upgrade calls the provider again. The older entries stay in the cache file and are not
+read; delete the file to remove them.
+
 ### The `owner` argument of `DAG()`
 
 Airflow reads a DAG's owner from `default_args["owner"]`. Airflow `3.3.0` does not accept `owner` as

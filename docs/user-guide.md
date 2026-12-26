@@ -251,6 +251,9 @@ semantic:
 The cache path must be inside the repository. A file there that is not a cache is left unchanged,
 and the review runs without saving its answers.
 
+A cached answer is reused only for the same server, model, policy, context and settings. The server
+is the scheme, host, port and path of the base URL; its user, password and query are not part of it.
+
 Inject the key into only the child process. With Infisical, for example:
 
 ```bash

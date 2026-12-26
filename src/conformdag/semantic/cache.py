@@ -12,6 +12,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 from conformdag.models import SemanticRequest, SemanticResponse
 from conformdag.semantic.context import redact_text
@@ -45,6 +46,12 @@ def semantic_cache_key(
         "configuration": dict(sorted(configuration.items())),
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _server_identity(base_url: str) -> str:
+    """Return the scheme, host, port and path of a server: never its user, password or query."""
+    parts = urlsplit(base_url)
+    return f"{parts.scheme}://{parts.netloc.rsplit('@', 1)[-1].lower()}{parts.path}"
 
 
 def semantic_cache_lock_path(path: Path) -> Path:
@@ -134,7 +141,10 @@ class SemanticCache:
 
 
 class CachedSemanticProvider:
-    """Add normalized, privacy-preserving cache reuse to a semantic provider."""
+    """Add normalized, privacy-preserving cache reuse to a semantic provider.
+
+    An answer is reused only for the server that gave it.
+    """
 
     def __init__(
         self,
@@ -154,7 +164,8 @@ class CachedSemanticProvider:
         max_concurrency: int = 4,
     ) -> list[SemanticResponse]:
         """Return cached and fresh responses in the original request order."""
-        keys = [semantic_cache_key(request, self.model, self.configuration) for request in requests]
+        configuration = {**self.configuration, "server": _server_identity(self.provider.base_url)}
+        keys = [semantic_cache_key(request, self.model, configuration) for request in requests]
         responses: list[SemanticResponse | None] = [None] * len(requests)
         misses: list[tuple[int, SemanticRequest]] = []
         for index, (key, request) in enumerate(zip(keys, requests, strict=True)):
