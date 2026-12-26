@@ -396,10 +396,14 @@ def test_docker_runner_uses_the_exact_sandbox_argument_array(tmp_path: Path) -> 
 
     command = cast(list[str], captured["command"])
     manifest_path = cast(Path, captured["manifest_path"])
+    name = command[command.index("--name") + 1]
+    assert re.fullmatch(r"conformdag-runtime-[0-9a-f]{32}", name)
     assert command == [
         "docker",
         "run",
         "--rm",
+        "--name",
+        name,
         "--network=none",
         "--read-only",
         "--user=airflow",

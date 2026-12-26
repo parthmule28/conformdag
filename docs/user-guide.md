@@ -293,6 +293,14 @@ life and would weaken the beta's security/update maintenance boundary. Docker an
 selected image are trusted dependencies, so this boundary is not a perfect sandbox. A
 custom runtime image is unsupported and must be pinned by digest in `--runtime-image`.
 
+The container may run for `runtime.timeout_seconds` from `conformdag.yaml`, 300 seconds by
+default. At that limit, or when you press Ctrl-C, ConformDAG stops and removes the container that
+it started, and no other one. After a timeout the scan is incomplete (exit 3), and the
+`RUNTIME_EXECUTION_ERROR` issue in the JSON report gives the number of seconds. If the container
+may still exist, standard error names it and gives the command that removes it; after a timeout
+the issue does too. Ending ConformDAG in another way, for example with `kill`, can leave the
+container running.
+
 ## Benchmarks and local gates
 
 ```bash

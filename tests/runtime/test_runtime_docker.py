@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import pickle
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -77,10 +78,13 @@ def test_docker_owner_builds_the_exact_sandbox_argv(tmp_path: Path) -> None:
         observations = docker_owner.DockerRunner().run_manifest(manifest, CUSTOM_IMAGE, 30)
 
     command = cast(list[str], captured["command"])
-    assert command[:14] == [
+    assert re.fullmatch(r"conformdag-runtime-[0-9a-f]{32}", command[4])
+    assert command[:16] == [
         "docker",
         "run",
         "--rm",
+        "--name",
+        command[4],
         "--network=none",
         "--read-only",
         "--user=airflow",
@@ -93,9 +97,9 @@ def test_docker_owner_builds_the_exact_sandbox_argv(tmp_path: Path) -> None:
         f"type=bind,src={tmp_path.resolve()},dst=/workspace,readonly",
         "--mount",
     ]
-    assert command[14].startswith("type=bind,src=")
-    assert command[14].endswith(",dst=/conformdag/runtime-manifest.json,readonly")
-    assert command[15:] == [
+    assert command[16].startswith("type=bind,src=")
+    assert command[16].endswith(",dst=/conformdag/runtime-manifest.json,readonly")
+    assert command[17:] == [
         "--tmpfs",
         "/tmp:rw,noexec,nosuid,size=64m",  # noqa: S108 - sandbox boundary assertion
         CUSTOM_IMAGE,
