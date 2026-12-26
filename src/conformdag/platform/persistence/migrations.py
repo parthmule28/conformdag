@@ -82,13 +82,18 @@ def run_migrations(url: str) -> None:
     """Bring the platform schema to the latest migration revision."""
     from alembic import command
     from alembic.config import Config
+    from alembic.util.exc import CommandError
 
     ini_path = Path(__file__).resolve().parent.parent / "alembic.ini"
     alembic_config = Config(ini_path)
     alembic_config.set_main_option("script_location", str(ini_path.parent / "migrations"))
     alembic_config.set_main_option("sqlalchemy.url", url)
     with _migration_lock(url):
-        command.upgrade(alembic_config, "head")
+        try:
+            command.upgrade(alembic_config, "head")
+        except CommandError as exc:
+            # The CLI reports PlatformError on one line; CommandError would print a traceback.
+            raise PlatformError(f"the platform database could not be migrated: {exc}") from exc
 
 
 def create_session_factory(url: str) -> sessionmaker[Session]:
