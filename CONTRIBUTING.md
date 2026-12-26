@@ -20,8 +20,8 @@ Run the focused checks relevant to a change before opening a pull request:
     mise run typecheck
     mise run test
 
-Runtime and Docker changes should also be tested with the appropriate
-mise run test:runtime task when Docker is available.
+Runtime and Docker changes should also be tested with `mise run test:runtime`, and with
+`mise run test:runtime-smoke` when Docker is available.
 
 ## Change process
 
