@@ -35,6 +35,8 @@ class CheckSpec:
     fix_kind: str
     scaffold_factory: ScaffoldFactory | None
     legacy_policy_ids: tuple[str, ...]
+    # Names a pack may still carry for this check. They are refused with this kind as the replacement.
+    former_names: tuple[str, ...] = ()
 
 
 RUFF_AIR_RULES: Final[tuple[str, ...]] = (
@@ -233,6 +235,7 @@ def _build_check_specs() -> dict[str, CheckSpec]:
             fix_kind="sensitive-logging",
             scaffold_factory=_sensitive_logging_scaffold,
             legacy_policy_ids=(),
+            former_names=("logging-calls",),
         ),
         "dynamic-dag-factory": CheckSpec(
             kind="dynamic-dag-factory",
@@ -290,6 +293,7 @@ CHECK_EVALUATORS: Final[dict[str, DeterministicEvaluator]] = {
 CHECK_CONFIGURATION_KINDS: Final[dict[str, str]] = {
     kind: spec.configuration_kind for kind, spec in CHECK_SPECS.items() if spec.evaluator is not None
 }
+RENAMED_CHECKS: Final[dict[str, str]] = {name: kind for kind, spec in CHECK_SPECS.items() for name in spec.former_names}
 LEGACY_POLICY_CHECKS: Final[dict[str, str]] = derive_legacy_policy_checks(CHECK_SPECS)
 LEGACY_POLICY_EVALUATORS: Final[dict[str, DeterministicEvaluator]] = {
     policy_id: CHECK_EVALUATORS[kind] for policy_id, kind in LEGACY_POLICY_CHECKS.items()
@@ -314,6 +318,11 @@ def executable_check_kind(deterministic_checks: Sequence[str], policy_id: str) -
         if kind in CHECK_EVALUATORS:
             return kind
     return legacy_executable_check_kind(policy_id, LEGACY_POLICY_CHECKS, CHECK_EVALUATORS.keys())
+
+
+def check_for_configuration(configuration_kind: str) -> str | None:
+    """Return the executable check that reads this configuration kind, if there is one."""
+    return next((kind for kind, read in CHECK_CONFIGURATION_KINDS.items() if read == configuration_kind), None)
 
 
 def check_spec(kind: str) -> CheckSpec:

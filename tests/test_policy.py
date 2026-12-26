@@ -16,6 +16,7 @@ from pytest import MonkeyPatch
 from ruamel.yaml import YAML
 
 from conformdag.bundled import community_pack_path
+from conformdag.checks.registry import CHECK_EVALUATORS
 from conformdag.models import (
     EnforcementConfig,
     EnforcementType,
@@ -573,8 +574,9 @@ def test_policy_validation_preserves_issue_contents_and_order(tmp_path: Path) ->
         "quality gate ids must be unique within a pack",
         "gate 'duplicate' references unknown policy ids: AIR-UNKNOWN-002",
         "gate 'duplicate' references unknown policy ids: AIR-UNKNOWN-001",
-        "AIR-TST-100: deterministic check 'effective-timeout' requires configuration kind 'execution-timeout', got 'required-owner'",
-        "AIR-TST-100: unknown deterministic check 'missing-check'",
+        "AIR-TST-100: deterministic check 'effective-timeout' requires configuration kind 'execution-timeout', got 'required-owner', "
+        "set deterministic_checks: [effective-owner]",
+        f"AIR-TST-100: unknown deterministic check 'missing-check', known checks: {', '.join(sorted(CHECK_EVALUATORS))}",
     ]
 
 

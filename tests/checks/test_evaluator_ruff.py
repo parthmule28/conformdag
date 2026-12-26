@@ -289,7 +289,8 @@ def test_pack_rejects_mixed_tags_and_ruff_checks_with_configuration_diagnostic(t
         load_policy_pack(pack_path, tmp_path)
 
     assert exc_info.value.issues == [
-        "AIR-TST-MIXED: deterministic check 'tags' requires configuration kind 'required-tags', got 'ruff-air'"
+        "AIR-TST-MIXED: deterministic check 'tags' requires configuration kind 'required-tags', got 'ruff-air', "
+        "set deterministic_checks: [ruff-air]"
     ]
 
 
