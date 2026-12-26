@@ -469,7 +469,9 @@ def test_configured_workspace_registers_packs_at_startup(platform_env: str, tmp_
     )
     factory = initialize_session_factory(platform_env)
     settings = PlatformSettings(dsn=platform_env, admin_token="secret-token")
-    client = TestClient(create_app(factory, settings, workspace_path=tmp_path / "workspace.yaml"))
+    client = TestClient(
+        create_app(factory, settings, workspace_path=tmp_path / "workspace.yaml"), base_url="http://127.0.0.1"
+    )
 
     response = _get(client, "/api/v1/packs")
 
@@ -509,7 +511,7 @@ def test_create_app_registers_workspace_packs_at_startup(tmp_path: Path, monkeyp
 
     factory = initialize_session_factory(f"sqlite:///{tmp_path / 'db.sqlite'}")
     app = create_app(factory, PlatformSettings(dsn="sqlite:///unused", admin_token="secret-token"))
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1")
 
     response = _get(client, "/api/v1/packs")
 

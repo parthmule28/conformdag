@@ -226,16 +226,35 @@ class PrClient:
         if commit is not None:
             _git(root, ["reset", "--soft", commit])
         _git(root, ["push", "-u", "origin", head_branch])
-        with _build_client(self.api_url, self.token, transport=self.transport) as client:
-            response = client.post(
-                f"/repos/{self.repo}/pulls",
-                json={
-                    "title": title,
-                    "head": head_branch,
-                    "base": self.base,
-                    "body": body,
-                },
-            )
-            if response.status_code != 201:
-                raise PrError(f"PR creation failed ({response.status_code}): {response.text}")
-            return str(response.json()["html_url"])
+        failed = f"PR creation failed after pushing {head_branch}"
+        try:
+            with _build_client(self.api_url, self.token, transport=self.transport) as client:
+                response = client.post(
+                    f"/repos/{self.repo}/pulls",
+                    json={
+                        "title": title,
+                        "head": head_branch,
+                        "base": self.base,
+                        "body": body,
+                    },
+                )
+        except httpx.LocalProtocolError:
+            # Not chained: the library's message quotes the header, and with it the token.
+            raise PrError(
+                f"{failed}: the request could not be sent; check the GitHub token for spaces or line breaks"
+            ) from None
+        except (httpx.InvalidURL, UnicodeError):
+            # Not chained: the library's message can quote part of the URL's password.
+            raise PrError(f"{failed}: the GitHub URL, repository name or token is not usable") from None
+        except httpx.HTTPError as exc:
+            raise PrError(f"{failed}: {exc}") from exc
+        if response.status_code != 201:
+            raise PrError(f"PR creation failed ({response.status_code}) after pushing {head_branch}")
+        missing_url = f"PR creation returned 201 without a pull request URL on {head_branch}"
+        try:
+            url: object = response.json()["html_url"]
+        except (ValueError, KeyError, TypeError) as exc:
+            raise PrError(missing_url) from exc
+        if not isinstance(url, str) or not url.strip():
+            raise PrError(missing_url)
+        return url
