@@ -1,8 +1,8 @@
 # Dependency and license inventory
 
-This inventory is checked against the declared manifests, lockfiles, toolchain pins,
-workflow actions, and maintained runtime constraints. Run `mise run inventory` to verify
-package sets, declared ranges, install surfaces, classifications, lock coverage, and
+This inventory is checked against declared Python and frontend packages, tool names,
+workflow action names, lock coverage, and maintained runtime constraints. Run
+`mise run inventory` to verify package rows, install surfaces, classifications, and
 supported Airflow profile versions.
 The project prefers licenses compatible with Apache-2.0 distribution; any dependency
 with a non-permissive or unclear license requires a documented release review.
@@ -41,7 +41,7 @@ resolved in `frontend/package-lock.json` (lockfile version 3). The inventory nam
 install surface, owner, purpose, and use evidence for runtime and development packages;
 transitive packages remain in the npm lockfile.
 
-| Package | Install surface | Classification | Owner | Reason | Declared range | License policy | Evidence |
+| Package | Install surface | Classification | Owner | Reason | Declared specification | License policy | Evidence |
 |---|---|---|---|---|---|---|---|
 | `@tanstack/react-query` | `frontend/package.json dependencies` | runtime | Dashboard data | Owns query caching and request lifecycle | `^5.90.0` | MIT | `frontend/src/hooks/usePlatformQueries.ts` |
 | `react` | `frontend/package.json dependencies` | runtime | Dashboard UI | Renders components and manages UI state | `^19.2.0` | MIT | `frontend/src/main.tsx`; `frontend/src/App.tsx` |
@@ -82,19 +82,21 @@ A clean result is not a system-wide security claim.
 ## Mise toolchain
 
 Every tool listed here is installed by `mise` from `[tools]` for local development and CI.
-Node.js is used to build the dashboard; npm 11.21.3 ships with the pinned Node.js
-distribution and is not a separate mise tool.
+Node.js is used to build the dashboard and ships with npm, which is not a separate mise tool.
 
-| Tool | Install surface | Classification | Owner | Reason | Version | Evidence |
-|---|---|---|---|---|---|---|
-| `python` | `mise.toml [tools]` | development | Python toolchain | Runs the CLI, scripts, tests, and package build | `3.12` | `mise.toml`; `pyproject.toml` |
-| `uv` | `mise.toml [tools]` | development | Python toolchain | Resolves and installs Python environments and builds distributions | `0.12.0` | `mise.toml`; `mise.toml [tasks.setup]` |
-| `node` | `mise.toml [tools]` | development | Frontend toolchain | Runs npm, TypeScript, Vite, and frontend tests | `26.15.0` | `mise.toml`; `frontend/package.json` |
-| `npm:@fission-ai/openspec` | `mise.toml [tools]` | development | Change planning | Creates and validates tracked OpenSpec planning artifacts | `1.7.0` | `mise.toml`; `CONTRIBUTING.md` |
-| `pipx:ruff` | `mise.toml [tools]` | development | Lint and formatting | Provides the managed Ruff executable outside the project venv | `0.12.10` | `mise.toml`; `src/conformdag/ruff_adapter.py` |
-| `npm:pyright` | `mise.toml [tools]` | development | Type checking | Runs strict Python type checks | `1.1.403` | `mise.toml`; `mise.toml [tasks.typecheck]` |
-| `pipx:pip-audit` | `mise.toml [tools]` | development | Dependency security | Provides the managed Python vulnerability audit command | `2.9.0` | `mise.toml`; `mise.toml [tasks.security]` |
-| `aqua:gitleaks` | `mise.toml [tools]` | development | Secret scanning | Scans repository content during security checks | `8.28.0` | `mise.toml`; `mise.toml [tasks.security]` |
+Exact tool versions and GitHub Action refs are maintained in `mise.toml` and the workflow
+files; this inventory checks their names, not their versions or refs.
+
+| Tool | Install surface | Classification | Owner | Reason | Evidence |
+|---|---|---|---|---|---|
+| `python` | `mise.toml [tools]` | development | Python toolchain | Runs the CLI, scripts, tests, and package build | `mise.toml`; `pyproject.toml` |
+| `uv` | `mise.toml [tools]` | development | Python toolchain | Resolves and installs Python environments and builds distributions | `mise.toml`; `mise.toml [tasks.setup]` |
+| `node` | `mise.toml [tools]` | development | Frontend toolchain | Runs npm, TypeScript, Vite, and frontend tests | `mise.toml`; `frontend/package.json` |
+| `npm:@fission-ai/openspec` | `mise.toml [tools]` | development | Change planning | Creates and validates tracked OpenSpec planning artifacts | `mise.toml`; `CONTRIBUTING.md` |
+| `pipx:ruff` | `mise.toml [tools]` | development | Lint and formatting | Provides the managed Ruff executable outside the project venv | `mise.toml`; `src/conformdag/ruff_adapter.py` |
+| `npm:pyright` | `mise.toml [tools]` | development | Type checking | Runs strict Python type checks | `mise.toml`; `mise.toml [tasks.typecheck]` |
+| `pipx:pip-audit` | `mise.toml [tools]` | development | Dependency security | Provides the managed Python vulnerability audit command | `mise.toml`; `mise.toml [tasks.security]` |
+| `aqua:gitleaks` | `mise.toml [tools]` | development | Secret scanning | Scans repository content during security checks | `mise.toml`; `mise.toml [tasks.security]` |
 
 ## GitHub Actions
 
@@ -103,20 +105,18 @@ composite `action.yml` are part of the published GitHub Action execution path.
 
 | Action | Install surface | Classification | Owner | Reason | Evidence |
 |---|---|---|---|---|---|
-| `actions/checkout@v4` | `GitHub-hosted runner` | development | CI | Checks out source for CI, stress, and action self-tests | `.github/workflows/ci.yml`; `.github/workflows/stress.yml`; `.github/workflows/action-selftest.yml` |
-| `jdx/mise-action@v2` | `GitHub-hosted runner` | development | CI | Installs the pinned project toolchain for CI and stress tests | `.github/workflows/ci.yml`; `.github/workflows/stress.yml` |
-| `actions/checkout@11d5960a326750d5838078e36cf38b85af677262` | `GitHub-hosted runner` | development | Release automation | Checks out the source for release validation and publication | `.github/workflows/release.yml` |
-| `jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac` | `GitHub-hosted runner` | development | Release automation | Installs the pinned toolchain for release validation and publication | `.github/workflows/release.yml` |
-| `actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02` | `GitHub-hosted runner` | development | CI and release automation | Transfers build and test artifacts between jobs | `.github/workflows/release.yml`; `.github/workflows/stress.yml` |
-| `actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093` | `GitHub-hosted runner` | development | Release automation | Retrieves artifacts for later release jobs | `.github/workflows/release.yml` |
-| `actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6` | `GitHub-hosted runner` | development | Release automation | Attests published build artifacts | `.github/workflows/release.yml` |
-| `aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8` | `GitHub-hosted runner` | development | Release security | Scans container images in release validation | `.github/workflows/release.yml` |
-| `docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9` | `GitHub-hosted runner` | development | Release automation | Authenticates image build jobs to the registry | `.github/workflows/release.yml` |
-| `docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f` | `GitHub-hosted runner` | development | Release automation | Configures the Docker builder for image publication | `.github/workflows/release.yml` |
-| `docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8` | `GitHub-hosted runner` | development | Release automation | Builds and publishes the runtime image | `.github/workflows/release.yml` |
-| `pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33` | `GitHub-hosted runner` | development | Release automation | Publishes the Python distribution to PyPI | `.github/workflows/release.yml` |
-| `astral-sh/setup-uv@v6` | `GitHub-hosted runner` | runtime | Composite GitHub Action | Installs uv for users invoking the published scan action | `action.yml` |
-| `github/codeql-action/upload-sarif@v3` | `GitHub-hosted runner` | runtime | Composite GitHub Action | Uploads scan SARIF results to GitHub code scanning | `action.yml` |
+| `actions/checkout` | `GitHub-hosted runner` | development | CI and release automation | Checks out source for CI, stress, action self-tests, and releases | `.github/workflows/ci.yml`; `.github/workflows/stress.yml`; `.github/workflows/action-selftest.yml`; `.github/workflows/release.yml` |
+| `jdx/mise-action` | `GitHub-hosted runner` | development | CI and release automation | Installs the project toolchain for CI, stress tests, and release jobs | `.github/workflows/ci.yml`; `.github/workflows/stress.yml`; `.github/workflows/release.yml` |
+| `actions/upload-artifact` | `GitHub-hosted runner` | development | CI and release automation | Transfers build and test artifacts between jobs | `.github/workflows/release.yml`; `.github/workflows/stress.yml` |
+| `actions/download-artifact` | `GitHub-hosted runner` | development | Release automation | Retrieves artifacts for later release jobs | `.github/workflows/release.yml` |
+| `actions/attest` | `GitHub-hosted runner` | development | Release automation | Attests published build artifacts | `.github/workflows/release.yml` |
+| `aquasecurity/trivy-action` | `GitHub-hosted runner` | development | Release security | Scans container images in release validation | `.github/workflows/release.yml` |
+| `docker/login-action` | `GitHub-hosted runner` | development | Release automation | Authenticates image build jobs to the registry | `.github/workflows/release.yml` |
+| `docker/setup-buildx-action` | `GitHub-hosted runner` | development | Release automation | Configures the Docker builder for image publication | `.github/workflows/release.yml` |
+| `docker/build-push-action` | `GitHub-hosted runner` | development | Release automation | Builds and publishes the runtime image | `.github/workflows/release.yml` |
+| `pypa/gh-action-pypi-publish` | `GitHub-hosted runner` | development | Release automation | Publishes the Python distribution to PyPI | `.github/workflows/release.yml` |
+| `astral-sh/setup-uv` | `GitHub-hosted runner` | runtime | Composite GitHub Action | Installs uv for users invoking the published scan action | `action.yml` |
+| `github/codeql-action/upload-sarif` | `GitHub-hosted runner` | runtime | Composite GitHub Action | Uploads scan SARIF results to GitHub code scanning | `action.yml` |
 
 ## Runtime profile constraints
 
@@ -125,23 +125,28 @@ than installed into the host CLI. `runtime/airflow-3.3.0/constraints.txt` is the
 runtime profile's version source of truth and the image is recorded by immutable digest
 in the release evidence.
 
-| Package | Install surface | Classification | Owner | Reason | Constraint | License policy | Evidence |
-|---|---|---|---|---|---|---|---|
-| `apache-airflow` | `runtime/airflow-3.3.0 image` | runtime | Airflow runtime | Runs DAGs in the maintained runtime image | `==3.3.0` | Apache-2.0 | `runtime/airflow-3.3.0/constraints.txt`; `runtime/airflow-3.3.0/Dockerfile` |
-| `apache-airflow-providers-standard` | `runtime/airflow-3.3.0 image` | runtime | Airflow runtime | Supplies maintained standard operators and sensors | `==1.15.0` | Apache-2.0 | `runtime/airflow-3.3.0/constraints.txt`; `runtime/airflow-3.3.0/Dockerfile` |
-| `apache-airflow-providers-postgres` | `runtime/airflow-3.3.0 image` | runtime | Airflow runtime | Supplies PostgreSQL operators and hooks | `==6.8.0` | Apache-2.0 | `runtime/airflow-3.3.0/constraints.txt`; `runtime/airflow-3.3.0/Dockerfile` |
-| `apache-airflow-providers-http` | `runtime/airflow-3.3.0 image` | runtime | Airflow runtime | Supplies HTTP operators and hooks | `==6.0.4` | Apache-2.0 | `runtime/airflow-3.3.0/constraints.txt`; `runtime/airflow-3.3.0/Dockerfile` |
-| `apache-airflow-providers-google` | `runtime/airflow-3.3.0 image` | runtime | Airflow runtime | Supplies the maintained Google Cloud provider | `==22.2.2` | Apache-2.0 | `runtime/airflow-3.3.0/constraints.txt`; `runtime/airflow-3.3.0/Dockerfile` |
-| `google-cloud-aiplatform` | `runtime/airflow-3.3.0 image` | runtime | Airflow runtime | Supports the configured runtime AI provider integration | `==1.155.0` | Apache-2.0 | `runtime/airflow-3.3.0/constraints.txt`; `runtime/airflow-3.3.0/Dockerfile` |
-| `gitpython` | `runtime/airflow-3.3.0 image` | runtime | Airflow runtime | Supports repository access from the runtime profile | `==3.1.58` | BSD-3-Clause | `runtime/airflow-3.3.0/constraints.txt`; `runtime/airflow-3.3.0/Dockerfile` |
-| `litellm` | `runtime/airflow-3.3.0 image` | runtime | Airflow runtime | Supplies runtime semantic-provider client support | `==1.84.1` | MIT | `runtime/airflow-3.3.0/constraints.txt`; `runtime/airflow-3.3.0/Dockerfile` |
-| `pyasn1` | `runtime/airflow-3.3.0 image` | runtime | Airflow runtime | Keeps the runtime dependency graph on its selected compatibility release | `==0.6.4` | BSD-2-Clause | `runtime/airflow-3.3.0/constraints.txt`; `runtime/airflow-3.3.0/Dockerfile` |
-| `aiohttp` | `runtime/airflow-3.3.0 image` | runtime | Airflow runtime | Supplies asynchronous HTTP support used by runtime integrations | `==3.14.3` | Apache-2.0 | `runtime/airflow-3.3.0/constraints.txt`; `runtime/airflow-3.3.0/Dockerfile` |
-| `cryptography` | `runtime/airflow-3.3.0 image` | runtime | Airflow runtime | Supplies TLS and cryptographic support for runtime integrations | `==50.0.0` | Apache-2.0 / BSD-3-Clause | `runtime/airflow-3.3.0/constraints.txt`; `runtime/airflow-3.3.0/Dockerfile` |
-| `snowflake-connector-python` | `runtime/airflow-3.3.0 image` | runtime | Airflow runtime | Supplies the Snowflake database connector | `==4.7.1` | Apache-2.0 | `runtime/airflow-3.3.0/constraints.txt`; `runtime/airflow-3.3.0/Dockerfile` |
-| `snowflake-sqlalchemy` | `runtime/airflow-3.3.0 image` | runtime | Airflow runtime | Supplies the Snowflake SQLAlchemy dialect | `==1.11.0` | Apache-2.0 | `runtime/airflow-3.3.0/constraints.txt`; `runtime/airflow-3.3.0/Dockerfile` |
-| `sqlparse` | `runtime/airflow-3.3.0 image` | runtime | Airflow runtime | Supplies SQL parsing for runtime database integrations | `==0.6.0` | BSD-3-Clause | `runtime/airflow-3.3.0/constraints.txt`; `runtime/airflow-3.3.0/Dockerfile` |
-| `tornado` | `runtime/airflow-3.3.0 image` | runtime | Airflow runtime | Supplies web-server support used by Airflow | `==6.5.8` | Apache-2.0 | `runtime/airflow-3.3.0/constraints.txt`; `runtime/airflow-3.3.0/Dockerfile` |
+The Dockerfile explicitly upgrades `google-cloud-aiplatform`, `gitpython`, `litellm`,
+`pyasn1`, `aiohttp`, `cryptography`, both Snowflake packages, `sqlparse`, and `tornado`
+from the Airflow base image after the image security scan (commit `9d8bdd6`; see
+`runtime/airflow-3.3.0/Dockerfile`). ConformDAG itself does not use these packages.
+
+| Package | Constraint | Role | License policy |
+|---|---|---|---|
+| `apache-airflow` | `==3.3.0` | Maintained runtime | Apache-2.0 |
+| `apache-airflow-providers-standard` | `==1.15.0` | Maintained provider | Apache-2.0 |
+| `apache-airflow-providers-postgres` | `==6.8.0` | Maintained provider | Apache-2.0 |
+| `apache-airflow-providers-http` | `==6.0.4` | Maintained provider | Apache-2.0 |
+| `apache-airflow-providers-google` | `==22.2.2` | Maintained provider | Apache-2.0 |
+| `google-cloud-aiplatform` | `==1.155.0` | Base-image security upgrade pin | Apache-2.0 |
+| `gitpython` | `==3.1.58` | Base-image security upgrade pin | BSD-3-Clause |
+| `litellm` | `==1.84.1` | Base-image security upgrade pin | MIT |
+| `pyasn1` | `==0.6.4` | Base-image security upgrade pin | BSD-2-Clause |
+| `aiohttp` | `==3.14.3` | Base-image security upgrade pin | Apache-2.0 |
+| `cryptography` | `==50.0.0` | Base-image security upgrade pin | Apache-2.0 / BSD-3-Clause |
+| `snowflake-connector-python` | `==4.7.1` | Base-image security upgrade pin | Apache-2.0 |
+| `snowflake-sqlalchemy` | `==1.11.0` | Base-image security upgrade pin | Apache-2.0 |
+| `sqlparse` | `==0.6.0` | Base-image security upgrade pin | BSD-3-Clause |
+| `tornado` | `==6.5.8` | Base-image security upgrade pin | Apache-2.0 |
 
 The Docker CLI is an external system dependency for the explicit runtime boundary. The
 runtime image also carries its own transitive operating-system and Python dependency
@@ -155,9 +160,9 @@ SBOM; release image scans and provenance attestations are recorded in `docs/rele
   the project environment or `uv.lock`.
 - `frontend/package-lock.json` currently records **264** resolved npm package records
   beneath its root package (the root workspace entry is not counted).
-- The inventory check fails when direct declarations, their install surfaces or
-  classifications, lock metadata, frontend packages, mise tool pins, GitHub Action refs,
-  or runtime constraints disagree with this inventory or their source manifests.
+- The inventory check verifies direct packages against their lockfiles, Python and
+  frontend install surfaces and classifications, tool and action name coverage, and
+  runtime constraints against the Dockerfile and supported Airflow profile.
 
 Generated reports, benchmark fixtures, and caches must not bundle third-party source
 code without an explicit redistribution review.

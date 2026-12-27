@@ -343,7 +343,6 @@ _FRAMEWORKS = (
     "psycopg",
     "pytest",
     "pytest_cov",
-    "pytest_mock",
     "ruff",
     "sqlalchemy",
     "starlette",
