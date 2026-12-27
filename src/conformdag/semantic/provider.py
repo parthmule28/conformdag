@@ -15,6 +15,8 @@ import httpx
 
 from conformdag.models import SemanticRequest, SemanticResponse
 
+from .transport import AnswerTooLargeError, post_json
+
 
 class SemanticProviderError(RuntimeError):
     """Raised for unavailable providers or invalid structured responses."""
@@ -147,6 +149,8 @@ class OpenAICompatibleProvider:
                 attempts += 1
                 sleep(0.1 * attempts)
                 continue
+            except AnswerTooLargeError as exc:
+                raise SemanticProviderError(f"invalid provider response: {exc}") from exc
             if response.status_code in {408, 429} or response.status_code >= 500:
                 if attempts >= self.max_retries:
                     raise SemanticProviderError(f"provider returned HTTP {response.status_code}")
@@ -192,16 +196,8 @@ class OpenAICompatibleProvider:
             return list(executor.map(self.evaluate, requests))
 
     def _request(self, payload: Mapping[str, object], headers: Mapping[str, str]) -> httpx.Response:
+        url = f"{self.base_url}/chat/completions"
         if self._client is not None:
-            return self._client.post(
-                f"{self.base_url}/chat/completions",
-                json=payload,
-                headers=headers,
-                timeout=self.timeout_seconds,
-            )
-        with httpx.Client(timeout=self.timeout_seconds) as client:
-            return client.post(
-                f"{self.base_url}/chat/completions",
-                json=payload,
-                headers=headers,
-            )
+            return post_json(self._client, url, payload, headers=headers, timeout=self.timeout_seconds)
+        with httpx.Client() as client:
+            return post_json(client, url, payload, headers=headers, timeout=self.timeout_seconds)

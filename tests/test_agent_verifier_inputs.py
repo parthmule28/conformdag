@@ -11,6 +11,7 @@ import pytest
 from conformdag.agent import VerdictError, Verifier, VerifierRequest
 from conformdag.models import ScanReport
 from conformdag.scan import scan_repository
+from conformdag.semantic.transport import MAX_ANSWER_BYTES
 
 APPROVAL = {"verdict": "approve", "reason_code": "no-semantic-change", "confidence": "high"}
 ANSWER = {"choices": [{"message": {"content": json.dumps(APPROVAL)}}]}
@@ -50,6 +51,17 @@ def test_a_response_without_a_message_is_an_error(tmp_path: Path, report: ScanRe
     with pytest.raises(VerdictError, match="no message content"):
         _verifier(cache_path, [], payload).verify("diff", report, report)
 
+    assert not cache_path.exists()
+
+
+def test_a_verifier_answer_over_the_limit_is_refused(tmp_path: Path, report: ScanReport) -> None:
+    cache_path = tmp_path / "verdicts.json"
+    asked: list[httpx.Request] = []
+
+    with pytest.raises(VerdictError, match="request to verifier.test failed: the answer is larger than 4 MB"):
+        _verifier(cache_path, asked, {**ANSWER, "padding": "x" * MAX_ANSWER_BYTES}).verify("diff", report, report)
+
+    assert len(asked) == 1
     assert not cache_path.exists()
 
 
