@@ -330,6 +330,26 @@ def test_scan_marks_parse_failures_incomplete(tmp_path: Path) -> None:
     assert report.issues[0].code == "PARSE_ERROR"
 
 
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        pytest.param("a = 1\ndef broken(:\n", "invalid syntax (line 2)", id="the parser gives a line"),
+        pytest.param("a = 1\nb = \x002\n", "source code string cannot contain null bytes", id="no line"),
+    ],
+)
+def test_scan_says_on_which_line_a_file_does_not_parse(tmp_path: Path, source: str, message: str) -> None:
+    (tmp_path / "policies").mkdir()
+    (tmp_path / "standards").mkdir()
+    (tmp_path / "dags").mkdir()
+    copyfile("policies/pack.yaml", tmp_path / "policies/pack.yaml")
+    copyfile("standards/dag-authoring.md", tmp_path / "standards/dag-authoring.md")
+    (tmp_path / "dags" / "broken.py").write_text(source, encoding="utf-8")
+
+    report = scan_repository(tmp_path)
+
+    assert [(issue.code, issue.message) for issue in report.issues] == [("PARSE_ERROR", message)]
+
+
 def test_scan_marks_unresolved_static_evaluation_incomplete(tmp_path: Path) -> None:
     (tmp_path / "policies").mkdir()
     (tmp_path / "standards").mkdir()

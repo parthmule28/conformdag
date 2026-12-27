@@ -117,10 +117,11 @@ def scan_repository(
     for source in files:
         model, parse_issue = analyze_source(source, parse_cache)
         if parse_issue:
+            at_line = f" (line {parse_issue.line})" if parse_issue.line else ""
             issues.append(
                 RunIssue(
                     code="PARSE_ERROR",
-                    message=parse_issue.message,
+                    message=f"{parse_issue.message}{at_line}",
                     path=Path(parse_issue.path),
                     phase="analysis",
                     fatal=True,

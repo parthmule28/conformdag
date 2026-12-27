@@ -235,3 +235,14 @@ message says what to write. The pack that shipped with `1.0.0b1` is one of them.
 
 Only `ACTIVE` policies are compared with their configuration kind. Every `configuration.kind` and
 field that `1.0.0b1` accepted is still accepted.
+
+### SARIF files of incomplete scans
+
+Releases up to `1.0.0b1` wrote a SARIF file that did not say that the scan was incomplete. After
+`1.0.0b1`, such a file has `executionSuccessful: false`, and GitHub code scanning refuses it with
+the processing error "unsuccessful execution", so its findings do not appear there.
+
+If you upload the file yourself, for example with `github/codeql-action/upload-sarif`, fix the file
+that cannot be checked, or exclude it with `scan.exclude` in `conformdag.yaml`. The ConformDAG
+GitHub Action stops after exit 3 and does not upload, as before. See
+[what a scan could not check](user-guide.md#what-a-scan-could-not-check).

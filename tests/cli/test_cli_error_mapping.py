@@ -111,7 +111,7 @@ def test_runtime_execution_failure_is_an_incomplete_scan_on_stdout(
 
     assert result.exit_code == 3, result.stderr
     assert _fatal_issues(result.stdout) == [("RUNTIME_EXECUTION_ERROR", message)]
-    assert result.stderr.startswith("scan incomplete: ")
+    assert result.stderr.startswith(f"fatal: [RUNTIME_EXECUTION_ERROR] {message}\nscan incomplete: ")
 
 
 class _UnavailableProvider:
@@ -141,4 +141,4 @@ def test_semantic_provider_failure_is_an_incomplete_scan_on_stdout(
 
     assert result.exit_code == 3, result.stderr
     assert _fatal_issues(result.stdout) == [("SEMANTIC_PROVIDER_ERROR", message)]
-    assert result.stderr.startswith("scan incomplete: ")
+    assert result.stderr.startswith(f"fatal: [SEMANTIC_PROVIDER_ERROR] {message}\nscan incomplete: ")
