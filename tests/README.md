@@ -33,4 +33,8 @@ Prove a behavior once, at the lowest layer that owns it. A test higher up checks
 
 In an adapter, one case that shows a rule's result or error crossing the boundary is enough. Put the variations with the owner.
 
+## Hostile whole paths
+
+[`adversarial/`](adversarial/README.md) runs repository, pack-pull, local-provider and SQLite platform scenarios through the real command/API boundaries. Its cases map to the corresponding controls in [the threat model](../docs/threat-model.md); generated files, user state and Git settings stay under each test's `tmp_path`, and provider traffic is loopback-only.
+
 `runtime` tests fake Docker and need no daemon. `postgres` and `stress` tests need a disposable PostgreSQL service. `mise run test` leaves all three out.
