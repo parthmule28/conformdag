@@ -56,11 +56,21 @@ def test_the_terminal_report_shows_fatal_issues_apart_from_the_others(tmp_path: 
     assert result.exit_code == 3, result.stderr
     lines = result.stdout.splitlines()
     assert lines[:3] == ["ConformDAG scan incomplete", "Files: 2", "Findings: 2"]
-    assert lines[4:7] == ["Why the scan is incomplete: 1 issue", f"  {_PARSE_FAILURE}", "Other issues: 2"]
-    assert [line.split(" by hand: ")[0] for line in lines[7:]] == [
+    issue_start = lines.index("Why the scan is incomplete: 1 issue")
+    assert lines[4] == "Findings needing action: 0"
+    assert lines[issue_start : issue_start + 3] == [
+        "Why the scan is incomplete: 1 issue",
+        f"  {_PARSE_FAILURE}",
+        "Other issues: 2",
+    ]
+    assert [line.split(" by hand: ")[0] for line in lines[issue_start + 3 : -1]] == [
         "  dags/a.py [SETTINGS_NOT_CHECKED] check the DAG at line 5",
         "  dags/a.py [SETTINGS_NOT_CHECKED] check the task t at line 6",
     ]
+    assert lines[-1] == (
+        "Status counts (all findings, including suppressed): ERROR=0 FAIL=0 NEEDS_REVIEW=0 PASS=2 "
+        "NOT_APPLICABLE=0 SKIPPED=0; suppressed=0"
+    )
     # The terminal report names them on the same screen.
     assert result.stderr == f"{_SUMMARY}\n"
 
@@ -98,6 +108,7 @@ def test_each_other_code_is_cut_at_twenty_lines_and_fatal_issues_never(
 
     fatal = [f"dags/{number:02}.py [PARSE_ERROR] m" for number in range(30)]
     assert result.stdout.splitlines()[4:] == [
+        "Findings needing action: 0",
         "Why the scan is incomplete: 30 issues",
         *[f"  {line}" for line in fatal],
         "Other issues: 46",
@@ -105,6 +116,8 @@ def test_each_other_code_is_cut_at_twenty_lines_and_fatal_issues_never(
         "  and 5 more SETTINGS_NOT_CHECKED; --format json lists every one",
         *[f"  dags/{number:02}.py [SUPPRESSION_EXPIRED] m" for number in range(20)],
         "  [SUPPRESSION_UNMATCHED] m",
+        "Status counts (all findings, including suppressed): ERROR=0 FAIL=0 NEEDS_REVIEW=0 PASS=0 "
+        "NOT_APPLICABLE=0 SKIPPED=0; suppressed=0",
     ]
     as_json = CliRunner().invoke(app, [*arguments[:-1], "json"])
     assert as_json.stderr.splitlines() == [
@@ -132,6 +145,13 @@ def test_control_characters_from_the_repository_are_printed_escaped(
         "dags/a  b\\x1b[2J\\nscan complete: 0 files, 0 findings\\udcff.py [PARSE_ERROR] "
         "password=[REDACTED] then \\x1b]0;title\\x07\\x9b2J next line \\u202egnp"
     )
-    assert result.stdout.split("\n")[4:] == ["Why the scan is incomplete: 1 issue", f"  {line}", ""]
+    assert result.stdout.split("\n")[4:] == [
+        "Findings needing action: 0",
+        "Why the scan is incomplete: 1 issue",
+        f"  {line}",
+        "Status counts (all findings, including suppressed): ERROR=0 FAIL=0 NEEDS_REVIEW=0 PASS=0 "
+        "NOT_APPLICABLE=0 SKIPPED=0; suppressed=0",
+        "",
+    ]
     as_sarif = CliRunner().invoke(app, [*arguments[:-1], "sarif"], color=True)
     assert as_sarif.stderr.split("\n") == [f"fatal: {line}", "scan incomplete: 0 files, 0 findings", ""]
