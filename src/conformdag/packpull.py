@@ -19,6 +19,7 @@ from urllib.parse import unquote
 from ruamel.yaml import YAML
 
 from conformdag.policy import PolicyValidationError, load_policy_pack
+from conformdag.security.filesystem import PathOutsideRootError, resolve_inside
 
 RESERVED_SOURCE_SCHEMES = ("platform://",)
 DEFAULT_CACHE_ROOT = Path(".conformdag") / "packs"
@@ -278,8 +279,10 @@ def _install_staged_pack_locked(staging: Path, destination: Path, root: Path, pa
             _remove_cache_entry(backup)
     if old_target is not None and old_target != version:
         try:
-            old_target.relative_to(root.resolve())
-        except ValueError:
+            old_target = resolve_inside(root, old_target)
+        except PathOutsideRootError:
+            return
+        if old_target == root.resolve():
             return
         with suppress(OSError):
             _remove_cache_entry(old_target)

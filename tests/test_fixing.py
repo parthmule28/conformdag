@@ -1275,6 +1275,103 @@ def test_apply_verified_refuses_unparsable_content(tmp_path: Path) -> None:
     assert list(tmp_path.rglob("*")) == []
 
 
+def test_scan_patched_copy_keeps_verified_paths_inside_its_temporary_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import nullcontext
+    from unittest.mock import patch
+
+    from conformdag.fixing import engine as engine_module
+    from conformdag.models import ProjectConfig
+
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    outside = tmp_path / "outside.py"
+
+    def fake_scan(_repository: Path, _policy_pack: Path | None = None) -> ScanReport:
+        return cast(ScanReport, object())
+
+    monkeypatch.setattr(engine_module, "scan_repository", fake_scan)
+    scan_patched_copy = cast(
+        "Callable[[ProjectConfig, Path, dict[str, bytes]], ScanReport]",
+        engine_module.__dict__["_scan_patched_copy"],
+    )
+    with (
+        patch.object(engine_module.tempfile, "TemporaryDirectory", return_value=nullcontext(str(stage))),
+        pytest.raises(ValueError, match="outside the directory"),
+    ):
+        scan_patched_copy(ProjectConfig(), tmp_path / "pack.yaml", {"../outside.py": b"value = 1\n"})
+
+    assert not outside.exists()
+
+
+def test_apply_verified_does_not_follow_a_source_replaced_by_an_external_symlink(tmp_path: Path) -> None:
+    from conformdag.fixing import engine as engine_module
+
+    root = tmp_path / "repository"
+    (root / "dags").mkdir(parents=True)
+    outside = tmp_path / "outside.py"
+    outside.write_bytes(b"value = 1\n")
+    source_path = root / "dags/source.py"
+    source_path.write_bytes(b"value = 1\n")
+    source_path.unlink()
+    source_path.symlink_to(outside)
+    make_source = cast("Callable[[bytes, str, str], object]", engine_module.__dict__["_Source"])
+    source = make_source(b"value = 1\n", "utf-8", "value = 1\n")
+    apply_verified = cast(
+        "Callable[[Path, dict[str, str], dict[str, object]], list[str]]",
+        engine_module.__dict__["_apply_verified"],
+    )
+
+    applied = apply_verified(root, {"dags/source.py": "value = 2\n"}, {"dags/source.py": source})
+
+    assert applied == []
+    assert outside.read_bytes() == b"value = 1\n"
+
+
+def test_apply_verified_keeps_an_internal_source_link_and_writes_its_target(tmp_path: Path) -> None:
+    from conformdag.fixing import engine as engine_module
+
+    root = tmp_path / "repository"
+    (root / "dags").mkdir(parents=True)
+    target = root / "dags/target.py"
+    target.write_bytes(b"value = 1\n")
+    link = root / "dags/source.py"
+    link.symlink_to(target)
+    make_source = cast("Callable[[bytes, str, str], object]", engine_module.__dict__["_Source"])
+    source = make_source(b"value = 1\n", "utf-8", "value = 1\n")
+    apply_verified = cast(
+        "Callable[[Path, dict[str, str], dict[str, object]], list[str]]",
+        engine_module.__dict__["_apply_verified"],
+    )
+
+    applied = apply_verified(root, {"dags/source.py": "value = 2\n"}, {"dags/source.py": source})
+
+    assert applied == ["dags/source.py"]
+    assert link.is_symlink()
+    assert target.read_bytes() == b"value = 2\n"
+
+
+def test_apply_verified_leaves_a_source_that_changed_after_scan_alone(tmp_path: Path) -> None:
+    from conformdag.fixing import engine as engine_module
+
+    root = tmp_path / "repository"
+    (root / "dags").mkdir(parents=True)
+    target = root / "dags/source.py"
+    target.write_bytes(b"value = 3\n")
+    make_source = cast("Callable[[bytes, str, str], object]", engine_module.__dict__["_Source"])
+    source = make_source(b"value = 1\n", "utf-8", "value = 1\n")
+    apply_verified = cast(
+        "Callable[[Path, dict[str, str], dict[str, object]], list[str]]",
+        engine_module.__dict__["_apply_verified"],
+    )
+
+    applied = apply_verified(root, {"dags/source.py": "value = 2\n"}, {"dags/source.py": source})
+
+    assert applied == []
+    assert target.read_bytes() == b"value = 3\n"
+
+
 def test_apply_quotes_generated_owner_literals_safely(
     build_repository: Callable[[Path], Path],
     tmp_path: Path,

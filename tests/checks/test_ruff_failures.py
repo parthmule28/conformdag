@@ -136,6 +136,23 @@ def test_a_source_that_is_not_a_file_in_the_repository_is_named(
     assert message == f"ruff invocation failed ({name} is not a file inside the repository)"
 
 
+def test_a_source_path_resolves_symlinks_before_parent_traversal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (repository / "link").symlink_to(outside, target_is_directory=True)
+    (repository / "target.py").write_text("inside = True\n", encoding="utf-8")
+    (tmp_path / "target.py").write_text("outside = True\n", encoding="utf-8")
+    _fake_ruff(monkeypatch, "[]")
+
+    message = _failure(repository, [repository / "link/../target.py"])
+
+    assert message == "ruff invocation failed (target.py is not a file inside the repository)"
+
+
 @pytest.mark.parametrize("filename", [None, "elsewhere.py"])
 def test_a_violation_for_no_scanned_source_keeps_its_filename(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filename: str | None

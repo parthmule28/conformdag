@@ -592,6 +592,71 @@ def test_open_pull_request_rejects_duplicate_patch_paths(
         )
 
 
+@pytest.mark.parametrize("path", ["", "../outside.py", "/outside.py"])
+def test_open_pull_request_rejects_paths_that_are_not_repository_relative(
+    build_repository: Callable[[Path], Path], tmp_path: Path, path: str
+) -> None:
+    root = _git_repo(build_repository(tmp_path))
+    client = PrClient(token="t", repo="acme/repo", transport=_pr_transport_never_called())
+
+    with pytest.raises(PrError, match="verified file is not repository-relative"):
+        client.open_pull_request(
+            root,
+            "conformdag/fix",
+            "title",
+            "body",
+            verified_patches=[FilePatch(path=path, original="", updated="x = 1\n", diff="")],
+        )
+
+    assert "conformdag/fix" not in _git_output(root, ["branch", "-a"])
+
+
+def test_open_pull_request_rejects_a_verified_path_that_links_outside(
+    build_repository: Callable[[Path], Path], tmp_path: Path
+) -> None:
+    root = _git_repo(build_repository(tmp_path))
+    outside = tmp_path.parent / f"{tmp_path.name}-outside.py"
+    outside.write_text("x = 1\n", encoding="utf-8")
+    link = root / "dags/outside.py"
+    link.symlink_to(outside)
+    client = PrClient(token="t", repo="acme/repo", transport=_pr_transport_never_called())
+
+    with pytest.raises(PrError, match="verified file is not repository-relative"):
+        client.open_pull_request(
+            root,
+            "conformdag/fix",
+            "title",
+            "body",
+            verified_patches=[FilePatch(path="dags/outside.py", original="x = 1\n", updated="x = 2\n", diff="")],
+        )
+
+    assert "conformdag/fix" not in _git_output(root, ["branch", "-a"])
+    assert outside.read_text(encoding="utf-8") == "x = 1\n"
+
+
+def test_open_pull_request_keeps_an_internal_symlink_as_its_git_identity(
+    build_repository: Callable[[Path], Path], tmp_path: Path
+) -> None:
+    root = build_repository(tmp_path)
+    target = root / "dags/target.py"
+    target.write_text("target = 1\n", encoding="utf-8")
+    link = root / "dags/link.py"
+    link.symlink_to("target.py")
+    root = _git_repo(root)
+    client = PrClient(token="t", repo="acme/repo", transport=_pr_transport_plain([]))
+
+    client.open_pull_request(
+        root,
+        "conformdag/fix",
+        "title",
+        "body",
+        verified_patches=[FilePatch(path="dags/link.py", original="target.py", updated="next.py", diff="")],
+    )
+
+    assert _git_output(root, ["cat-file", "-p", "HEAD:dags/link.py"]) == "next.py"
+    assert _git_output(root, ["show", "HEAD:dags/target.py"]) == "target = 1"
+
+
 def test_pipeline_without_pr_client_applies_locally(build_repository: Callable[[Path], Path], tmp_path: Path) -> None:
     root = build_repository(tmp_path)
 

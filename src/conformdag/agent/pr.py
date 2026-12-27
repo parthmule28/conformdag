@@ -22,6 +22,8 @@ from typing import Final, Protocol
 
 import httpx
 
+from conformdag.security.filesystem import PathOutsideRootError, resolve_inside
+
 API_URL = "https://api.github.com"
 API_VERSION = "2022-11-28"
 REQUEST_TIMEOUT: Final[float] = 120.0
@@ -104,9 +106,12 @@ def _plan_verified(repository_root: Path, verified_patches: Sequence[VerifiedPat
     planned: dict[str, _PlannedPatch] = {}
     for patch in verified_patches:
         path = Path(patch.path)
-        resolved = (repository_root / path).resolve()
-        if path.is_absolute() or not path.parts or ".." in path.parts or not resolved.is_relative_to(repository_root):
+        if path.is_absolute() or not path.parts or ".." in path.parts:
             raise PrError(f"verified file is not repository-relative: {patch.path}")
+        try:
+            resolve_inside(repository_root, path)
+        except PathOutsideRootError:
+            raise PrError(f"verified file is not repository-relative: {patch.path}") from None
         relative = path.as_posix()
         if relative in planned:
             raise PrError(f"verified patch path is duplicated: {relative}")

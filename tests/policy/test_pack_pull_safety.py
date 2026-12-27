@@ -176,6 +176,19 @@ def test_a_repull_does_not_delete_what_the_old_entry_linked_to_outside_the_cache
     assert (checkout / "work.txt").read_text(encoding="utf-8") == "in progress\n"
 
 
+def test_a_repull_does_not_treat_the_cache_root_as_an_old_pack_entry(tmp_path: Path) -> None:
+    remote = _pack_repository(tmp_path / "org")
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "org").symlink_to(cache, target_is_directory=True)
+
+    pulled = pull_pack(str(remote), cache_root=cache)
+
+    assert cache.is_dir()
+    assert pulled.path.is_file()
+    assert (cache / "org").is_symlink()
+
+
 @pytest.mark.parametrize("source", ["", "/", "https://example.test/.."])
 def test_a_source_that_cannot_name_a_cache_entry_is_rejected_before_anything_is_created(
     tmp_path: Path, source: str
