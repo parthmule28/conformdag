@@ -67,14 +67,24 @@ Behind a reverse proxy, the server checks the `Host` header that the proxy sends
 - Database schema migrations run once when the API (`serve`) or worker (`worker`)
   starts. Runner subprocesses only bind to the migrated database; they never run
   migrations, so they cannot race startup.
+- In the supplied Compose file, the API and worker run as `conformdag` (UID
+  10001) with a read-only root filesystem, all Linux capabilities dropped, and
+  `no-new-privileges`. Each has a 64 MiB `/tmp` tmpfs for temporary files.
+  PostgreSQL data remains in its named volume.
 - Both Compose services mount `$CONFORMDAG_WORKSPACE_DIR` at `/workspace`. When
-  the API service has `CONFORMDAG_WORKSPACE` set, it loads that workspace file at
-  startup and registers every repository and pack it declares. A missing,
-  unreadable, or malformed configured workspace aborts API startup visibly
-  instead of silently starting with no packs.
-- Without `CONFORMDAG_WORKSPACE`, workspace loading is opportunistic: a missing
-  default workspace is not an error, and `POST /api/v1/workspace/load` can
-  register or reload a workspace at any time.
+  `CONFORMDAG_WORKSPACE` is set, the API validates the configured file and loads
+  its packs at startup. A missing, unreadable, or malformed configured workspace
+  aborts API startup visibly instead of silently starting with no packs.
+- Register repository rows with `POST /api/v1/workspace/load`; it also loads the
+  workspace packs. Without `CONFORMDAG_WORKSPACE`, loading the default workspace
+  for pack routes is opportunistic, and a missing default file is not an error.
+- `/workspace` stays a read-write host bind mount for policy-pack edits. Give
+  the workspace and pack files write permission to UID 10001 (or a group the
+  container user belongs to) for edits to persist.
+- On a host that enforces SELinux, the containers also need a label on the
+  workspace folder, for example `chcon -Rt container_file_t "$CONFORMDAG_WORKSPACE_DIR"`.
+- `docker compose ps` shows whether the API answers. The worker has no health
+  check, because a running process does not show that it takes scans.
 
 ## Register and scan
 

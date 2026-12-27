@@ -741,6 +741,23 @@ def test_production_compose_requires_database_credentials() -> None:
     assert "$${POSTGRES_DB}" in healthcheck
 
 
+def test_platform_compose_hardens_services_and_checks_api_health() -> None:
+    compose = YAML(typ="safe").load(Path("deploy/docker-compose.yml").read_text(encoding="utf-8"))  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    services = compose["services"]
+
+    for name in ("api", "worker"):
+        service = services[name]
+        assert service["read_only"] is True
+        assert service["cap_drop"] == ["ALL"]
+        assert service["security_opt"] == ["no-new-privileges:true"]
+        assert service["tmpfs"] == ["/tmp:rw,noexec,nosuid,size=64m"]  # noqa: S108 - a mount in the container
+        assert service["depends_on"] == {"postgres": {"condition": "service_healthy"}}
+
+    api_check = services["api"]["healthcheck"]
+    assert api_check["test"][:3] == ["CMD", "python", "-c"]
+    assert "http://127.0.0.1:8642/api/v1/health" in api_check["test"][3]
+
+
 def test_generated_superpowers_workspace_is_ignored_without_hiding_durable_plans() -> None:
     ignored = Path(".gitignore").read_text(encoding="utf-8").splitlines()
 
