@@ -56,8 +56,8 @@ A default scan parses source and needs no network. Everything else in this table
 
 Runtime analysis runs repository code. The container limits reduce what hostile code can do; they
 are not a guarantee. `runtime.network_enabled` does not open the network. Fetching the image does
-use it. When the time limit passes, ConformDAG ends the `docker` client but does not stop the
-container, so a hung import keeps running until you remove it.
+use it. When the time limit passes or you press Ctrl-C, ConformDAG stops and removes the container.
+Ending ConformDAG in another way can leave the container running.
 
 ### Semantic review
 
@@ -85,8 +85,9 @@ file that only you can read.
   `CONFORMDAG_MODEL_API_KEY`.
 - The platform token is `CONFORMDAG_PLATFORM_TOKEN`. The database password comes in
   `CONFORMDAG_PLATFORM_DSN` or in libpq variables.
-- `pack pull` stores the source URL, with any password in it, in plain text under
-  `.conformdag/packs/`. Use a Git credential helper instead.
+- `pack pull` stores the source under `.conformdag/packs/` without the user name, password or query
+  of its URL. An SSH address keeps its user name. Git may still pass a password from the URL to your
+  credential helper, which can save it.
 - One redactor, `conformdag.security.redaction`, covers finding evidence and explanations, CLI
   errors, [platform logs](observability.md), stored scan errors and everything sent to a model. It
   masks values assigned to names such as `password`, `token`, `secret` or `api_key`, bearer tokens
