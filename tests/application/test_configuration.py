@@ -323,6 +323,31 @@ def test_effective_configuration_does_not_retain_secret_values_or_secret_fields(
     assert "C07-API-KEY-MUST-NOT-ENTER-CONFIG" not in serialized
 
 
+def test_fixed_provider_key_value_is_not_part_of_effective_configuration(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    credential = "c46-test-provider-credential"
+    monkeypatch.setenv("CONFORMDAG_MODEL_API_KEY", credential)
+    _write_project_config(root, {"config_version": "1", "semantic": {"model": "configured-model"}})
+
+    configuration = resolve_effective_configuration(root)
+    serialized = json.dumps(
+        {
+            "project": configuration.project.model_dump(mode="json"),
+            "runtime": configuration.runtime.model_dump(mode="json"),
+            "semantic": configuration.semantic.model_dump(mode="json"),
+        },
+        default=str,
+        sort_keys=True,
+    )
+
+    if credential in serialized:
+        pytest.fail("provider credential appeared in effective scan settings", pytrace=False)
+
+
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [

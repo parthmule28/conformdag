@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import signal
+import subprocess
 import threading
 import time
 import traceback
@@ -57,7 +58,7 @@ _ECHOED_ERROR = f"cannot reach {_SECRET_DSN} (Authorization: Bearer {_BEARER}) p
 
 
 # A heartbeat that runs after the runner has recorded its outcome but before it has exited makes the worker
-# report it lost and stop it. Tests with a real runner child poll too rarely to hit that.
+# stop it. Tests with a real runner child poll too rarely to hit that.
 _NO_HEARTBEAT = WorkerSettings(poll_seconds=60, idle_seconds=120)
 
 
@@ -110,10 +111,19 @@ class _Platform:
     dsn: str
     root: Path
 
-    def add_scan(self, status: ScanStatus, *, attempts: int = 0, claimed_at: datetime | None = None) -> None:
+    def add_scan(
+        self, status: ScanStatus, *, attempts: int = 0, claimed_at: datetime | None = None, error: str | None = None
+    ) -> None:
         with self.factory() as session:
             session.add(
-                ScanRow(id="scan", repository_id="repo", status=status.value, attempts=attempts, claimed_at=claimed_at)
+                ScanRow(
+                    id="scan",
+                    repository_id="repo",
+                    status=status.value,
+                    attempts=attempts,
+                    claimed_at=claimed_at,
+                    error=error,
+                )
             )
             session.commit()
 
@@ -126,6 +136,12 @@ class _Platform:
     def succeed(self) -> None:
         with self.factory() as session:
             assert transition_running_scan(session, "scan", ScanStatus.SUCCEEDED, expected_attempt=1)
+
+    def fail(self) -> None:
+        with self.factory() as session:
+            assert transition_running_scan(
+                session, "scan", ScanStatus.FAILED, "the runner's reason", expected_attempt=1
+            )
 
     def cancel(self) -> None:
         with self.factory() as session:
@@ -185,8 +201,27 @@ class _ExitedProcess:
         return self.returncode
 
 
-def _spawn(monkeypatch: pytest.MonkeyPatch, process: _ExitedProcess) -> None:
-    def popen(*_args: object, **_kwargs: object) -> _ExitedProcess:
+class _RunningProcess:
+    """A runner child that is still running when the worker checks on it, and stops when told to."""
+
+    def communicate(self, timeout: float | None = None) -> tuple[str, str]:
+        if timeout is not None:
+            raise subprocess.TimeoutExpired("runner", timeout)
+        return "", ""
+
+    def poll(self) -> None:
+        return None
+
+    def terminate(self) -> None:
+        pass
+
+    def wait(self, timeout: float | None = None) -> int:
+        _ = timeout
+        return 0
+
+
+def _spawn(monkeypatch: pytest.MonkeyPatch, process: _ExitedProcess | _RunningProcess) -> None:
+    def popen(*_args: object, **_kwargs: object) -> _ExitedProcess | _RunningProcess:
         return process
 
     monkeypatch.setattr(worker_module.subprocess, "Popen", popen)
@@ -200,6 +235,18 @@ def _child(monkeypatch: pytest.MonkeyPatch, outcome: RunnerOutcome, act: Callabl
         return outcome
 
     monkeypatch.setattr(worker_module, "execute_claimed_scan", execute)
+
+
+def _lose_the_runner(monkeypatch: pytest.MonkeyPatch, other_writer: Callable[[], None]) -> None:
+    """Run the real supervision loop, with ``other_writer`` reaching the scan just before the heartbeat."""
+    _spawn(monkeypatch, _RunningProcess())
+    real = worker_module.heartbeat_running_scan
+
+    def heartbeat(session: Session, scan_id: str, attempt: int) -> bool:
+        other_writer()
+        return real(session, scan_id, attempt)
+
+    monkeypatch.setattr(worker_module, "heartbeat_running_scan", heartbeat)
 
 
 def _work(platform: _Platform, settings: WorkerSettings | None = None) -> None:
@@ -637,6 +684,71 @@ def test_worker_finish_omits_the_status_of_a_scan_that_no_longer_exists(
     _work(platform)
 
     assert "status" not in records.only("scan_finished")
+
+
+@pytest.mark.parametrize(
+    ("other_writer", "status", "error"),
+    [
+        (_Platform.succeed, "succeeded", None),
+        (_Platform.fail, "failed", "the runner's reason"),
+        (_Platform.cancel, "cancelled", None),
+        (_Platform.reclaim, "running", "worker lost the runner before completion"),
+    ],
+    ids=["succeeded", "failed", "cancelled", "reclaimed-by-newer-attempt"],
+)
+def test_worker_finish_after_a_lost_runner_describes_the_stored_result(
+    platform: _Platform,
+    monkeypatch: pytest.MonkeyPatch,
+    records: _Records,
+    other_writer: Callable[[_Platform], None],
+    status: str,
+    error: str | None,
+) -> None:
+    # A requeue stores its reason on the scan, and neither the next claim nor a cancel clears it.
+    platform.add_scan(ScanStatus.QUEUED, error="an earlier attempt's reason")
+    _lose_the_runner(monkeypatch, lambda: other_writer(platform))
+
+    _work(platform)
+
+    finished = records.only("scan_finished")
+    assert platform.scan_status() == status
+    common = {"ts", "level", "logger", "message", "event"}
+    fields = {name: value for name, value in finished.items() if name not in common}
+    assert isinstance(fields.pop("duration_ms"), float)
+    assert fields == {**_identity(1), "status": status, **({"error": error} if error else {})}
+
+
+def test_worker_finish_keeps_the_exit_error_of_a_runner_that_recorded_its_failure(
+    platform: _Platform, monkeypatch: pytest.MonkeyPatch, records: _Records
+) -> None:
+    platform.add_scan(ScanStatus.QUEUED)
+    _child(monkeypatch, RunnerOutcome(error="runner exited with code 1: boom"), platform.fail)
+
+    _work(platform)
+
+    finished = records.only("scan_finished")
+    assert (finished["status"], finished["error"]) == ("failed", "runner exited with code 1: boom")
+
+
+def test_worker_carries_on_when_the_stored_error_cannot_be_read(
+    platform: _Platform, monkeypatch: pytest.MonkeyPatch, records: _Records
+) -> None:
+    platform.add_scan(ScanStatus.QUEUED)
+    _lose_the_runner(monkeypatch, platform.fail)
+    real_scalar = Session.scalar
+
+    def scalar(session: Session, statement: Any, *args: Any, **kwargs: Any) -> Any:
+        if str(statement).startswith("SELECT scans.error"):
+            raise OperationalError("SELECT scans.error", {}, Exception("server closed the connection"))
+        return real_scalar(session, statement, *args, **kwargs)
+
+    monkeypatch.setattr(Session, "scalar", scalar)
+
+    assert worker_module.run_worker_once(platform.factory, platform.dsn, WorkerSettings()) == "scan"
+
+    finished = records.only("scan_finished")
+    assert finished["status"] == "failed"
+    assert "error" not in finished
 
 
 @pytest.mark.parametrize(

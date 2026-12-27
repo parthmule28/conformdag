@@ -1,5 +1,6 @@
-"""A Ruff run that fails yields no result, and a violation that cannot be placed yields no finding."""
+"""A Ruff run that fails yields no result and says why, and a violation that cannot be placed yields no finding."""
 
+import json
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -8,65 +9,131 @@ import pytest
 
 from conformdag.checks.airflow.safety import RuffAirEvaluator
 from conformdag.checks.common import EvaluationContext
-from conformdag.ruff_adapter import run_ruff
+from conformdag.ruff_adapter import RuffError, collect_ruff_violations, run_ruff
 
 from .evaluator_support import model, ruff_policy
 
+Outcome = str | BaseException | subprocess.CompletedProcess[str]
 
-def _source(repository: Path) -> Path:
-    source = repository / "dags/dag.py"
+
+def _source(repository: Path, name: str = "dags/dag.py") -> Path:
+    source = repository / name
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_text("from airflow import DAG\n", encoding="utf-8")
     return source
 
 
-def _fake_ruff(monkeypatch: pytest.MonkeyPatch, outcome: str | BaseException) -> None:
+def _fake_ruff(monkeypatch: pytest.MonkeyPatch, outcome: Outcome) -> None:
+    """Make Ruff print ``outcome`` with exit status 1, or end the way it says."""
+
     def fake_run(arguments: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
         if isinstance(outcome, BaseException):
             raise outcome
+        if isinstance(outcome, subprocess.CompletedProcess):
+            return outcome
         return subprocess.CompletedProcess(arguments, 1, stdout=outcome, stderr="")
 
     monkeypatch.setattr("conformdag.ruff_adapter.ruff_binary", lambda: "/usr/bin/ruff")
     monkeypatch.setattr("conformdag.ruff_adapter.subprocess.run", fake_run)
 
 
+def _ended(status: int, stderr: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess([], status, stdout="[]", stderr=stderr)
+
+
+def _failure(repository: Path, sources: list[Path]) -> str:
+    """The reason Ruff gives no result for ``sources``."""
+    assert run_ruff(repository, ["AIR002"], sources) is None
+    with pytest.raises(RuffError) as raised:
+        collect_ruff_violations(repository, ["AIR002"], sources)
+    return str(raised.value)
+
+
 @pytest.mark.parametrize(
-    "outcome",
+    ("outcome", "reason"),
     [
-        pytest.param(subprocess.TimeoutExpired("ruff", 120), id="timed_out"),
-        pytest.param(PermissionError(13, "Permission denied"), id="could_not_start"),
-        pytest.param("{}", id="output_is_not_a_list"),
-        pytest.param('["AIR002"]', id="output_entries_are_not_objects"),
+        pytest.param(subprocess.TimeoutExpired("ruff", 120), "no result after 120 seconds", id="timed_out"),
+        pytest.param(
+            subprocess.TimeoutExpired("ruff", 120, stderr=b"warning: slow\n"),
+            "no result after 120 seconds: warning: slow",
+            id="timed_out_after_a_warning",
+        ),
+        pytest.param(
+            PermissionError(13, "Permission denied", "/usr/bin/ruff"),
+            "could not start: Permission denied",
+            id="could_not_start",
+        ),
+        pytest.param(_ended(2, "Ruff could not run\n"), "exit status 2: Ruff could not run", id="error_exit"),
+        pytest.param(_ended(2, ""), "exit status 2", id="error_exit_without_a_word"),
+        pytest.param(_ended(-9, ""), "killed by signal 9", id="killed"),
+        pytest.param("", "output is not a list of violations", id="no_output"),
+        pytest.param("{}", "output is not a list of violations", id="output_is_not_a_list"),
+        pytest.param('["AIR002"]', "output is not a list of violations", id="output_entries_are_not_objects"),
     ],
 )
-def test_a_failed_ruff_run_has_no_result(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str | BaseException
+def test_a_failed_ruff_run_has_no_result_and_says_why(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: Outcome, reason: str
 ) -> None:
     _fake_ruff(monkeypatch, outcome)
 
-    assert run_ruff(tmp_path, ["AIR002"], [_source(tmp_path)]) is None
+    assert _failure(tmp_path, [_source(tmp_path)]) == f"ruff invocation failed ({reason})"
+
+
+def test_what_ruff_printed_is_one_short_line_with_relative_paths_and_no_credentials(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    printed = f"ruff failed\n  Cause: cannot open {tmp_path.resolve()}/dags/dag.py api_key=abc123def\n" + "x" * 1000
+    _fake_ruff(monkeypatch, _ended(2, printed))
+
+    message = _failure(tmp_path, [_source(tmp_path)])
+
+    assert message.startswith(
+        "ruff invocation failed (exit status 2: ruff failed Cause: cannot open dags/dag.py api_key=[REDACTED] xxx"
+    )
+    assert "abc123def" not in message
+    assert len(message) < 300
+
+
+def test_files_ruff_cannot_read_are_named_by_reason(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    sources = [_source(tmp_path, f"dags/{name}.py") for name in ("b", "c", "a")]
+    reasons = ["stream did not contain valid UTF-8", "Permission denied (os error 13)"]
+    violations = [
+        {"code": "E902", "filename": str(source.resolve()), "message": reasons[source.stem == "c"]}
+        for source in sources
+    ]
+    _fake_ruff(monkeypatch, json.dumps(violations))
+
+    assert _failure(tmp_path, sources) == (
+        "ruff cannot read dags/c.py (Permission denied (os error 13)); "
+        "dags/a.py, dags/b.py (stream did not contain valid UTF-8)"
+    )
 
 
 def test_no_ruff_binary_is_no_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("conformdag.ruff_adapter.ruff_binary", lambda: None)
 
-    assert run_ruff(tmp_path, ["AIR002"], [_source(tmp_path)]) is None
+    assert _failure(tmp_path, [_source(tmp_path)]) == "ruff binary not found"
 
 
-def test_a_ruff_invocation_error_is_not_a_clean_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def failed(arguments: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(arguments, 2, stdout="[]", stderr="Ruff could not run the check")
-
-    monkeypatch.setattr("conformdag.ruff_adapter.ruff_binary", lambda: "/usr/bin/ruff")
-    monkeypatch.setattr("conformdag.ruff_adapter.subprocess.run", failed)
-
-    assert run_ruff(tmp_path, ["AIR002"], [_source(tmp_path)]) is None
-
-
-def test_a_source_that_is_not_a_file_is_no_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("source", "name"),
+    [
+        pytest.param("dags", "dags", id="directory"),
+        pytest.param("dags/gone.py", "dags/gone.py", id="missing"),
+        pytest.param("../elsewhere.py", "../elsewhere.py", id="outside"),
+    ],
+)
+def test_a_source_that_is_not_a_file_in_the_repository_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str, name: str
+) -> None:
+    repository = tmp_path / "repository"
+    _source(repository)
+    _source(tmp_path, "elsewhere.py")
     _fake_ruff(monkeypatch, "[]")
 
-    assert run_ruff(tmp_path, ["AIR002"], [tmp_path]) is None
+    message = _failure(repository, [repository / source])
+
+    assert message == f"ruff invocation failed ({name} is not a file inside the repository)"
 
 
 @pytest.mark.parametrize("filename", [None, "elsewhere.py"])

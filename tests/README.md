@@ -33,4 +33,4 @@ Prove a behavior once, at the lowest layer that owns it. A test higher up checks
 
 In an adapter, one case that shows a rule's result or error crossing the boundary is enough. Put the variations with the owner.
 
-`runtime` tests need Docker. `postgres` and `stress` tests need a disposable PostgreSQL service. `mise run test` leaves all three out.
+`runtime` tests fake Docker and need no daemon. `postgres` and `stress` tests need a disposable PostgreSQL service. `mise run test` leaves all three out.

@@ -94,6 +94,31 @@ scan engine as the CLI, and ingests the canonical report. Abandoned runs are
 reclaimed within an attempt budget; repeated scans of unchanged trees reuse the
 parse cache, whose entries are keyed by file content and analysis version.
 
+Platform scans do not run runtime analysis and start no container, so cancelling a scan or
+reaching the worker timeout leaves none behind.
+
+## Policy packs
+
+The dashboard shows the packs that the workspace file names, and saves edits to their files. A
+repository's own `policy_pack` is listed as `repo/<repository name>`. The routes under
+`/api/v1/packs/` take that name as it is, or with the slash encoded as `%2F`.
+
+A save writes the whole pack file again, with every default spelled out and without the comments
+that were in it. Edit the file by hand if you want to keep them.
+
+Each policy records a hash of its [standards document](policy-authoring.md#provenance). When the
+document changes, the pack is not valid until each policy that cites it has the new hash: scans
+that use it fail, and `POST /api/v1/packs/{pack_name}/validate` names each stale policy. While
+stale hashes are the only problem, the pack stays open for editing:
+
+- Its policies and gates are listed, and the pack's error names the stale policies.
+- Saving a policy records the new hash for that policy only. Check the policy against the changed
+  document before you save it.
+- Deleting a policy and editing gates work, and keep the other hashes as they are.
+
+Any other problem keeps the pack closed until you fix the files on disk. An example is a section
+that the document no longer has.
+
 ## Review
 
 - `GET /api/v1/repos/{id}/scans` — scan history
@@ -109,17 +134,6 @@ a major platform version. `/docs` and `/redoc` show it in a browser.
 
 ## Environment variables
 
-| Variable | Used by | Meaning |
-|---|---|---|
-| `CONFORMDAG_PLATFORM_DSN` | api, worker | Required database URL (Postgres in production) |
-| `CONFORMDAG_PLATFORM_TOKEN` | api | Single-admin bearer token; unset disables mutations |
-| `CONFORMDAG_PLATFORM_ALLOWED_HOSTS` | api | Host names answered besides `localhost` and IP addresses (default none) |
-| `CONFORMDAG_POSTGRES_USER` | Compose | Required Postgres username |
-| `CONFORMDAG_POSTGRES_PASSWORD` | Compose | Required Postgres password; no Compose default is provided |
-| `CONFORMDAG_POSTGRES_DB` | Compose | Required Postgres database name |
-| `CONFORMDAG_PLATFORM_RETENTION_KEEP` | api, worker | Full report artifacts kept per repo (default 50) |
-| `CONFORMDAG_WORKSPACE` | api | Workspace file loaded at startup; load errors abort startup |
-| `CONFORMDAG_WORKER_POLL_SECONDS` | worker | Idle poll interval (default 2.0) |
-| `CONFORMDAG_WORKER_IDLE_SECONDS` | worker | Reclaim a running scan after this idle time (default 600) |
-| `CONFORMDAG_WORKER_TIMEOUT_SECONDS` | worker | Hard subprocess timeout per scan (default 1800) |
-| `CONFORMDAG_WORKER_MAX_ATTEMPTS` | worker | Reclaim budget before a scan is failed (default 3) |
+See the [configuration reference](configuration.md#application-settings) for application settings
+and [Compose inputs](configuration.md#compose-inputs), including defaults, required conditions and
+secret status.

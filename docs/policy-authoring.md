@@ -14,8 +14,9 @@ conformdag() { uv run --project /path/to/conformdag conformdag "$@"; }
 conformdag init
 ```
 
-`init` creates `conformdag.yaml`, `policies/pack.yaml`, `standards/dag-authoring.md` and
-`.conformdag/suppressions.yaml`. It skips files that already exist.
+`init` creates `conformdag.yaml`, `conformdag-workspace.yaml`, `policies/pack.yaml`,
+`standards/dag-authoring.md`, `.conformdag/suppressions.yaml` and `.conformdag/.gitignore`. It
+skips files that already exist.
 
 ## Example
 
@@ -107,7 +108,17 @@ conformdag scan --path . --format terminal
 ```
 
 The scan exits `1`, because the gate fails on the `high` owner finding. Change the owner to
-`analytics` and it exits `0`, although the `medium` retry finding is still reported.
+`analytics` and it exits `0`, although the `medium` retry finding is still reported. After
+`1.0.0b1`, the terminal output lists both findings. `[BLOCKING]` shows which findings would
+block by default, before the quality gate is applied:
+
+```text
+Findings needing action: 2
+  dags/example.py
+    line 4 | FAIL | high | ORG-DET-001 [BLOCKING] | effective owner='nobody' source=DAG.default_args.owner is absent or not approved by policy
+    line 5 | FAIL | medium | ORG-DET-002 [BLOCKING] | task run effective retries=10 retry_delay=300 seconds
+Status counts (all findings, including suppressed): ERROR=0 FAIL=2 NEEDS_REVIEW=0 PASS=0 NOT_APPLICABLE=0 SKIPPED=0; suppressed=0
+```
 
 ## Provenance
 
@@ -119,7 +130,9 @@ SHA-256 of the whole document, which `policy hash` prints. Otherwise validation 
 
 ## Checks
 
-List one check per policy.
+List one check per policy. A name that is not in this table, or a check with another
+`configuration.kind`, stops the pack from loading, and the message says what to write
+(see [packs written for `1.0.0b1`](compatibility.md#policy-packs-written-for-100b1)).
 
 | Check | `configuration.kind` | Reports |
 | --- | --- | --- |
