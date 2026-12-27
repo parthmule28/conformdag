@@ -3,6 +3,7 @@
 ConformDAG reads repository code without running it. When asked, it also runs that code or sends it
 to a model. This page says what each part can reach and where the protection ends. To report a
 vulnerability, follow [SECURITY.md](../SECURITY.md); do not open a public issue.
+See the [threat model](threat-model.md) for the control-to-test map.
 
 ## What the scanned repository can decide
 

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ast
 import json
+import re
 import subprocess
 import sys
 from collections import Counter
@@ -133,6 +135,65 @@ def test_quality_tasks_scope_ruff_to_repository_python_paths() -> None:
 
     assert 'run = "uv run ruff check src tests scripts"' in mise
     assert 'run = "uv run ruff format --check src tests scripts"' in mise
+
+
+def _declared_python_symbols(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    symbols: set[str] = set()
+
+    def visit(nodes: list[ast.stmt], prefix: str = "") -> None:
+        for node in nodes:
+            if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                qualified = f"{prefix}{node.name}"
+                symbols.add(qualified)
+                visit(node.body, f"{qualified}.")
+
+    visit(tree.body)
+    return symbols
+
+
+def test_threat_model_references_resolve() -> None:
+    document = (ROOT / "docs/threat-model.md").read_text(encoding="utf-8")
+    reference_pattern = re.compile(r"`([^`]+\.py)::([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)`")
+    missing: list[str] = []
+    row_count = 0
+
+    for line in document.splitlines():
+        if not line.startswith("|") or line.startswith("| ---"):
+            continue
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if len(cells) != 3 or cells[0] == "What someone could try":
+            continue
+        row_count += 1
+        controls = reference_pattern.findall(cells[1])
+        tests = reference_pattern.findall(cells[2])
+        if not tests or len(tests) > 2:
+            missing.append(f"threat row {row_count} must cite one or two tests")
+
+        for relative, symbol in controls:
+            path = Path(relative)
+            if path.parts[:2] == ("src", "conformdag") or path.parts and path.parts[0] == "scripts":
+                target = ROOT / path
+            else:
+                target = ROOT / "src/conformdag" / path
+
+            if not target.is_file():
+                missing.append(f"{relative}::{symbol} (missing file)")
+            elif symbol not in _declared_python_symbols(target):
+                missing.append(f"{relative}::{symbol} (missing symbol)")
+
+        for relative, symbol in tests:
+            path = Path(relative)
+            target = ROOT / path if path.parts and path.parts[0] == "tests" else ROOT / "tests" / path
+            if not target.is_file():
+                missing.append(f"{relative}::{symbol} (missing file)")
+            elif not symbol.rsplit(".", maxsplit=1)[-1].startswith("test_"):
+                missing.append(f"{relative}::{symbol} (not a test name)")
+            elif symbol not in _declared_python_symbols(target):
+                missing.append(f"{relative}::{symbol} (missing test)")
+
+    assert row_count > 0, "threat model has no threat rows"
+    assert not missing, "unresolved threat-model references: " + ", ".join(missing)
 
 
 def test_release_gate_documentation_separates_corpus_from_autofix_population() -> None:
