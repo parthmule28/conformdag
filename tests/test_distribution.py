@@ -246,6 +246,9 @@ def test_package_build_requires_the_frontend_build() -> None:
     config = tomllib.loads(Path("mise.toml").read_text(encoding="utf-8"))
 
     assert "ui-build" in config["tasks"]["build"]["depends"]
+    build_command = config["tasks"]["build"]["run"]
+    assert "CONFORMDAG_REQUIRE_BUILT_SPA=1" in build_command
+    assert "test_built_distributions_include_importable_packages" in build_command
 
 
 def test_built_distributions_include_importable_packages(tmp_path: Path) -> None:
@@ -300,12 +303,42 @@ def test_built_distributions_include_importable_packages(tmp_path: Path) -> None
             ),
         }
     )
+    expected_wheel_files.update(
+        {
+            "conformdag/bundled/community-pack.yaml",
+            "conformdag/bundled/standards/community-dag-safety.md",
+        }
+    )
     with zipfile.ZipFile(wheels[0]) as wheel:
         wheel_files = set(wheel.namelist())
         assert expected_wheel_files <= wheel_files
         assert "conformdag/models.py" not in wheel_files
         assert "conformdag/semantic.py" not in wheel_files
         assert "conformdag/runtime.py" not in wheel_files
+        assert any(name.endswith(".dist-info/licenses/LICENSE") for name in wheel_files)
+
+        assert {name.split("/", 1)[0].split("-", 1)[0] for name in wheel_files} == {"conformdag"}
+        assert not [name for name in wheel_files if "__pycache__" in name or "/." in name]
+
+        static_root = project_root / "src" / "conformdag" / "platform" / "static"
+        static_files = {
+            f"conformdag/platform/static/{path.relative_to(static_root).as_posix()}"
+            for path in static_root.rglob("*")
+            if path.is_file()
+        }
+        require_built_spa = os.environ.get("CONFORMDAG_REQUIRE_BUILT_SPA") == "1"
+        if require_built_spa:
+            assert "conformdag/platform/static/index.html" in static_files
+        assert static_files <= wheel_files
+        if static_files:
+            index_html = wheel.read("conformdag/platform/static/index.html").decode("utf-8")
+            asset_references = {
+                "conformdag/platform/static/" + reference.removeprefix("/").removeprefix("./")
+                for reference in re.findall(r'(?:src|href)="([^"]+)"', index_html)
+                if reference.startswith(("/assets/", "./assets/", "assets/"))
+            }
+            assert asset_references
+            assert asset_references <= wheel_files
 
     expected_source_files = {
         f"src/conformdag/policy/{module}.py" for module in ("__init__", "loading", "provenance", "validation", "hashes")
@@ -333,12 +366,52 @@ def test_built_distributions_include_importable_packages(tmp_path: Path) -> None
             ),
         }
     )
+    expected_source_files.update(
+        {
+            "src/conformdag/bundled/community-pack.yaml",
+            "src/conformdag/bundled/standards/community-dag-safety.md",
+        }
+    )
+    expected_source_files.update(f"src/{name}" for name in static_files)
     with tarfile.open(sdists[0], "r:gz") as source_distribution:
-        source_members = {member.name for member in source_distribution.getmembers()}
+        source_members = {member.name for member in source_distribution.getmembers() if member.isfile()}
     assert all(any(member.endswith(f"/{expected}") for member in source_members) for expected in expected_source_files)
+    assert any(member.endswith("/LICENSE") for member in source_members)
     assert not any(member.endswith("/src/conformdag/models.py") for member in source_members)
     assert not any(member.endswith("/src/conformdag/semantic.py") for member in source_members)
     assert not any(member.endswith("/src/conformdag/runtime.py") for member in source_members)
+    top_level = {".gitignore", "LICENSE", "PKG-INFO", "README.md", "pyproject.toml"}
+    packaged = {member.split("/", 1)[1] for member in source_members}
+    assert {name for name in packaged if not name.startswith("src/conformdag/")} == top_level
+    assert not [name for name in packaged if "__pycache__" in name or "/." in name]
+
+    sdist_source = tmp_path / "sdist-source"
+    sdist_source.mkdir()
+    with tarfile.open(sdists[0], "r:gz") as source_distribution:
+        source_distribution.extractall(sdist_source, filter="data")
+    sdist_project = next(path for path in sdist_source.iterdir() if path.is_dir())
+    rebuilt_wheel_dir = tmp_path / "sdist-wheel"
+    rebuild = subprocess.run(
+        [
+            "uv",
+            "build",
+            "--offline",
+            "--wheel",
+            "--out-dir",
+            str(rebuilt_wheel_dir),
+            str(sdist_project),
+        ],
+        cwd=project_root,
+        env=child_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert rebuild.returncode == 0, rebuild.stdout + rebuild.stderr
+    rebuilt_wheels = list(rebuilt_wheel_dir.glob("conformdag-*.whl"))
+    assert len(rebuilt_wheels) == 1
+    with zipfile.ZipFile(rebuilt_wheels[0]) as rebuilt_wheel:
+        assert set(rebuilt_wheel.namelist()) == wheel_files
 
     installed = tmp_path / "installed-wheel"
     install = subprocess.run(
@@ -466,6 +539,39 @@ assert runtime.RuntimePhaseError.__module__ == "conformdag.runtime.manifest"
 assert runtime.DockerRunner.__module__ == "conformdag.runtime.docker"
 import conformdag.cli as cli
 assert cli.app is not None
+from typer.testing import CliRunner
+
+runner = CliRunner()
+version = runner.invoke(cli.app, ["version"])
+assert version.exit_code == 0 and version.output.strip() == conformdag.__version__
+cli_root = Path(sys.argv[3]) / "installed-cli"
+initialized = runner.invoke(cli.app, ["init", "--path", str(cli_root)])
+assert initialized.exit_code == 0, initialized.output
+dag_path = cli_root / "dags" / "smoke.py"
+dag_path.parent.mkdir(parents=True)
+dag_source = \"\"\"from datetime import timedelta
+from airflow import DAG
+from airflow.operators.empty import EmptyOperator
+from pendulum import datetime
+
+with DAG(
+    dag_id=\"c38_package_smoke\",
+    start_date=datetime(2026, 1, 1, tz=\"UTC\"),
+    schedule=None,
+    catchup=False,
+    default_args={\"owner\": \"platform\", \"execution_timeout\": timedelta(hours=1), \"retries\": 1, \"retry_delay\": timedelta(minutes=5)},
+) as dag:
+    EmptyOperator(task_id=\"start\")
+\"\"\"
+dag_path.write_text(dag_source, encoding="utf-8")
+scan = runner.invoke(cli.app, ["scan", "--path", str(cli_root), "--policy-pack", "community"])
+assert scan.exit_code == 0 and '\"result_fingerprint\"' in scan.output, scan.output
+fix = runner.invoke(cli.app, ["fix", "--path", str(cli_root), "--policy-pack", "community"])
+assert fix.exit_code == 0 and "fix dry-run:" in fix.output, fix.output
+assert dag_path.read_text(encoding="utf-8") == dag_source
+validated = runner.invoke(cli.app, ["validate-policies", "--path", "community"])
+assert validated.exit_code == 0 and "valid policy pack: conformdag-community" in validated.output
+print("installed wheel CLI community scan and dry-run passed")
 print("installed wheel runtime owners and CLI entrypoint imports passed")
 import conformdag.platform as platform
 from conformdag.platform import db
@@ -513,7 +619,14 @@ with initialized() as session:
 print("installed wheel platform facade, owners, and migrations passed")
 """
     imported = subprocess.run(
-        [sys.executable, "-c", smoke, str(installed), str(tmp_path / "platform-first-boot.db")],
+        [
+            sys.executable,
+            "-c",
+            smoke,
+            str(installed),
+            str(tmp_path / "platform-first-boot.db"),
+            str(tmp_path),
+        ],
         cwd=tmp_path,
         env=child_env,
         capture_output=True,
@@ -524,6 +637,7 @@ print("installed wheel platform facade, owners, and migrations passed")
     assert "installed wheel policy package imports passed" in imported.stdout
     assert "installed wheel models package imports passed" in imported.stdout
     assert "installed wheel semantic package imports passed" in imported.stdout
+    assert "installed wheel CLI community scan and dry-run passed" in imported.stdout
     assert "installed wheel runtime owners and CLI entrypoint imports passed" in imported.stdout
     assert "installed wheel platform facade, owners, and migrations passed" in imported.stdout
 
