@@ -1,6 +1,7 @@
 """CLI agent, fix, and benchmark command tests."""
 
 import json
+import os
 from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
@@ -106,3 +107,37 @@ def test_fix_dry_run_with_residuals_keeps_sources_and_exits_zero(
     assert "fix dry-run:" in result.stderr
     assert "residual:" not in result.stdout
     assert {path: path.read_bytes() for path in before} == before
+
+
+def test_fix_reports_an_invalid_utf8_dag_name_without_a_raw_error(
+    tmp_path: Path, build_repository: Callable[[Path], Path]
+) -> None:
+    root = build_repository(tmp_path / "repo")
+    invalid = root / "dags" / os.fsdecode(b"caf\xe9.py")
+    try:
+        invalid.write_bytes(b"value = 1\n")
+    except OSError as exc:
+        pytest.skip(f"file system does not support invalid UTF-8 path names: {exc}")
+
+    result = CliRunner().invoke(app, ["fix", "--path", str(root), "--policy-pack", str(root / "policies/pack.yaml")])
+
+    assert result.exit_code == 0, result.exception or result.stderr
+    assert r"dags/caf\xe9.py [INVALID_PATH_ENCODING]" in result.stderr
+    assert "is not valid UTF-8" not in result.stderr
+
+
+def test_agent_run_handles_an_invalid_utf8_dag_name_without_verifier(
+    tmp_path: Path, build_repository: Callable[[Path], Path]
+) -> None:
+    root = build_repository(tmp_path / "repo")
+    invalid = root / "dags" / os.fsdecode(b"caf\xe9.py")
+    try:
+        invalid.write_bytes(b"value = 1\n")
+    except OSError as exc:
+        pytest.skip(f"file system does not support invalid UTF-8 path names: {exc}")
+
+    result = CliRunner().invoke(app, ["agent", "run", "--path", str(root), "--no-verifier"])
+
+    assert result.exit_code == 0, result.exception or result.stderr
+    assert r"dags/caf\xe9.py [INVALID_PATH_ENCODING]" in result.stderr
+    assert "PydanticSerializationError" not in (result.stdout + result.stderr)

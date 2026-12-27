@@ -1,5 +1,8 @@
 """The terminal report and stderr name what a scan could not check."""
 
+import json
+import os
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -44,6 +47,36 @@ def _scan_with_issues(monkeypatch: pytest.MonkeyPatch, root: Path, issues: list[
 
 def _issue(code: str, number: int, *, fatal: bool) -> RunIssue:
     return RunIssue(code=code, message="m", path=Path(f"dags/{number:02}.py"), phase="analysis", fatal=fatal)
+
+
+@pytest.mark.parametrize("output_format", ["json", "sarif", "html", "terminal"])
+def test_invalid_utf8_dag_names_are_reported_in_every_scan_format(
+    tmp_path: Path,
+    build_repository: Callable[[Path], Path],
+    output_format: str,
+) -> None:
+    root = build_repository(tmp_path / "repo")
+    invalid = root / "dags" / os.fsdecode(b"caf\xe9.py")
+    try:
+        invalid.write_bytes(b"value = 1\n")
+    except OSError as exc:
+        pytest.skip(f"file system does not support invalid UTF-8 path names: {exc}")
+
+    arguments = ["scan", "--path", str(root), "--policy-pack", "community", "--format", output_format]
+    output_path = tmp_path / "report"
+    if output_format == "html":
+        arguments.extend(["--output", str(output_path)])
+
+    result = CliRunner().invoke(app, arguments)
+
+    assert result.exit_code == 3, result.exception or result.stderr
+    rendered = output_path.read_text(encoding="utf-8") if output_format == "html" else result.stdout
+    assert r"dags/caf\xe9.py" in rendered + result.stderr
+    assert "INVALID_PATH_ENCODING" in rendered + result.stderr
+    assert "is not valid UTF-8; rename the file or its folder" in rendered + result.stderr
+    if output_format == "json":
+        report = json.loads(result.stdout)
+        assert Path("dags/caf\\xe9.py") not in [Path(path) for path in report["files_scanned"]]
 
 
 def test_the_terminal_report_shows_fatal_issues_apart_from_the_others(tmp_path: Path) -> None:

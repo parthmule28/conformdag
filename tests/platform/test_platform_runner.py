@@ -3,6 +3,7 @@
 import hashlib
 import json
 import logging
+import os
 import threading
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
@@ -188,6 +189,45 @@ def test_runner_persists_scan_failure(
         scan = session.get(ScanRow, "scan1")
         assert scan is not None and scan.status == "failed"
         assert scan.error is not None and "cannot read" in scan.error
+
+
+def test_runner_persists_invalid_utf8_discovery_issue(
+    platform_env: str, tmp_path: Path, build_repository: Callable[[Path], Path]
+) -> None:
+    from conformdag.platform.runner import execute_scan
+
+    root = build_repository(tmp_path / "repository")
+    invalid = root / "dags" / os.fsdecode(b"caf\xe9.py")
+    try:
+        invalid.write_bytes(b"value = 1\n")
+    except OSError as exc:
+        pytest.skip(f"file system does not support invalid UTF-8 path names: {exc}")
+
+    factory = initialize_session_factory(platform_env)
+    with factory() as session:
+        session.add(
+            RepositoryRow(
+                id="repo1",
+                name="r",
+                path=str(root),
+                policy_pack=str(root / "policies/pack.yaml"),
+            )
+        )
+        session.add(ScanRow(id="scan1", repository_id="repo1", status="running"))
+        session.commit()
+
+    assert execute_scan("scan1", platform_env) == 1
+
+    scan = load_scan(platform_env, "scan1")
+    report = ScanReport.model_validate(scan.report_json)
+    assert scan.status == "failed"
+    assert report.complete is False
+    assert [(issue.code, issue.path) for issue in report.issues] == [
+        ("INVALID_PATH_ENCODING", Path(r"dags/caf\xe9.py"))
+    ]
+    assert scan.error == (
+        r"scan incomplete: INVALID_PATH_ENCODING: the name of dags/caf\xe9.py is not valid UTF-8; rename the file or its folder"
+    )
 
 
 def test_runner_redacts_exception_before_log_and_database_transition(
