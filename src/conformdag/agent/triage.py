@@ -70,6 +70,11 @@ def triage_report(report: ScanReport) -> Triage:
     return triage
 
 
+def one_line(text: str) -> str:
+    """Return text on one line, with the characters that cannot be printed written as escapes."""
+    return text if text.isprintable() else repr(text)[1:-1]
+
+
 def summary_lines(summaries: list[FindingSummary]) -> list[str]:
     """Render one-line evidence strings for PR bodies and logs."""
     lines: list[str] = []
@@ -77,5 +82,5 @@ def summary_lines(summaries: list[FindingSummary]) -> list[str]:
         location = summary.file_path
         if summary.start_line is not None:
             location += f":{summary.start_line}"
-        lines.append(f"{summary.policy_id} {location} — {summary.explanation}")
+        lines.append(one_line(f"{summary.policy_id} {location} — {summary.explanation}"))
     return lines

@@ -38,7 +38,7 @@ Every record has `ts` (UTC), `level`, `logger`, `message` and `event`. Filter on
 
 `scan_finished` is the worker's record of how an attempt ended. The runner's `scan_completed` is missing if the worker stopped the runner first (timeout, cancellation or lost claim) or the runner crashed.
 
-A scan that finished normally can carry `error: worker lost the runner before completion` with `status` `succeeded` or `failed`. The worker's heartbeat ran after the runner had recorded the outcome and before it had exited. Trust `status`.
+The worker stops a runner whose scan is no longer its own, for example when the runner has recorded the outcome and not yet exited. If the scan has ended by then, `scan_finished` describes the stored result: `error` is the stored error of a `failed` scan, and a `succeeded` or `cancelled` scan has none.
 
 ## What is not logged
 

@@ -153,6 +153,29 @@ documents, must also resolve inside the repository. To use a pack kept elsewhere
 `--policy-pack` or register its own path, not a link to it from inside the repository. Move a
 shared suppression file or cache into the repository.
 
+### Packs pulled by `1.0.0b1`
+
+`1.0.0b1` stored the source of `pack pull` as typed, in `.conformdag-pull.yaml` and in the Git
+settings of the copy. After `1.0.0b1`, what is stored has no user name, password or query from the
+URL; an SSH address keeps its user name. If a URL you pulled from had any of them, pull that pack
+again: a successful pull replaces the copy.
+
+### Cached semantic answers
+
+After `1.0.0b1`, a cached semantic answer belongs to the server that gave it: the scheme, host, port
+and path of its base URL. Answers cached before are asked for once more, so the first semantic scan
+after an upgrade calls the provider again. The older entries stay in the cache file and are not
+read; delete the file to remove them.
+
+### The agent's verdict cache
+
+Releases up to `1.0.0b1` keep the verifier's verdicts in `.conformdag/agent-verdict-cache.json` in
+the scanned repository. After `1.0.0b1`, they are kept in
+`$XDG_CACHE_HOME/conformdag/agent-verdicts.json`, by default
+`~/.cache/conformdag/agent-verdicts.json`. The old file is not read, written or deleted, so you can
+remove it. The first run after an upgrade asks the model again. A CI job that keeps verdicts between
+runs has to save the new directory.
+
 ### The `owner` argument of `DAG()`
 
 Airflow reads a DAG's owner from `default_args["owner"]`. Airflow `3.3.0` does not accept `owner` as
@@ -194,6 +217,24 @@ classes under an import alias, sensors, `.partial()`, `@task.<kind>`, `@setup`, 
 - `fix` leaves more to you where a task group around a call, or a second DAG, may set the value that
   it would write, and where the value would also reach an `.override()` copy that takes it from
   `default_args`.
+
+### Policy packs written for `1.0.0b1`
+
+Releases up to `1.0.0b1` loaded a pack that named a check they did not know, and did not compare a
+check with the policy's `configuration.kind`. After `1.0.0b1`, such a pack does not load, and the
+message says what to write. The pack that shipped with `1.0.0b1` is one of them.
+
+| In the pack | What to write |
+| --- | --- |
+| `deterministic_checks: [logging-calls]`, as in AIR-SEM-003 of the shipped pack | `sensitive-logging`. `1.0.0b1` ran nothing for the old name. This check reports module-level constants with credential-like names, and its findings block. To keep the old result, remove `deterministic_checks` from that policy. |
+| A configuration kind used as a check name, such as `required-owner` | The check that reads it, such as `effective-owner` |
+| `idempotence`, `orchestration-boundary` or `approved-abstractions` as a check | Remove it. Only semantic review reads these configurations |
+| Any other unknown name | A [check](policy-authoring.md#checks), or remove it |
+| A check that does not read the policy's `configuration.kind`, also as a second check | One check per policy, the one that reads its `configuration.kind` |
+| An `ACTIVE` policy with no `deterministic_checks` whose ID is a [legacy alias](#legacy-policy-id-routing) of a check with another configuration kind. `AIR-DET-012` is an alias after `1.0.0b1` | Name the check in `deterministic_checks`. For a semantic configuration, give the policy another ID |
+
+Only `ACTIVE` policies are compared with their configuration kind. Every `configuration.kind` and
+field that `1.0.0b1` accepted is still accepted.
 
 ### SARIF files of incomplete scans
 

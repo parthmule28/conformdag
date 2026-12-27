@@ -8,20 +8,24 @@ from typer.testing import CliRunner
 from conformdag.cli import app
 
 
-def test_init_keeps_an_existing_file_unless_forced(tmp_path: Path) -> None:
-    config = tmp_path / "conformdag.yaml"
-    config.write_text("# mine\n", encoding="utf-8")
+@pytest.mark.parametrize(
+    ("name", "written"), [("conformdag.yaml", "config_version"), (".conformdag/.gitignore", "semantic-cache.json")]
+)
+def test_init_keeps_an_existing_file_unless_forced(tmp_path: Path, name: str, written: str) -> None:
+    target = tmp_path / name
+    target.parent.mkdir(exist_ok=True)
+    target.write_text("# mine\n", encoding="utf-8")
 
     kept = CliRunner().invoke(app, ["init", "--path", str(tmp_path)])
 
     assert kept.exit_code == 0
-    assert f"skipped {config.resolve()}" in kept.stdout.splitlines()
-    assert config.read_text(encoding="utf-8") == "# mine\n"
+    assert f"skipped {target.resolve()}" in kept.stdout.splitlines()
+    assert target.read_text(encoding="utf-8") == "# mine\n"
 
     forced = CliRunner().invoke(app, ["init", "--path", str(tmp_path), "--force"])
 
     assert forced.exit_code == 0
-    assert config.read_text(encoding="utf-8").startswith('config_version: "1"\n')
+    assert written in target.read_text(encoding="utf-8")
 
 
 def test_baseline_set_without_an_admin_token_changes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
