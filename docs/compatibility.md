@@ -160,6 +160,13 @@ settings of the copy. After `1.0.0b1`, what is stored has no user name, password
 URL; an SSH address keeps its user name. If a URL you pulled from had any of them, pull that pack
 again: a successful pull replaces the copy.
 
+### Cached semantic answers
+
+After `1.0.0b1`, a cached semantic answer belongs to the server that gave it: the scheme, host, port
+and path of its base URL. Answers cached before are asked for once more, so the first semantic scan
+after an upgrade calls the provider again. The older entries stay in the cache file and are not
+read; delete the file to remove them.
+
 ### The `owner` argument of `DAG()`
 
 Airflow reads a DAG's owner from `default_args["owner"]`. Airflow `3.3.0` does not accept `owner` as
