@@ -15,6 +15,8 @@ from conformdag.runtime import runtime_profile
 _PACKAGE_NAME = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)")
 _CONSTRAINT = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^]]+\])?==(.+)$")
 _DOCKER_PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^]]+\])?==([^\s\\]+)$")
+_ACTION_COMMIT = re.compile(r"^[0-9a-f]{40}$", re.IGNORECASE)
+_ACTION_VERSION = re.compile(r"^(?:v\d+(?:\.\d+)*(?:[-+][A-Za-z0-9.-]+)?|release/v\d+(?:\.\d+)*)$")
 _LOCK_COUNT = {
     "uv.lock": re.compile(r"`uv\.lock` currently records \*\*(\d+)\*\* resolved Python package records"),
     "frontend/package-lock.json": re.compile(
@@ -146,6 +148,34 @@ def _github_actions(root: Path) -> set[str]:
     return actions
 
 
+def _github_action_ref_issues(root: Path) -> list[str]:
+    directory = root / ".github/workflows"
+    sources = [*directory.glob("*.yml"), *directory.glob("*.yaml"), root / "action.yml"]
+    references: dict[tuple[str, str], set[str]] = {}
+    issues: list[str] = []
+    for source in sources:
+        for line in source.read_text(encoding="utf-8").splitlines():
+            match = re.match(r"^\s*-?\s*uses:\s*([^\s#]+)(?:\s+#\s*(\S.*))?$", line)
+            if match is None:
+                continue
+            action_ref, version = match.groups()
+            if action_ref.startswith("./"):
+                continue
+            action, separator, reference = action_ref.partition("@")
+            if not separator or _ACTION_COMMIT.fullmatch(reference) is None:
+                issues.append(f"GitHub Actions commit pin missing: {action}")
+                continue
+            if version is None or _ACTION_VERSION.fullmatch(version.strip()) is None:
+                issues.append(f"GitHub Actions version comment missing: {action}")
+                continue
+            references.setdefault((action, version.strip()), set()).add(reference.lower())
+
+    for (action, version), commits in sorted(references.items()):
+        if len(commits) > 1:
+            issues.append(f"GitHub Actions ref drift: {action} {version}")
+    return issues
+
+
 def _runtime_constraints(root: Path) -> dict[str, str]:
     constraints: dict[str, str] = {}
     path = root / "runtime/airflow-3.3.0/constraints.txt"
@@ -243,6 +273,7 @@ def check_dependency_inventory(root: Path) -> list[str]:
     issues.extend(_compare_inventory(_table_records(inventory, "Mise toolchain"), tools, "Mise"))
     actions = dict.fromkeys(_github_actions(root), ())
     issues.extend(_compare_inventory(_table_records(inventory, "GitHub Actions"), actions, "GitHub Actions"))
+    issues.extend(_github_action_ref_issues(root))
 
     constraints = _runtime_constraints(root)
     runtime = {name: (value,) for name, value in constraints.items()}

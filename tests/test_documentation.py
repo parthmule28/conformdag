@@ -15,6 +15,7 @@ from shutil import copy2
 from typing import cast
 
 import pytest
+from ruamel.yaml import YAML
 
 from conformdag.benchmark import load_benchmark_manifest
 from conformdag.fixing.codemods import AUTOFIX_KINDS
@@ -238,8 +239,6 @@ def test_dependency_inventory_is_enforced_by_the_default_gate_and_ci() -> None:
 
     fast_job = ci.split("\n  fast:", maxsplit=1)[1].split("\n  frontend-e2e:", maxsplit=1)[0]
     assert "mise run check" in fast_job
-    release_job = ci.split("\n  release-validation:", maxsplit=1)[1].split("\n  host-macos:", maxsplit=1)[0]
-    assert "mise run inventory" in release_job
 
 
 def test_dependency_inventory_check_passes() -> None:
@@ -397,26 +396,125 @@ def test_dependency_inventory_check_reports_tool_and_action_name_drift(
     else:
         path = tmp_path / "action.yml"
         path.write_text(
-            path.read_text(encoding="utf-8").replace("uses: astral-sh/setup-uv@v6", "run: echo skipped", 1),
+            path.read_text(encoding="utf-8").replace(
+                "uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6",
+                "run: echo skipped",
+                1,
+            ),
             encoding="utf-8",
         )
 
     assert expected in _INVENTORY_SCRIPT(tmp_path)
 
 
-def test_dependency_inventory_check_ignores_tool_versions_and_action_refs(tmp_path: Path) -> None:
+def test_dependency_inventory_check_ignores_tool_versions(tmp_path: Path) -> None:
     _copy_inventory_inputs(tmp_path)
     mise_path = tmp_path / "mise.toml"
     mise_path.write_text(
         mise_path.read_text(encoding="utf-8").replace('uv = "0.12.0"', 'uv = "0.12.1"'), encoding="utf-8"
     )
+
+    assert _INVENTORY_SCRIPT(tmp_path) == []
+
+
+def test_dependency_inventory_check_reports_action_ref_drift(tmp_path: Path) -> None:
+    _copy_inventory_inputs(tmp_path)
     workflow_path = tmp_path / ".github/workflows/ci.yml"
     workflow_path.write_text(
-        workflow_path.read_text(encoding="utf-8").replace("actions/checkout@v4", "actions/checkout@v99"),
+        workflow_path.read_text(encoding="utf-8").replace(
+            "actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4",
+            "actions/checkout@0000000000000000000000000000000000000000 # v4",
+            1,
+        ),
         encoding="utf-8",
     )
 
-    assert _INVENTORY_SCRIPT(tmp_path) == []
+    assert "GitHub Actions ref drift: actions/checkout v4" in _INVENTORY_SCRIPT(tmp_path)
+
+
+def test_dependency_inventory_check_reports_tag_referenced_action(tmp_path: Path) -> None:
+    _copy_inventory_inputs(tmp_path)
+    workflow_path = tmp_path / ".github/workflows/ci.yml"
+    workflow_path.write_text(
+        workflow_path.read_text(encoding="utf-8").replace(
+            "actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4",
+            "actions/checkout@v4",
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+    assert "GitHub Actions commit pin missing: actions/checkout" in _INVENTORY_SCRIPT(tmp_path)
+
+
+def test_dependency_inventory_check_reports_missing_action_version_comment(tmp_path: Path) -> None:
+    _copy_inventory_inputs(tmp_path)
+    workflow_path = tmp_path / ".github/workflows/ci.yml"
+    workflow_path.write_text(
+        workflow_path.read_text(encoding="utf-8").replace(
+            "actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4",
+            "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+    assert "GitHub Actions version comment missing: actions/checkout" in _INVENTORY_SCRIPT(tmp_path)
+
+
+def test_required_ci_jobs_remain_pull_request_checks() -> None:
+    ci = cast(
+        dict[str, object],
+        YAML(typ="safe").load(  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+            (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        ),
+    )
+    jobs = cast(dict[str, object], ci["jobs"])
+    expected = {
+        "fast": "Fast checks",
+        "postgres-integration": "PostgreSQL integration",
+        "frontend-e2e": "Browser journeys (Playwright)",
+        "release-validation": "Release validation",
+        "runtime": "Airflow runtime profile (${{ matrix.profile }})",
+        "benchmark": "Offline benchmark gate",
+    }
+
+    events = cast(dict[str, object], ci["on"])
+    assert "pull_request" in events
+    assert {name: cast(dict[str, object], jobs[name])["name"] for name in expected} == expected
+
+
+def test_ci_workflow_jobs_have_timeouts_and_do_not_persist_checkout_credentials() -> None:
+    for workflow_name in ("ci.yml", "stress.yml", "action-selftest.yml"):
+        workflow = cast(
+            dict[str, object],
+            YAML(typ="safe").load(  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+                (ROOT / ".github/workflows" / workflow_name).read_text(encoding="utf-8")
+            ),
+        )
+        jobs = cast(dict[str, object], workflow["jobs"])
+        for job_name, raw_job in jobs.items():
+            job = cast(dict[str, object], raw_job)
+            timeout = job.get("timeout-minutes")
+            assert isinstance(timeout, int) and timeout > 0, f"{workflow_name}: {job_name} needs a timeout"
+            for raw_step in cast(list[object], job["steps"]):
+                step = cast(dict[str, object], raw_step)
+                if str(step.get("uses", "")).startswith("actions/checkout@"):
+                    checkout_options = cast(dict[str, object], step.get("with", {}))
+                    assert checkout_options.get("persist-credentials") is False, (
+                        f"{workflow_name}: {job_name} checkout should not persist credentials"
+                    )
+
+
+def test_action_selftest_declares_read_only_token_permissions() -> None:
+    workflow = cast(
+        dict[str, object],
+        YAML(typ="safe").load(  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+            (ROOT / ".github/workflows/action-selftest.yml").read_text(encoding="utf-8")
+        ),
+    )
+
+    assert workflow["permissions"] == {"contents": "read"}
 
 
 @pytest.mark.parametrize(

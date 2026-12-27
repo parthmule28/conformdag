@@ -10,7 +10,7 @@ requests.
 ```bash
 mise install
 mise run setup
-cd frontend && npm ci   # only for the dashboard or API types
+mise run ui-install     # only for the dashboard or API types
 ```
 
 Run `mise run setup` rather than relying on `uv run`: a plain `uv run` does not install the
@@ -30,8 +30,13 @@ Run `mise run setup` rather than relying on `uv run`: a plain `uv run` does not 
 | `mise run architecture` | Check which layer imports which; `mise run test` covers it too |
 | `mise run schema:update` | Regenerate `schemas/`; `mise run schema` only checks them |
 | `mise run api-types` | Regenerate the OpenAPI snapshot and TypeScript types; `--check` only checks them |
+| `mise run ui-install` | Install the locked frontend development dependencies |
+| `mise run ui-test` | Run dashboard component tests |
+| `mise run ui-e2e-install` | Install Chromium and system dependencies for browser journeys |
+| `mise run ui-e2e-typecheck` | Type-check browser journey sources |
+| `mise run ui-e2e` | Run browser journeys |
 | `mise run ui-check` | Type-check and build the dashboard |
-| `mise run ui-build` | `npm ci`, then build the dashboard into the Python package |
+| `mise run ui-build` | Install frontend dependencies, then build the dashboard into the Python package |
 | `mise run build` | Build the wheel and sdist, dashboard included |
 | `mise run demo` | Local dashboard with seeded data |
 
