@@ -23,6 +23,59 @@ _INVENTORY_SCRIPT = cast(
     Callable[[Path], list[str]],
     run_path(str(ROOT / "scripts/verify_dependency_inventory.py"))["check_dependency_inventory"],
 )
+_INVENTORY_INPUTS = (
+    "docs/dependency-inventory.md",
+    "pyproject.toml",
+    "uv.lock",
+    "frontend/package.json",
+    "frontend/package-lock.json",
+    "mise.toml",
+    ".github/workflows/ci.yml",
+    ".github/workflows/stress.yml",
+    ".github/workflows/action-selftest.yml",
+    ".github/workflows/release.yml",
+    "action.yml",
+    "runtime/airflow-3.3.0/constraints.txt",
+    "runtime/airflow-3.3.0/Dockerfile",
+)
+
+
+def _copy_inventory_inputs(tmp_path: Path) -> None:
+    for relative in _INVENTORY_INPUTS:
+        target = tmp_path / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        copy2(ROOT / relative, target)
+
+
+def _replace_inventory_cell(inventory: str, heading: str, package: str, column: str, value: str) -> str:
+    lines = inventory.splitlines()
+    start = lines.index(f"## {heading}") + 1
+    header_index = next(index for index in range(start, len(lines)) if lines[index].startswith("|"))
+    header = [cell.strip() for cell in lines[header_index].strip("|").split("|")]
+    column_index = header.index(column)
+    for index in range(header_index + 1, len(lines)):
+        if lines[index].startswith("## "):
+            break
+        if not lines[index].startswith("|"):
+            continue
+        cells = [cell.strip() for cell in lines[index].strip("|").split("|")]
+        if cells[0].strip("`") == package:
+            cells[column_index] = value
+            lines[index] = "| " + " | ".join(cells) + " |"
+            return "\n".join(lines) + "\n"
+    raise AssertionError(f"inventory row not found: {heading}: {package}")
+
+
+def _remove_inventory_row(inventory: str, heading: str, package: str) -> str:
+    lines = inventory.splitlines()
+    start = lines.index(f"## {heading}") + 1
+    for index in range(start, len(lines)):
+        if lines[index].startswith("## "):
+            break
+        if lines[index].startswith(f"| `{package}` |"):
+            del lines[index]
+            return "\n".join(lines) + "\n"
+    raise AssertionError(f"inventory row not found: {heading}: {package}")
 
 
 def test_current_release_references_are_distinguished_from_history() -> None:
@@ -139,45 +192,19 @@ def test_dependency_inventory_check_passes() -> None:
 
 
 def test_dependency_inventory_check_reports_removed_package(tmp_path: Path) -> None:
-    for relative in (
-        "docs/dependency-inventory.md",
-        "pyproject.toml",
-        "uv.lock",
-        "frontend/package.json",
-        "frontend/package-lock.json",
-        "runtime/airflow-3.3.0/constraints.txt",
-        "runtime/airflow-3.3.0/Dockerfile",
-    ):
-        target = tmp_path / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        copy2(ROOT / relative, target)
+    _copy_inventory_inputs(tmp_path)
 
     inventory_path = tmp_path / "docs/dependency-inventory.md"
     inventory = inventory_path.read_text(encoding="utf-8")
     inventory_path.write_text(
-        inventory.replace(
-            "| `httpx` | runtime | `httpx>=0.28,<1` | BSD-3-Clause | OpenAI-compatible provider transport |\n",
-            "",
-        ),
-        encoding="utf-8",
+        _remove_inventory_row(inventory, "Python package declarations", "httpx"), encoding="utf-8"
     )
 
     assert "Python inventory missing: httpx" in _INVENTORY_SCRIPT(tmp_path)
 
 
 def test_dependency_inventory_check_reports_frontend_manifest_drift(tmp_path: Path) -> None:
-    for relative in (
-        "docs/dependency-inventory.md",
-        "pyproject.toml",
-        "uv.lock",
-        "frontend/package.json",
-        "frontend/package-lock.json",
-        "runtime/airflow-3.3.0/constraints.txt",
-        "runtime/airflow-3.3.0/Dockerfile",
-    ):
-        target = tmp_path / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        copy2(ROOT / relative, target)
+    _copy_inventory_inputs(tmp_path)
 
     package_path = tmp_path / "frontend/package.json"
     package = json.loads(package_path.read_text(encoding="utf-8"))
@@ -187,19 +214,134 @@ def test_dependency_inventory_check_reports_frontend_manifest_drift(tmp_path: Pa
     assert "package-lock.json root declaration drift: react" in _INVENTORY_SCRIPT(tmp_path)
 
 
-def test_dependency_inventory_checks_runtime_dockerfile_pins(tmp_path: Path) -> None:
+def test_dependency_inventory_check_reports_python_classification_drift(tmp_path: Path) -> None:
+    _copy_inventory_inputs(tmp_path)
+
+    inventory_path = tmp_path / "docs/dependency-inventory.md"
+    inventory_path.write_text(
+        _replace_inventory_cell(
+            inventory_path.read_text(encoding="utf-8"),
+            "Python package declarations",
+            "httpx",
+            "Classification",
+            "development",
+        ),
+        encoding="utf-8",
+    )
+
+    assert "Python classification drift: httpx" in _INVENTORY_SCRIPT(tmp_path)
+
+
+def test_dependency_inventory_check_reports_python_install_surface_drift(tmp_path: Path) -> None:
+    _copy_inventory_inputs(tmp_path)
+
+    inventory_path = tmp_path / "docs/dependency-inventory.md"
+    inventory_path.write_text(
+        _replace_inventory_cell(
+            inventory_path.read_text(encoding="utf-8"),
+            "Python package declarations",
+            "httpx",
+            "Install surface",
+            "dependency-groups.dev",
+        ),
+        encoding="utf-8",
+    )
+
+    assert "Python install surface drift: httpx" in _INVENTORY_SCRIPT(tmp_path)
+
+
+def test_dependency_inventory_check_reports_frontend_classification_drift(tmp_path: Path) -> None:
+    _copy_inventory_inputs(tmp_path)
+
+    inventory_path = tmp_path / "docs/dependency-inventory.md"
+    inventory_path.write_text(
+        _replace_inventory_cell(
+            inventory_path.read_text(encoding="utf-8"),
+            "Frontend package declarations",
+            "@tanstack/react-query",
+            "Classification",
+            "development",
+        ),
+        encoding="utf-8",
+    )
+
+    assert "Frontend classification drift: @tanstack/react-query" in _INVENTORY_SCRIPT(tmp_path)
+
+
+def test_dependency_inventory_check_reports_frontend_install_surface_drift(tmp_path: Path) -> None:
+    _copy_inventory_inputs(tmp_path)
+
+    inventory_path = tmp_path / "docs/dependency-inventory.md"
+    inventory_path.write_text(
+        _replace_inventory_cell(
+            inventory_path.read_text(encoding="utf-8"),
+            "Frontend package declarations",
+            "@tanstack/react-query",
+            "Install surface",
+            "frontend/package.json devDependencies",
+        ),
+        encoding="utf-8",
+    )
+
+    assert "Frontend install surface drift: @tanstack/react-query" in _INVENTORY_SCRIPT(tmp_path)
+
+
+def test_dependency_inventory_check_reports_uv_lock_group_drift(tmp_path: Path) -> None:
+    _copy_inventory_inputs(tmp_path)
+
+    lock_path = tmp_path / "uv.lock"
+    lock_path.write_text(
+        lock_path.read_text(encoding="utf-8").replace('    { name = "pytest-cov" },\n', ""),
+        encoding="utf-8",
+    )
+
+    assert "uv.lock dependency-groups.dev missing: pytest-cov" in _INVENTORY_SCRIPT(tmp_path)
+
+
+def test_dependency_inventory_check_reports_mise_tool_version_drift(tmp_path: Path) -> None:
+    _copy_inventory_inputs(tmp_path)
+
+    mise_path = tmp_path / "mise.toml"
+    mise_path.write_text(
+        mise_path.read_text(encoding="utf-8").replace('uv = "0.12.0"', 'uv = "0.12.1"'),
+        encoding="utf-8",
+    )
+
+    assert "Mise tool version drift: uv" in _INVENTORY_SCRIPT(tmp_path)
+
+
+def test_dependency_inventory_check_reports_github_action_ref_drift(tmp_path: Path) -> None:
+    _copy_inventory_inputs(tmp_path)
+
     for relative in (
-        "docs/dependency-inventory.md",
-        "pyproject.toml",
-        "uv.lock",
-        "frontend/package.json",
-        "frontend/package-lock.json",
-        "runtime/airflow-3.3.0/constraints.txt",
-        "runtime/airflow-3.3.0/Dockerfile",
+        ".github/workflows/ci.yml",
+        ".github/workflows/stress.yml",
+        ".github/workflows/action-selftest.yml",
     ):
-        target = tmp_path / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        copy2(ROOT / relative, target)
+        workflow_path = tmp_path / relative
+        workflow_path.write_text(
+            workflow_path.read_text(encoding="utf-8").replace("actions/checkout@v4", "actions/checkout@v5"),
+            encoding="utf-8",
+        )
+
+    issues = _INVENTORY_SCRIPT(tmp_path)
+    assert "GitHub Actions inventory missing: actions/checkout@v5" in issues
+    assert "GitHub Actions source missing: actions/checkout@v4" in issues
+
+
+def test_dependency_inventory_check_includes_yaml_workflows(tmp_path: Path) -> None:
+    _copy_inventory_inputs(tmp_path)
+
+    workflow_path = tmp_path / ".github/workflows/extra.yaml"
+    workflow_path.write_text(
+        "name: Extra\njobs:\n  verify:\n    steps:\n      - uses: actions/setup-node@v4\n", encoding="utf-8"
+    )
+
+    assert "GitHub Actions inventory missing: actions/setup-node@v4" in _INVENTORY_SCRIPT(tmp_path)
+
+
+def test_dependency_inventory_checks_runtime_dockerfile_pins(tmp_path: Path) -> None:
+    _copy_inventory_inputs(tmp_path)
 
     dockerfile_path = tmp_path / "runtime/airflow-3.3.0/Dockerfile"
     dockerfile_path.write_text(

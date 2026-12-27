@@ -333,7 +333,23 @@ def test_importing_any_module_has_no_side_effects(tmp_path: Path) -> None:
     assert report["imported"] == names
 
 
-_FRAMEWORKS = ("alembic", "fastapi", "httpx", "sqlalchemy", "starlette", "typer", "uvicorn")
+_FRAMEWORKS = (
+    "alembic",
+    "coverage",
+    "fastapi",
+    "httpx",
+    "pip",
+    "pip_audit",
+    "psycopg",
+    "pytest",
+    "pytest_cov",
+    "pytest_mock",
+    "ruff",
+    "sqlalchemy",
+    "starlette",
+    "typer",
+    "uvicorn",
+)
 _LIGHT = (
     "conformdag",
     "conformdag.security",
