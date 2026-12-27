@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from conformdag.roundtrip import run_fix_roundtrip
+from conformdag.benchmark.roundtrip import run_fix_roundtrip
 
 CORPUS_ROOT = Path("benchmarks/synthetic")
 MANIFEST = CORPUS_ROOT / "manifest.yaml"

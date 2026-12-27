@@ -7,8 +7,12 @@ from typing import Any
 
 import pytest
 
-from conformdag.benchmark import BenchmarkValidationError, render_benchmark_report, run_deterministic_benchmark
-from conformdag.roundtrip import run_fix_roundtrip
+from conformdag.benchmark import (
+    BenchmarkValidationError,
+    render_benchmark_report,
+    run_deterministic_benchmark,
+)
+from conformdag.benchmark.roundtrip import run_fix_roundtrip
 
 PACK = Path("policies/pack.yaml")
 VIOLATING = "DAG(dag_id='a', catchup=True)\n"

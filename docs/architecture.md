@@ -51,7 +51,8 @@ flowchart TD
 An arrow means "may import". A package imports from its own layer or from below, never from
 above. Nothing below the adapter layer imports Typer, FastAPI, SQLAlchemy, `cli`, `agent` or
 `platform`. Only the CLI imports `runtime/`: it passes the Docker executor into the workflow.
-`mise run architecture` checks these rules.
+The CLI's benchmark command is the only production consumer of `benchmark/`; core, application,
+agent and platform modules do not import it. `mise run architecture` checks these rules.
 
 ## Scan flow
 
@@ -104,6 +105,7 @@ Paths are under `src/conformdag/`.
 | `scan.py` | One scan pass over one repository | Transport, persistence, gates |
 | `application/` | Configuration precedence, the complete scan workflow, outcome | CLI, HTTP, SQL |
 | `reporting/` | Sorting, fingerprinting, suppressions, SARIF, HTML | Exit codes, persistence |
+| `benchmark/` | Benchmark models, deterministic and semantic runners, metrics, reports, round trips | Production workflow dependencies |
 | `gates.py`, `baselines.py` | Quality-gate rules, baseline identity | Where a baseline is stored |
 | `fixing/` | Codemods, patching, re-scan verification | Git, pull requests |
 | `semantic/` | Model context, provider client, response cache, semantic findings | Deciding to call a provider |
@@ -121,7 +123,8 @@ Paths are under `src/conformdag/`.
 
 The HTTP request and response models live in `platform/contracts.py`. Old import paths such as
 `evaluator.py` and `platform/db.py`, and the helpers in `compat/`, are shims described in
-[compatibility](compatibility.md).
+[compatibility](compatibility.md). The former `benchmark_semantic.py` and `roundtrip.py` paths
+likewise forward to their owners in `benchmark/`.
 
 ## State and transactions
 

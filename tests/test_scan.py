@@ -10,6 +10,7 @@ import pytest
 from ruamel.yaml import YAML
 
 from conformdag.analysis import SourceFile, analyze_source
+from conformdag.benchmark.roundtrip import RoundtripResult, run_fix_roundtrip
 from conformdag.evaluator import evaluate_deterministic
 from conformdag.fixing import run_fix
 from conformdag.gates import evaluate_gate
@@ -24,7 +25,6 @@ from conformdag.models import (
     SemanticResponse,
 )
 from conformdag.policy import load_policy_pack, policy_contract_hash
-from conformdag.roundtrip import RoundtripResult, run_fix_roundtrip
 from conformdag.ruff_adapter import RuffError
 from conformdag.scan import scan_repository
 

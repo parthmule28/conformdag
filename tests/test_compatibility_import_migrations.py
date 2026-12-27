@@ -15,10 +15,10 @@ EXPECTED_CANONICAL_IMPORTS: dict[str, dict[str, tuple[str, ...]]] = {
     "src/conformdag/agent/triage.py": {
         "conformdag.checks.registry": ("AUTOFIX_KINDS",),
     },
-    "src/conformdag/benchmark.py": {
+    "src/conformdag/benchmark/runner.py": {
         "conformdag.checks.evaluate": ("evaluate_deterministic",),
     },
-    "src/conformdag/benchmark_semantic.py": {
+    "src/conformdag/benchmark/semantic.py": {
         "conformdag.semantic.evaluator": ("SemanticProvider",),
     },
     "src/conformdag/cli/platform.py": {
@@ -88,7 +88,7 @@ EXPECTED_CANONICAL_IMPORTS: dict[str, dict[str, tuple[str, ...]]] = {
     "src/conformdag/policy/validation.py": {
         "conformdag.checks.evaluate": ("policy_configuration_issues",),
     },
-    "src/conformdag/roundtrip.py": {
+    "src/conformdag/benchmark/roundtrip.py": {
         "conformdag.checks.registry": ("AUTOFIX_KINDS",),
     },
     "src/conformdag/scan.py": {
