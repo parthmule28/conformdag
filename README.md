@@ -72,10 +72,12 @@ Scan any Airflow repository with the bundled **community** pack — no setup:
 
 ```bash
 uvx --from conformdag==1.0.0b1 conformdag scan \
-  --path /path/to/airflow/dags \
+  --path /path/to/airflow \
   --policy-pack community \
   --format terminal
 ```
+
+`--path` is the folder that holds `dags/`, not `dags/` itself.
 
 The command above uses `1.0.0b1`, which prints the scan summary but not individual findings.
 After `1.0.0b1`, terminal output lists up to 50 unsuppressed `ERROR`, `FAIL` and
@@ -97,7 +99,7 @@ Status counts (all findings, including suppressed): ERROR=0 FAIL=1 NEEDS_REVIEW=
 Fix findings — a dry run prints the diff and changes nothing:
 
 ```bash
-uvx --from conformdag==1.0.0b1 conformdag fix --path .
+uvx --from conformdag==1.0.0b1 conformdag fix --path /path/to/airflow --policy-pack community
 ```
 
 > **Do not use `fix --apply` in `1.0.0b1`.** It can write DAG files that Airflow

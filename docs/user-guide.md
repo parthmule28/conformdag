@@ -1,5 +1,7 @@
 # ConformDAG user guide
 
+This guide describes `main`. `1.0.0b1` on PyPI is older; differences are marked with "after `1.0.0b1`".
+
 ## Installation and setup
 
 Run the pinned public beta without installing it globally:
@@ -23,8 +25,11 @@ Initialize ConformDAG metadata in an Airflow repository:
 mise exec -- uvx --from conformdag==1.0.0b1 conformdag init
 ```
 
-This creates `conformdag.yaml`, a policy-pack scaffold, authoring standards, and an
-empty suppression file. Review and populate the policy pack before scanning.
+This creates `conformdag.yaml`, an empty policy pack in `policies/pack.yaml`, a standards document,
+an empty suppression file, and `conformdag-workspace.yaml`, which only the
+[platform](platform-deploy.md#configure) reads. Until you add policies to the pack, scan with the
+[community pack](#community-quickstart-pack): `scan` and `fix` use the empty pack unless you pass
+`--policy-pack`.
 
 After `1.0.0b1`, `init` also writes `.conformdag/.gitignore`. It keeps what ConformDAG generates in
 that folder out of Git; commit the suppression file. If your repository's `.gitignore` ignores the
@@ -91,7 +96,7 @@ organization-specific owner or tag rules:
 mise exec -- uvx --from conformdag==1.0.0b1 conformdag validate-policies --path community
 mise exec -- uvx --from conformdag==1.0.0b1 conformdag list-policies --path community
 mise exec -- uvx --from conformdag==1.0.0b1 conformdag scan \
-  --path /path/to/airflow-repo/dags \
+  --path /path/to/airflow-repo \
   --policy-pack community \
   --format terminal
 ```
@@ -231,6 +236,21 @@ policy ID. It requires a reason and expiry. Expired suppressions reopen findings
 duplicate or unmatched records are reported so stale exceptions remain auditable. A
 suppression does not change the policy contract or hide unrelated future findings.
 
+To add one, copy `policy_id` and `fingerprint` from `scan --format json` into
+`.conformdag/suppressions.yaml`. The [policy guide](policy-authoring.md#suppressions) has an example.
+
+## Baselines
+
+A baseline is an earlier report. With it, a pack can block only what is new:
+
+```bash
+conformdag scan --path . --format json --output baseline.json
+conformdag scan --path . --baseline baseline.json --format terminal
+```
+
+It has an effect only when the pack has a [quality gate](policy-authoring.md#quality-gates) with the
+rule `no-new-findings`. The community pack has no gates.
+
 ## Deterministic fixes
 
 `conformdag fix` proposes source patches for deterministic findings, verifies them by
@@ -239,6 +259,8 @@ re-scanning an isolated patched copy, and writes nothing unless `--apply` is pas
 ```bash
 mise exec -- uvx --from conformdag==1.0.0b1 conformdag fix --path .
 ```
+
+Pass the `--policy-pack` that you scan with, for example `--policy-pack community`.
 
 **Do not use `--apply` with `1.0.0b1`.** It can write DAG files that Airflow cannot load. The
 [README](../README.md#quick-start) says what to check if you ran it. This section describes `main`.
