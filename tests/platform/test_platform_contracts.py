@@ -80,13 +80,13 @@ def test_pack_route_family_registers_in_compatibility_order() -> None:
     manifest = [(route.path, tuple(sorted(route.methods or set[str]())), route.name) for route in routes]
     assert manifest == [
         ("/api/v1/packs", ("GET",), "_pack_list"),
-        ("/api/v1/packs/{pack_name}/policies", ("GET",), "_pack_policies"),
-        ("/api/v1/packs/{pack_name}/policies/{policy_id}", ("PUT",), "_pack_upsert_policy"),
-        ("/api/v1/packs/{pack_name}/policies/{policy_id}", ("DELETE",), "_pack_delete_policy"),
-        ("/api/v1/packs/{pack_name}/validate", ("POST",), "_pack_validate"),
-        ("/api/v1/packs/{pack_name}/gates", ("GET",), "_pack_gates"),
-        ("/api/v1/packs/{pack_name}/gates/{gate_id}", ("PUT",), "_pack_upsert_gate"),
-        ("/api/v1/packs/{pack_name}/gates/{gate_id}", ("DELETE",), "_pack_delete_gate"),
+        ("/api/v1/packs/{pack_name:path}/policies", ("GET",), "_pack_policies"),
+        ("/api/v1/packs/{pack_name:path}/policies/{policy_id}", ("PUT",), "_pack_upsert_policy"),
+        ("/api/v1/packs/{pack_name:path}/policies/{policy_id}", ("DELETE",), "_pack_delete_policy"),
+        ("/api/v1/packs/{pack_name:path}/validate", ("POST",), "_pack_validate"),
+        ("/api/v1/packs/{pack_name:path}/gates", ("GET",), "_pack_gates"),
+        ("/api/v1/packs/{pack_name:path}/gates/{gate_id}", ("PUT",), "_pack_upsert_gate"),
+        ("/api/v1/packs/{pack_name:path}/gates/{gate_id}", ("DELETE",), "_pack_delete_gate"),
     ]
 
 
@@ -118,21 +118,21 @@ def test_route_manifest_preserves_specific_and_fallback_order(client: TestClient
         ("/api/v1/overview", ("GET",), "overview"),
         ("/api/v1/repos/{repository_id}/trends", ("GET",), "repository_trends"),
         ("/api/v1/packs", ("GET",), "_pack_list"),
-        ("/api/v1/packs/{pack_name}/policies", ("GET",), "_pack_policies"),
+        ("/api/v1/packs/{pack_name:path}/policies", ("GET",), "_pack_policies"),
         (
-            "/api/v1/packs/{pack_name}/policies/{policy_id}",
+            "/api/v1/packs/{pack_name:path}/policies/{policy_id}",
             ("PUT",),
             "_pack_upsert_policy",
         ),
         (
-            "/api/v1/packs/{pack_name}/policies/{policy_id}",
+            "/api/v1/packs/{pack_name:path}/policies/{policy_id}",
             ("DELETE",),
             "_pack_delete_policy",
         ),
-        ("/api/v1/packs/{pack_name}/validate", ("POST",), "_pack_validate"),
-        ("/api/v1/packs/{pack_name}/gates", ("GET",), "_pack_gates"),
-        ("/api/v1/packs/{pack_name}/gates/{gate_id}", ("PUT",), "_pack_upsert_gate"),
-        ("/api/v1/packs/{pack_name}/gates/{gate_id}", ("DELETE",), "_pack_delete_gate"),
+        ("/api/v1/packs/{pack_name:path}/validate", ("POST",), "_pack_validate"),
+        ("/api/v1/packs/{pack_name:path}/gates", ("GET",), "_pack_gates"),
+        ("/api/v1/packs/{pack_name:path}/gates/{gate_id}", ("PUT",), "_pack_upsert_gate"),
+        ("/api/v1/packs/{pack_name:path}/gates/{gate_id}", ("DELETE",), "_pack_delete_gate"),
         ("/api", fallback_methods, "_api_fallback"),
         ("/api/{rest:path}", fallback_methods, "_api_fallback"),
     ]

@@ -42,6 +42,39 @@ def test_agent_run_says_when_there_is_nothing_to_fix(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    ("outcome", "exit_code", "lines"),
+    [
+        pytest.param(
+            AgentOutcome(changed=True, diff="diff", pull_request_url="https://example.invalid/pr/1"),
+            0,
+            ["pull request: https://example.invalid/pr/1"],
+            id="pull_request",
+        ),
+        pytest.param(
+            AgentOutcome(changed=True, diff="diff", blocked=True),
+            1,
+            ["pull request blocked by verifier verdict"],
+            id="blocked",
+        ),
+    ],
+)
+def test_agent_run_ends_with_what_was_not_checked(
+    tmp_path: Path, outcome: AgentOutcome, exit_code: int, lines: list[str]
+) -> None:
+    outcome.not_checked = ["dags/a.py [PARSE_ERROR]", "[RUFF_UNAVAILABLE]"]
+
+    with patch("conformdag.agent.run_agent_pipeline", return_value=outcome):
+        result = CliRunner().invoke(app, ["agent", "run", "--path", str(tmp_path), "--no-verifier"])
+
+    assert result.exit_code == exit_code
+    assert result.stderr.splitlines() == [
+        *lines,
+        "agent run: the scan is incomplete; not checked: dags/a.py [PARSE_ERROR], [RUFF_UNAVAILABLE]; "
+        "run conformdag scan for details",
+    ]
+
+
+@pytest.mark.parametrize(
     ("flags", "verifier_type", "client_type"),
     [
         pytest.param([], Verifier, type(None), id="default"),

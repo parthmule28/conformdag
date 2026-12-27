@@ -26,6 +26,10 @@ mise exec -- uvx --from conformdag==1.0.0b1 conformdag init
 This creates `conformdag.yaml`, a policy-pack scaffold, authoring standards, and an
 empty suppression file. Review and populate the policy pack before scanning.
 
+After `1.0.0b1`, `init` also writes `.conformdag/.gitignore`. It keeps what ConformDAG generates in
+that folder out of Git; commit the suppression file. If your repository's `.gitignore` ignores the
+whole `.conformdag/` folder, remove that entry, or Git skips the suppression file too.
+
 ## Local product demo
 
 From a source checkout, run the entire product with realistic seeded data. It
@@ -96,6 +100,25 @@ The alias `community` (also accepted as `builtin:community`) resolves to the pol
 shipped inside the ConformDAG package. Use `policies/pack.yaml` when authoring an
 organizational contract in your own repository.
 
+### Pull a pack from Git
+
+```bash
+conformdag pack pull git@github.com:acme/airflow-policies.git
+```
+
+The copy goes to `.conformdag/packs/<name>/`, with the commit it came from, and the command prints
+the path to give to `scan --policy-pack`. Pull again to update it.
+
+In releases after `1.0.0b1`, the stored source has no user name, password or query from the URL. An
+SSH address keeps its user name, as in `ssh://git@host/org/repo`. If you pull again from the stored
+source, Git asks for credentials in its usual way.
+
+A URL with a password or token works, but the password is then on the command line. These are better
+ways to log in:
+
+- a [Git credential helper](https://git-scm.com/docs/gitcredentials), for HTTPS;
+- an SSH key, with a `git@host:org/repo` or `ssh://git@host/org/repo` address.
+
 ## Configuration precedence
 
 Configuration resolves in this order:
@@ -129,6 +152,22 @@ mise exec -- uvx --from conformdag==1.0.0b1 conformdag scan --path . --format sa
 mise exec -- uvx --from conformdag==1.0.0b1 conformdag scan --path . --format html --output report.html
 ```
 
+The terminal command above uses `1.0.0b1`, which prints scan metadata but not individual
+findings. After `1.0.0b1`, terminal output lists up to 50 unsuppressed `ERROR`, `FAIL` and
+`NEEDS_REVIEW` findings, grouped by file. `[BLOCKING]` marks findings that would block a scan
+without a quality gate, and those findings take priority when the list is limited. A configured
+gate can change the overall scan outcome. If any findings are omitted, use `--format json` to
+see all of them. The final status counts include suppressed findings, whose details are not listed.
+This output excerpt comes from a copy of `examples/sample-repository` with its task timeout
+set to two days:
+
+```text
+Findings needing action: 1
+  dags/valid_example.py
+    line 18 | FAIL | high | COM-DET-001 [BLOCKING] | task start effective timeout=172800.0 seconds
+Status counts (all findings, including suppressed): ERROR=0 FAIL=1 NEEDS_REVIEW=0 PASS=1 NOT_APPLICABLE=0 SKIPPED=0; suppressed=0
+```
+
 Use `--no-evidence` when a rendered artifact must exclude source excerpts. Generated
 reports should be treated as potentially sensitive even though credential-like values
 are redacted.
@@ -141,12 +180,42 @@ with `\n` line ends, encoded as UTF-8.
 
 Ruff reads only UTF-8. When a `ruff-air` policy meets a file in another encoding, the scan
 reports `RUFF_UNAVAILABLE`, has no Ruff findings for any file and is incomplete (exit 3).
-The message does not name the file; convert such files to UTF-8. If the rules of a
-`ruff-air` policy select `E902` (`E902`, `E9` or `E`), there is no `RUFF_UNAVAILABLE`: that
-policy gets an `E902` finding for the file, and no Ruff rule of any policy checks the file.
+The message names each file Ruff could not read, relative to the repository, and why; convert
+those in another encoding to UTF-8. Any other Ruff failure, such as a rule it does not know, a
+crash or a timeout, reports the same code with what Ruff said, shortened and with credentials
+redacted. If the rules of a `ruff-air` policy select `E902` (`E902`, `E9` or `E`), there is no
+`RUFF_UNAVAILABLE` for a file Ruff cannot read: that policy gets an `E902` finding for it, and
+no Ruff rule of any policy checks it.
 
 Exit codes are `0` for a complete successful run, `1` for a complete blocking policy
 failure, `2` for invalid input/configuration, and `3` for an incomplete or failed phase.
+
+### What a scan could not check
+
+A report lists under `issues` what the scan could not check, and suppressions that did not apply.
+Each issue has a code, a message and, when it is about one file, a path. A fatal issue, such as
+`PARSE_ERROR`, leaves the scan incomplete (exit 3), so do not read its findings as a pass. A
+non-fatal issue, such as `SETTINGS_NOT_CHECKED`, does not change the exit code.
+`EVALUATION_ERROR` only counts the findings it is about. The `ERROR` findings in the JSON, SARIF
+or HTML report name the files.
+
+After `1.0.0b1`, every format shows the issues, and the message of a `PARSE_ERROR` ends with the
+line when the parser gives one. With `--format terminal`, the report names the fatal issues. The
+other formats also print them on stderr before the summary line, as
+`fatal: <path> [<code>] <message>`, so a log shows them when the report goes to a file.
+
+- Terminal: under `Why the scan is incomplete` and `Other issues`. Every fatal issue is listed. Of
+  each non-fatal code, the first 20 are listed and the rest are counted.
+- HTML: tables above the findings.
+- SARIF: `executionSuccessful` and `toolExecutionNotifications` in the run's `invocations`. A fatal
+  issue has level `error`, a non-fatal one `warning`. GitHub code scanning does not show them.
+
+GitHub code scanning does not process the SARIF file of an incomplete scan, which has
+`executionSuccessful: false`. The upload ends in the processing error "unsuccessful execution", so
+the findings of that scan do not appear there, and `github/codeql-action/upload-sarif` fails its
+step. To upload results, clear the fatal issues, for example by fixing the file that cannot be
+checked or excluding it with `scan.exclude` in `conformdag.yaml`. The ConformDAG GitHub Action
+stops after exit 3 and does not upload.
 
 ## Suppressions
 
@@ -258,6 +327,9 @@ semantic:
 The cache path must be inside the repository. A file there that is not a cache is left unchanged,
 and the review runs without saving its answers.
 
+A cached answer is reused only for the same server, model, policy, context and settings. The server
+is the scheme, host, port and path of the base URL; its user, password and query are not part of it.
+
 Inject the key into only the child process. With Infisical, for example:
 
 ```bash
@@ -297,6 +369,14 @@ compatibility profile but excluded before publication because it reached upstrea
 life and would weaken the beta's security/update maintenance boundary. Docker and the
 selected image are trusted dependencies, so this boundary is not a perfect sandbox. A
 custom runtime image is unsupported and must be pinned by digest in `--runtime-image`.
+
+The container may run for `runtime.timeout_seconds` from `conformdag.yaml`, 300 seconds by
+default. At that limit, or when you press Ctrl-C, ConformDAG stops and removes the container that
+it started, and no other one. After a timeout the scan is incomplete (exit 3), and the
+`RUNTIME_EXECUTION_ERROR` issue in the JSON report gives the number of seconds. If the container
+may still exist, standard error names it and gives the command that removes it; after a timeout
+the issue does too. Ending ConformDAG in another way, for example with `kill`, can leave the
+container running.
 
 ## Benchmarks and local gates
 
@@ -347,6 +427,10 @@ Configure through namespaced environment variables:
 request lists the same findings. A finding that could be fixed but was refused or held back is
 printed with the `manual` lines, with the reason.
 
+`agent run: nothing to fix` is printed only after a complete scan. When the first scan could not
+check everything, for example because a file does not parse, the last line says that the scan is
+incomplete and names the files. This does not change the exit code.
+
 The pull request targets `main`. `--open-pr` pushes the branch with your own Git
 credentials and opens the pull request with the token, which is meant to be a
 GitHub App installation token with `pull_requests: write`. There is no merge,
@@ -362,10 +446,20 @@ mise exec -- uvx --from conformdag==1.0.0b1 conformdag agent run --path . --open
 
 Safety properties: every mechanical patch comes from the deterministic codemod
 registry; a PR holds only patches that the re-scan verified and, unless you pass
-`--no-verifier`, needs the verifier's approval; diff content is credential-redacted and
-delimited as untrusted evidence before a model call; a patch that is too long to show in
-full is marked as cut off; a cached verdict is used only for the same patch and the same
-evidence.
+`--no-verifier`, needs the verifier's approval.
+
+The verifier is sent the result of the re-scan, the fixed findings and the patch,
+credential-redacted and delimited as untrusted evidence. At most 20 findings are listed, one
+line each, with a count of the rest. File names, explanations and patch lines cannot contain
+the delimiters or pass for a line of the evidence itself. A patch that is too long to show in
+full is marked as cut off.
+
+Verdicts are cached in `$XDG_CACHE_HOME/conformdag/agent-verdicts.json`, by default
+`~/.cache/conformdag/agent-verdicts.json`, never in the scanned repository. A relative
+`XDG_CACHE_HOME` is ignored. A cached verdict is used only for the same patch, evidence, model
+and endpoint (scheme, host, port and path). The file holds verdicts and their redacted reasons,
+and only you can read it; delete it to ask the model again. Without a home directory, or when
+the file cannot be written, the run works without a cache.
 
 `conformdag agent policy-review` aggregates scan reports on disk into a
 governance proposal (fail rates, suppression rates, stale suppressions) for the
@@ -404,7 +498,7 @@ the stable `/api/v1` contract, and the single-admin authentication posture.
   assigned to the name. A finding on it is left for you to fix.
 - The report has a `SETTINGS_NOT_CHECKED` issue for a DAG or task with such a setting, with a
   part of `default_args` or `**` that cannot be read, or with a `catchup` that cannot. The
-  issue does not change the exit code.
+  issue does not change the exit code. See [what a scan could not check](#what-a-scan-could-not-check).
 - An unresolved retry or timeout setting is reported as an error and leaves the scan
   incomplete.
 - Changes to `dag.default_args` or `dag.tags` after the DAG is made are not followed.

@@ -56,8 +56,8 @@ A default scan parses source and needs no network. Everything else in this table
 
 Runtime analysis runs repository code. The container limits reduce what hostile code can do; they
 are not a guarantee. `runtime.network_enabled` does not open the network. Fetching the image does
-use it. When the time limit passes, ConformDAG ends the `docker` client but does not stop the
-container, so a hung import keeps running until you remove it.
+use it. When the time limit passes or you press Ctrl-C, ConformDAG stops and removes the container.
+Ending ConformDAG in another way can leave the container running.
 
 ### Semantic review
 
@@ -71,8 +71,13 @@ answers, not prompts or raw responses. A file that is not a cache is never repla
 `agent run` writes its fixes into the working tree even without `--open-pr`, and they stay there
 when the verifier rejects them. With `--open-pr` it switches to a `conformdag/fix…` branch, commits
 only the verified content, pushes with your Git credentials and opens the pull request with
-`CONFORMDAG_GITHUB_TOKEN`. It does not publish a file that had uncommitted changes. The verifier
-receives the redacted diff at `CONFORMDAG_AGENT_BASE_URL`, which is not required to use HTTPS.
+`CONFORMDAG_GITHUB_TOKEN`. It does not publish a file that had uncommitted changes.
+
+The verifier at `CONFORMDAG_AGENT_BASE_URL`, which is not required to use HTTPS, receives the
+redacted diff, a redacted line for each of up to 20 fixed findings and the result of the re-scan,
+delimited as untrusted data. Repository text cannot contain the delimiters. Its verdicts are cached
+in your [user cache directory](user-guide.md#agentic-fix-loop), not in the scanned repository, in a
+file that only you can read.
 
 ## Secrets and redaction
 
@@ -80,12 +85,16 @@ receives the redacted diff at `CONFORMDAG_AGENT_BASE_URL`, which is not required
   `CONFORMDAG_MODEL_API_KEY`.
 - The platform token is `CONFORMDAG_PLATFORM_TOKEN`. The database password comes in
   `CONFORMDAG_PLATFORM_DSN` or in libpq variables.
-- `pack pull` stores the source URL, with any password in it, in plain text under
-  `.conformdag/packs/`. Use a Git credential helper instead.
+- `pack pull` stores the source under `.conformdag/packs/` without the user name, password or query
+  of its URL. An SSH address keeps its user name. Git may still pass a password from the URL to your
+  credential helper, which can save it.
 - One redactor, `conformdag.security.redaction`, covers finding evidence and explanations, CLI
   errors, [platform logs](observability.md), stored scan errors and everything sent to a model. It
-  masks values assigned to names such as `password`, `token`, `secret` or `api_key`, bearer tokens
-  and passwords in URLs. It matches patterns: a secret in another shape passes through.
+  masks bearer tokens, passwords in URLs, and the value that comes with a name such as `password`,
+  `token`, `secret` or `api_key`: assigned to it, compared with it, in a dictionary, after a type
+  annotation, as a command line option, or as the next argument of a call. It matches patterns: a
+  secret in another shape passes through, for example the later items of a list of tokens or a value
+  under a name such as `pwd`.
 - Evidence is cut to 240 characters.
 
 ## Platform

@@ -17,7 +17,7 @@ from sqlalchemy import inspect, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
-from conformdag.platform.domain import ScanStatus
+from conformdag.platform.domain import TERMINAL_SCAN_STATUSES, ScanStatus
 from conformdag.platform.logging import install_json_logging, log_event, stopwatch
 from conformdag.platform.persistence.models import ScanRow
 from conformdag.platform.persistence.retention import prune_scan_artifact, retention_target_scan_ids
@@ -285,6 +285,13 @@ def run_worker_once(session_factory: sessionmaker[Session], dsn: str, settings: 
             else:
                 status = final.status
                 _apply_retention(session, final.repository_id, settings)
+        # The heartbeat is also refused once another writer has ended the scan, so report their result. Only a
+        # failed scan stores a reason of its own: a cancelled one can still hold an earlier attempt's.
+        if outcome.error == _LOST_RUNNER_ERROR and status in TERMINAL_SCAN_STATUSES:
+            error = None
+            if status == ScanStatus.FAILED:
+                with suppress(SQLAlchemyError):
+                    error = session.scalar(select(ScanRow.error).where(ScanRow.id == scan_id))
     log_event(
         logger,
         "scan_finished",
