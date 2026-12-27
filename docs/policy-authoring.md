@@ -14,8 +14,9 @@ conformdag() { uv run --project /path/to/conformdag conformdag "$@"; }
 conformdag init
 ```
 
-`init` creates `conformdag.yaml`, `policies/pack.yaml`, `standards/dag-authoring.md` and
-`.conformdag/suppressions.yaml`. It skips files that already exist.
+`init` creates `conformdag.yaml`, `conformdag-workspace.yaml`, `policies/pack.yaml`,
+`standards/dag-authoring.md`, `.conformdag/suppressions.yaml` and `.conformdag/.gitignore`. It
+skips files that already exist.
 
 ## Example
 
@@ -119,7 +120,9 @@ SHA-256 of the whole document, which `policy hash` prints. Otherwise validation 
 
 ## Checks
 
-List one check per policy.
+List one check per policy. A name that is not in this table, or a check with another
+`configuration.kind`, stops the pack from loading, and the message says what to write
+(see [packs written for `1.0.0b1`](compatibility.md#policy-packs-written-for-100b1)).
 
 | Check | `configuration.kind` | Reports |
 | --- | --- | --- |

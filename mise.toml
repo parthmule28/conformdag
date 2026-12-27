@@ -49,7 +49,7 @@ description = "Repeat the PostgreSQL concurrency scenarios against the guarded t
 run = "uv run pytest -m stress"
 
 [tasks."test:runtime"]
-description = "Run Docker/Airflow runtime tests"
+description = "Run the tests of the Docker runtime boundary, with Docker faked"
 run = "uv run pytest -m runtime"
 
 [tasks."test:runtime-smoke"]
