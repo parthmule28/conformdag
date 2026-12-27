@@ -71,6 +71,8 @@ def agent_run(
         last.append("run conformdag scan for details")
     if last:
         typer.echo(f"agent run: {'; '.join(last)}", err=True)
+    if outcome.not_checked:
+        raise typer.Exit(code=ExitCode.INCOMPLETE)
     if outcome.blocked:
         raise typer.Exit(code=ExitCode.COMMAND_FAILURE)
 

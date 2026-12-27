@@ -4,6 +4,7 @@ from pathlib import Path
 
 import typer
 
+from conformdag.application import ExecutionOutcome, classify_report
 from conformdag.fixing import run_fix
 from conformdag.policy import PolicyValidationError, resolve_policy_pack_path
 
@@ -66,5 +67,7 @@ def fix(
         f"{len(outcome.residuals)} residual",
         err=True,
     )
+    if classify_report(outcome.initial_report) is ExecutionOutcome.INCOMPLETE:
+        raise typer.Exit(code=ExitCode.INCOMPLETE)
     if apply and outcome.residuals:
         raise typer.Exit(code=ExitCode.COMMAND_FAILURE)

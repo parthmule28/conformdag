@@ -271,3 +271,10 @@ If you upload the file yourself, for example with `github/codeql-action/upload-s
 that cannot be checked, or exclude it with `scan.exclude` in `conformdag.yaml`. The ConformDAG
 GitHub Action stops after exit 3 and does not upload, as before. See
 [what a scan could not check](user-guide.md#what-a-scan-could-not-check).
+
+### Incomplete fix and agent runs
+
+After `1.0.0b1`, `fix` and `agent run` exit with `3` when the scan is incomplete. Verified patches
+are still printed by `fix` and may still be applied by `fix --apply` or `agent run`. A CI job that
+has to continue must accept exit code `3` explicitly; it must not treat the incomplete scan as
+complete.

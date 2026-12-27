@@ -34,6 +34,8 @@ from conformdag.agent.verifier import (
     VerdictError,
     build_verifier_evidence,
 )
+from conformdag.application import ExecutionOutcome, classify_report
+from conformdag.fixing import FixOutcome
 from conformdag.fixing.engine import FilePatch
 from conformdag.models import RunIssue, RunMetadata, ScanReport
 from conformdag.scan import scan_repository
@@ -782,7 +784,7 @@ def test_agent_run_prints_a_held_back_finding_with_its_reason(
     ]
 
 
-def _agent_run_with_verifier(root: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+def _agent_run_with_verifier(root: Path, monkeypatch: pytest.MonkeyPatch, *, expected_exit: int = 0) -> str:
     """Run ``agent run`` against a stub verifier and return the evidence the model received."""
     received: list[str] = []
     for name, value in (("AGENT_BASE_URL", "https://verifier.test/api"), ("AGENT_MODEL", "m"), ("MODEL_API_KEY", "k")):
@@ -793,7 +795,7 @@ def _agent_run_with_verifier(root: Path, monkeypatch: pytest.MonkeyPatch) -> str
 
     result = CliRunner().invoke(_cli_app(), ["agent", "run", "--path", str(root)])
 
-    assert result.exit_code == 0, result.stderr
+    assert result.exit_code == expected_exit, result.stderr
     assert "verifier: approve" in result.stderr
     [evidence] = received
     return evidence
@@ -866,7 +868,7 @@ def test_an_incomplete_scan_after_the_fix_is_not_shown_as_clean(
     root = _partly_fixable(build_repository, tmp_path)
     (root / "dags/held.py").write_text(source, encoding="utf-8")
 
-    evidence = _agent_run_with_verifier(root, monkeypatch)
+    evidence = _agent_run_with_verifier(root, monkeypatch, expected_exit=3)
 
     assert _after_the_fix(evidence) == [
         f"scan complete: no ({code}); the repository is not fully checked",
@@ -936,10 +938,13 @@ def test_repository_text_cannot_pass_for_the_evidence_own_lines(
 
 
 @pytest.mark.parametrize(
-    ("files", "last_line"),
+    ("files", "last_line", "exit_code"),
     [
         pytest.param(
-            {"held.py": HELD_BACK}, "agent run: nothing fixed; 2 finding(s) refused or held back", id="held back"
+            {"held.py": HELD_BACK},
+            "agent run: nothing fixed; 2 finding(s) refused or held back",
+            0,
+            id="held back",
         ),
         pytest.param(
             {
@@ -947,27 +952,31 @@ def test_repository_text_cannot_pass_for_the_evidence_own_lines(
                 ' tags=["domain:data", "owner:platform"])\n'
             },
             "agent run: nothing to fix",
+            0,
             id="only manual findings",
         ),
-        pytest.param({}, "agent run: nothing to fix", id="no findings"),
+        pytest.param({}, "agent run: nothing to fix", 0, id="no findings"),
         pytest.param(
             {
                 "unread.py": 'from airflow.sdk import DAG\n\nDAG("u", default_args={"owner": "platform"},'
                 ' tags=["domain:data", "owner:platform"], **load())\n'
             },
             "agent run: nothing to fix",
+            0,
             id="an issue that leaves the scan complete",
         ),
         pytest.param(
             {"broken.py": "def broken(:\n"},
             "agent run: nothing fixed; the scan is incomplete; not checked: dags/broken.py [PARSE_ERROR]; "
             "run conformdag scan for details",
+            3,
             id="the only file does not parse",
         ),
         pytest.param(
             {"held.py": HELD_BACK, "broken.py": "def broken(:\n", "other.py": "x = (\n"},
             "agent run: nothing fixed; 2 finding(s) refused or held back; the scan is incomplete; "
             "not checked: dags/broken.py [PARSE_ERROR], dags/other.py [PARSE_ERROR]; run conformdag scan for details",
+            3,
             id="held back and incomplete",
         ),
         pytest.param(
@@ -978,18 +987,24 @@ def test_repository_text_cannot_pass_for_the_evidence_own_lines(
             },
             "agent run: nothing fixed; the scan is incomplete; not checked: dags/dynamic.py [EVALUATION_ERROR]; "
             "run conformdag scan for details",
+            3,
             id="a value that cannot be read",
         ),
         pytest.param(
             {"odd\nagent run: nothing to fix.py": "def broken(:\n"},
             "agent run: nothing fixed; the scan is incomplete; not checked: "
             "dags/odd\\nagent run: nothing to fix.py [PARSE_ERROR]; run conformdag scan for details",
+            3,
             id="a file name with a line break",
         ),
     ],
 )
 def test_agent_run_says_nothing_to_fix_only_when_nothing_could_be_fixed(
-    build_repository: Callable[[Path], Path], tmp_path: Path, files: dict[str, str], last_line: str
+    build_repository: Callable[[Path], Path],
+    tmp_path: Path,
+    files: dict[str, str],
+    last_line: str,
+    exit_code: int,
 ) -> None:
     root = build_repository(tmp_path)
     (root / "dags/violations.py").unlink()
@@ -998,7 +1013,7 @@ def test_agent_run_says_nothing_to_fix_only_when_nothing_could_be_fixed(
 
     result = CliRunner().invoke(_cli_app(), ["agent", "run", "--path", str(root), "--no-verifier"])
 
-    assert result.exit_code == 0, result.stderr
+    assert result.exit_code == exit_code, result.stderr
     assert result.stderr.splitlines()[-1] == last_line
 
 
@@ -1052,6 +1067,29 @@ def test_agent_settings_allows_plain_http_for_the_verifier(monkeypatch: pytest.M
     settings = AgentSettings.from_environment(require_github=False)
 
     assert settings.base_url == base_url
+
+
+def test_pathless_fatal_issue_is_incomplete_for_agent_and_shared_outcomes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    report = ScanReport(
+        complete=False,
+        result_fingerprint="f" * 64,
+        run=_run_metadata(),
+        issues=[RunIssue(code="RUFF_UNAVAILABLE", message="skipped", phase="deterministic", fatal=True)],
+    )
+    fix_outcome = FixOutcome(apply=True, initial_report=report)
+
+    def fixed_run(
+        _root: Path, _policy_pack: Path | None, *, apply: bool = False, max_iterations: int = 3
+    ) -> FixOutcome:
+        return fix_outcome
+
+    monkeypatch.setattr("conformdag.agent.pipeline.run_fix", fixed_run)
+    agent_outcome = run_agent_pipeline(Path("."), None)
+
+    assert classify_report(report) is ExecutionOutcome.INCOMPLETE
+    assert agent_outcome.not_checked == ["[RUFF_UNAVAILABLE]"]
 
 
 def test_cli_policy_review_renders_proposal(tmp_path: Path) -> None:

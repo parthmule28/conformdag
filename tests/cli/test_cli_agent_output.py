@@ -1,6 +1,7 @@
 """What the agent commands print, and which services `agent run` builds."""
 
 from pathlib import Path
+from typing import Literal
 from unittest.mock import patch
 
 import pytest
@@ -42,36 +43,98 @@ def test_agent_run_says_when_there_is_nothing_to_fix(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("outcome", "exit_code", "lines"),
+    ("verdict_kind", "incomplete", "exit_code", "lines"),
     [
         pytest.param(
-            AgentOutcome(changed=True, diff="diff", pull_request_url="https://example.invalid/pr/1"),
+            "approve",
+            False,
             0,
-            ["pull request: https://example.invalid/pr/1"],
-            id="pull_request",
+            [
+                "verifier: approve (no-semantic-change)",
+                "pull request: https://example.invalid/pr/1",
+            ],
+            id="complete-approved",
         ),
         pytest.param(
-            AgentOutcome(changed=True, diff="diff", blocked=True),
+            "approve",
+            True,
+            3,
+            [
+                "verifier: approve (no-semantic-change)",
+                "pull request: https://example.invalid/pr/1",
+                "agent run: the scan is incomplete; not checked: [RUFF_UNAVAILABLE]; run conformdag scan for details",
+            ],
+            id="incomplete-approved",
+        ),
+        pytest.param(
+            "reject",
+            False,
             1,
-            ["pull request blocked by verifier verdict"],
-            id="blocked",
+            ["verifier: reject (behavior-change-suspected)", "pull request blocked by verifier verdict"],
+            id="complete-rejected",
+        ),
+        pytest.param(
+            "reject",
+            True,
+            3,
+            [
+                "verifier: reject (behavior-change-suspected)",
+                "pull request blocked by verifier verdict",
+                "agent run: the scan is incomplete; not checked: [RUFF_UNAVAILABLE]; run conformdag scan for details",
+            ],
+            id="incomplete-rejected",
+        ),
+        pytest.param(
+            "escalate",
+            False,
+            1,
+            ["verifier: escalate (other)", "pull request blocked by verifier verdict"],
+            id="complete-escalated",
+        ),
+        pytest.param(
+            "escalate",
+            True,
+            3,
+            [
+                "verifier: escalate (other)",
+                "pull request blocked by verifier verdict",
+                "agent run: the scan is incomplete; not checked: [RUFF_UNAVAILABLE]; run conformdag scan for details",
+            ],
+            id="incomplete-escalated",
         ),
     ],
 )
-def test_agent_run_ends_with_what_was_not_checked(
-    tmp_path: Path, outcome: AgentOutcome, exit_code: int, lines: list[str]
+def test_agent_run_exit_code_prefers_incompleteness_to_a_verifier_block(
+    tmp_path: Path,
+    verdict_kind: Literal["approve", "reject", "escalate"],
+    incomplete: bool,
+    exit_code: int,
+    lines: list[str],
 ) -> None:
-    outcome.not_checked = ["dags/a.py [PARSE_ERROR]", "[RUFF_UNAVAILABLE]"]
+    blocked = verdict_kind in {"reject", "escalate"}
+    if verdict_kind == "approve":
+        reason_code: Literal[
+            "behavior-change-suspected", "incomplete-fix", "scope-creep", "no-semantic-change", "other"
+        ] = "no-semantic-change"
+    elif verdict_kind == "reject":
+        reason_code = "behavior-change-suspected"
+    else:
+        reason_code = "other"
+    outcome = AgentOutcome(
+        changed=True,
+        diff="diff",
+        blocked=blocked,
+        pull_request_url=None if blocked else "https://example.invalid/pr/1",
+        verdict=Verdict(verdict=verdict_kind, reason_code=reason_code, confidence="high"),
+    )
+    if incomplete:
+        outcome.not_checked = ["[RUFF_UNAVAILABLE]"]
 
     with patch("conformdag.agent.run_agent_pipeline", return_value=outcome):
         result = CliRunner().invoke(app, ["agent", "run", "--path", str(tmp_path), "--no-verifier"])
 
     assert result.exit_code == exit_code
-    assert result.stderr.splitlines() == [
-        *lines,
-        "agent run: the scan is incomplete; not checked: dags/a.py [PARSE_ERROR], [RUFF_UNAVAILABLE]; "
-        "run conformdag scan for details",
-    ]
+    assert result.stderr.splitlines() == lines
 
 
 @pytest.mark.parametrize(

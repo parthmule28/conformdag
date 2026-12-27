@@ -11,6 +11,8 @@ from cli_test_support import application_report as _application_report
 from typer.testing import CliRunner
 
 from conformdag.cli import app
+from conformdag.fixing import FixOutcome, ResidualFailure
+from conformdag.models import RunIssue
 
 
 def test_agent_run_preserves_blocked_verifier_as_cli_failure(tmp_path: Path) -> None:
@@ -109,21 +111,85 @@ def test_fix_dry_run_with_residuals_keeps_sources_and_exits_zero(
     assert {path: path.read_bytes() for path in before} == before
 
 
+@pytest.mark.parametrize(
+    ("complete", "residual", "apply", "exit_code"),
+    [
+        pytest.param(True, False, False, 0, id="complete-dry-run-clean"),
+        pytest.param(True, False, True, 0, id="complete-apply-clean"),
+        pytest.param(True, True, False, 0, id="complete-dry-run-residual"),
+        pytest.param(True, True, True, 1, id="complete-apply-residual"),
+        pytest.param(False, False, False, 3, id="incomplete-dry-run-clean"),
+        pytest.param(False, False, True, 3, id="incomplete-apply-clean"),
+        pytest.param(False, True, False, 3, id="incomplete-dry-run-residual"),
+        pytest.param(False, True, True, 3, id="incomplete-apply-residual"),
+    ],
+)
+def test_fix_exit_code_uses_the_initial_scan_and_incomplete_wins(
+    tmp_path: Path,
+    complete: bool,
+    residual: bool,
+    apply: bool,
+    exit_code: int,
+) -> None:
+    report = _application_report()
+    if not complete:
+        report = report.model_copy(
+            update={
+                "complete": False,
+                "issues": [RunIssue(code="RUFF_UNAVAILABLE", message="skipped", phase="deterministic", fatal=True)],
+            }
+        )
+    failures = (
+        [ResidualFailure(policy_id="AIR-DET-002", path="dags/a.py", fix_kind="required-tags", iterations=1)]
+        if residual
+        else []
+    )
+    outcome = FixOutcome(apply=apply, initial_report=report, residuals=failures)
+    arguments = ["fix", "--path", str(tmp_path)]
+    if apply:
+        arguments.append("--apply")
+
+    with patch("conformdag.cli.fix.run_fix", return_value=outcome):
+        result = CliRunner().invoke(app, arguments)
+
+    assert result.exit_code == exit_code
+    expected_lines: list[str] = []
+    if not complete:
+        expected_lines.append("not checked: [RUFF_UNAVAILABLE] run conformdag scan for details")
+    if residual:
+        expected_lines.append("residual: AIR-DET-002 dags/a.py [required-tags] unresolved after 1 iteration(s)")
+    expected_lines.append(
+        f"fix {'applied' if apply else 'dry-run'}: 0 verified patch(es), 0 proposed-only, "
+        f"0 not fixable, {int(residual)} residual"
+    )
+    assert result.stderr.splitlines() == expected_lines
+    assert result.stdout == ""
+
+
+@pytest.mark.parametrize("apply", [False, True], ids=["dry-run", "apply"])
 def test_fix_reports_an_invalid_utf8_dag_name_without_a_raw_error(
-    tmp_path: Path, build_repository: Callable[[Path], Path]
+    tmp_path: Path, build_repository: Callable[[Path], Path], apply: bool
 ) -> None:
     root = build_repository(tmp_path / "repo")
     invalid = root / "dags" / os.fsdecode(b"caf\xe9.py")
+    source = root / "dags/violations.py"
+    before = source.read_bytes()
     try:
         invalid.write_bytes(b"value = 1\n")
     except OSError as exc:
         pytest.skip(f"file system does not support invalid UTF-8 path names: {exc}")
 
-    result = CliRunner().invoke(app, ["fix", "--path", str(root), "--policy-pack", str(root / "policies/pack.yaml")])
+    arguments = ["fix", "--path", str(root), "--policy-pack", str(root / "policies/pack.yaml")]
+    if apply:
+        arguments.append("--apply")
+    result = CliRunner().invoke(app, arguments)
 
-    assert result.exit_code == 0, result.exception or result.stderr
+    assert result.exit_code == 3, result.exception or result.stderr
     assert r"dags/caf\xe9.py [INVALID_PATH_ENCODING]" in result.stderr
     assert "is not valid UTF-8" not in result.stderr
+    assert "--- a/dags/violations.py" in result.stdout
+    assert ("fix applied:" if apply else "fix dry-run:") in result.stderr
+    assert (source.read_bytes() != before) is apply
 
 
 def test_agent_run_handles_an_invalid_utf8_dag_name_without_verifier(
@@ -131,6 +197,8 @@ def test_agent_run_handles_an_invalid_utf8_dag_name_without_verifier(
 ) -> None:
     root = build_repository(tmp_path / "repo")
     invalid = root / "dags" / os.fsdecode(b"caf\xe9.py")
+    source = root / "dags/violations.py"
+    before = source.read_bytes()
     try:
         invalid.write_bytes(b"value = 1\n")
     except OSError as exc:
@@ -138,6 +206,7 @@ def test_agent_run_handles_an_invalid_utf8_dag_name_without_verifier(
 
     result = CliRunner().invoke(app, ["agent", "run", "--path", str(root), "--no-verifier"])
 
-    assert result.exit_code == 0, result.exception or result.stderr
+    assert result.exit_code == 3, result.exception or result.stderr
     assert r"dags/caf\xe9.py [INVALID_PATH_ENCODING]" in result.stderr
     assert "PydanticSerializationError" not in (result.stdout + result.stderr)
+    assert source.read_bytes() != before
