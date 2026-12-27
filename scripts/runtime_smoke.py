@@ -21,8 +21,8 @@ from ruamel.yaml import YAML
 from conformdag.benchmark import BenchmarkCase, BenchmarkManifest
 from conformdag.fixing import run_fix
 from conformdag.models import AirflowProfile, RuntimeManifest
-from conformdag.platform.demo import CONFORMING_DAG, VIOLATING_DAG
 from conformdag.runtime import DockerRunner, RuntimePhaseError
+from devtools.demo import CONFORMING_DAG, VIOLATING_DAG
 
 NETWORK_RECIPE = "module-scope-network-call-v1"
 AUTOFIXED_POLICIES = frozenset({"AIR-DET-001", "AIR-DET-002", "AIR-DET-003", "AIR-DET-004"})

@@ -212,7 +212,6 @@ _OUTWARD = (
         ("platform/persistence/scans.py", "conformdag.platform.worker"),
         ("platform/persistence/scans.py", "conformdag.platform.runner"),
         # Framework ownership.
-        ("platform/demo.py", "typer"),
         ("agent/pr.py", "fastapi"),
         ("cli/app.py", "alembic"),
         ("agent/pr.py", "sqlalchemy"),

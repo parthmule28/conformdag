@@ -45,7 +45,6 @@ LAYERS: Final[dict[str, str]] = {
     "platform.app": "platform.app",
     "platform.contracts": "platform.contracts",
     "platform.db": "platform.persistence",
-    "platform.demo": "platform.demo",
     "platform.domain": "platform.domain",
     "platform.hosts": "platform.hosts",
     "platform.logging": "platform.logging",
@@ -85,7 +84,7 @@ _ABOVE_CONFIG_AND_GATES: Final = ("analysis", "checks", "policy", "reporting", "
 _NOT_FROM_PLATFORM: Final = ("agent", "cli", "tooling")
 _EVALUATION: Final = ("analysis", "checks", "runtime", "scan", "semantic")
 _HTTP: Final = ("platform.app", "platform.contracts", "platform.routes")
-_ENTRY_POINTS: Final = ("platform.demo", "platform.runner", "platform.worker")
+_ENTRY_POINTS: Final = ("platform.runner", "platform.worker")
 
 # Layer -> forbidden targets. A target is a layer or a framework. "platform" covers its sub-layers.
 RULES: Final[dict[str, frozenset[str]]] = {
@@ -141,7 +140,6 @@ RULES: Final[dict[str, frozenset[str]]] = {
         "checks",
         "scan",
         "semantic",
-        "platform.demo",
         "platform.worker",
         allow=("sqlalchemy",),
     ),
@@ -153,11 +151,9 @@ RULES: Final[dict[str, frozenset[str]]] = {
         "gates",
         "policy",
         "reporting",
-        "platform.demo",
         "platform.runner",
         allow=("sqlalchemy",),
     ),
-    "platform.demo": _forbid(*_NOT_FROM_PLATFORM, allow=("sqlalchemy",)),
 }
 
 

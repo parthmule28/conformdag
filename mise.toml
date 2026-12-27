@@ -14,15 +14,15 @@ run = "uv sync --all-groups --all-extras"
 
 [tasks.demo]
 description = "Start a disposable local ConformDAG demo (Ctrl-C removes its seeded state)"
-run = "uv run python scripts/demo.py"
+run = "uv run python -m scripts.demo"
 
 [tasks.lint]
 description = "Run Ruff lint checks"
-run = "uv run ruff check src tests scripts"
+run = "uv run ruff check src tests scripts devtools"
 
 [tasks."format-check"]
 description = "Verify Ruff formatting"
-run = "uv run ruff format --check src tests scripts"
+run = "uv run ruff format --check src tests scripts devtools"
 
 [tasks.format]
 description = "Format Python sources"
@@ -38,7 +38,7 @@ run = "uv run pytest -m 'not runtime and not postgres and not stress'"
 
 [tasks."test:coverage"]
 description = "Run core tests with the 90 percent coverage gate"
-run = "uv run pytest -m 'not runtime and not postgres and not stress' --cov=conformdag --cov-report=term-missing --cov-fail-under=90"
+run = "uv run pytest -m 'not runtime and not postgres and not stress' --cov --cov-config=pyproject.toml --cov-report=term-missing --cov-fail-under=90"
 
 [tasks."test:postgres"]
 description = "Run the explicit live PostgreSQL 17 integration suite"
@@ -54,7 +54,7 @@ run = "uv run pytest -m runtime"
 
 [tasks."test:runtime-smoke"]
 description = "Build and execute the selected real Docker/Airflow runtime profile"
-run = "uv run python scripts/runtime_smoke.py"
+run = "uv run python -m scripts.runtime_smoke"
 
 [tasks.build]
 description = "Build wheel and source distribution"

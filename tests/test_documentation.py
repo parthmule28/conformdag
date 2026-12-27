@@ -133,8 +133,8 @@ def test_architecture_documents_check_kind_and_legacy_registries() -> None:
 def test_quality_tasks_scope_ruff_to_repository_python_paths() -> None:
     mise = (ROOT / "mise.toml").read_text(encoding="utf-8")
 
-    assert 'run = "uv run ruff check src tests scripts"' in mise
-    assert 'run = "uv run ruff format --check src tests scripts"' in mise
+    assert 'run = "uv run ruff check src tests scripts devtools"' in mise
+    assert 'run = "uv run ruff format --check src tests scripts devtools"' in mise
 
 
 def _declared_python_symbols(path: Path) -> set[str]:

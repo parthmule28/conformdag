@@ -312,6 +312,7 @@ def test_built_distributions_include_importable_packages(tmp_path: Path) -> None
     with zipfile.ZipFile(wheels[0]) as wheel:
         wheel_files = set(wheel.namelist())
         assert expected_wheel_files <= wheel_files
+        assert "conformdag/platform/demo.py" not in wheel_files
         assert "conformdag/models.py" not in wheel_files
         assert "conformdag/semantic.py" not in wheel_files
         assert "conformdag/runtime.py" not in wheel_files
@@ -380,6 +381,7 @@ def test_built_distributions_include_importable_packages(tmp_path: Path) -> None
     assert not any(member.endswith("/src/conformdag/models.py") for member in source_members)
     assert not any(member.endswith("/src/conformdag/semantic.py") for member in source_members)
     assert not any(member.endswith("/src/conformdag/runtime.py") for member in source_members)
+    assert not any(member.endswith("/src/conformdag/platform/demo.py") for member in source_members)
     top_level = {".gitignore", "LICENSE", "PKG-INFO", "README.md", "pyproject.toml"}
     packaged = {member.split("/", 1)[1] for member in source_members}
     assert {name for name in packaged if not name.startswith("src/conformdag/")} == top_level

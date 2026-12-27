@@ -3,7 +3,7 @@
  *
  * By default, two web servers are started before the suite runs:
  * - the disposable backend on port 8642 (`scripts/e2e_platform.py`), which
- *   seeds the shared demo scenario (`conformdag.platform.demo`) into a
+ *   seeds the shared demo scenario (`devtools.demo`) into a
  *   temporary SQLite database and serves the real `/api/v1` routes from it;
  *   and
  * - the Vite dev server on port 4173, whose existing `/api` proxy forwards
@@ -40,7 +40,7 @@ export default defineConfig({
     : {
         webServer: [
           {
-            command: "uv run python ../scripts/e2e_platform.py",
+            command: "cd .. && uv run python -m scripts.e2e_platform",
             url: "http://127.0.0.1:8642/api/v1/health",
             reuseExistingServer: !process.env.CI,
             timeout: 180_000,
