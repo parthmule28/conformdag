@@ -94,6 +94,9 @@ scan engine as the CLI, and ingests the canonical report. Abandoned runs are
 reclaimed within an attempt budget; repeated scans of unchanged trees reuse the
 parse cache, whose entries are keyed by file content and analysis version.
 
+Platform scans do not run runtime analysis and start no container, so cancelling a scan or
+reaching the worker timeout leaves none behind.
+
 ## Policy packs
 
 The dashboard shows the packs that the workspace file names, and saves edits to their files. A

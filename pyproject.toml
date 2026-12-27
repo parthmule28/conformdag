@@ -67,7 +67,7 @@ artifacts = ["src/conformdag/platform/static/**"]
 [tool.pytest.ini_options]
 addopts = ["--strict-markers", "--strict-config"]
 markers = [
-    "runtime: requires a Dockerized Airflow runtime profile",
+    "runtime: tests of the Docker runtime boundary, with Docker faked",
     "postgres: requires a guarded disposable PostgreSQL 17 test service",
     "stress: repeated PostgreSQL concurrency scenarios on the guarded test service",
 ]
