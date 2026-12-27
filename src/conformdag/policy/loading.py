@@ -12,6 +12,7 @@ from ruamel.yaml import YAML
 from conformdag.bundled import is_bundled_pack_reference, resolve_bundled_pack_path
 from conformdag.models import PolicyPack, Suppression
 from conformdag.policy.provenance import (
+    StaleSourceHash,
     locate_confined_document,
     provenance_issues,
     resolve_source_document,
@@ -35,6 +36,14 @@ class PolicyValidationError(ValueError):
     def __init__(self, issues: list[str]) -> None:
         self.issues = issues
         super().__init__("; ".join(issues))
+
+
+class StaleSourcesError(PolicyValidationError):
+    """Raised when stale source hashes are all that is wrong with a pack."""
+
+    def __init__(self, issues: list[str], pack: PolicyPack) -> None:
+        super().__init__(issues)
+        self.pack = pack
 
 
 def _yaml() -> YAML:
@@ -112,6 +121,8 @@ def _parse_pack(path: Path) -> PolicyPack:
 def _require_valid(pack: PolicyPack, provenance: list[str]) -> PolicyPack:
     issues = [*provenance, *validate_policy_pack(pack)]
     if issues:
+        if all(isinstance(issue, StaleSourceHash) for issue in issues):
+            raise StaleSourcesError(issues, pack)
         raise PolicyValidationError(issues)
     return pack
 

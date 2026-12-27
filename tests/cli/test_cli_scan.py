@@ -281,6 +281,114 @@ def test_semantic_scan_rejects_non_loopback_plain_http() -> None:
     assert "must use HTTPS" in result.output
 
 
+def _malformed_semantic_urls() -> list[tuple[str, str, str]]:
+    username = "c42-model-url-user-marker"
+    password = "c42-model-url-password-marker"
+    query = "c42-model-url-query-marker"
+    generated = [
+        (
+            f"invalid-port-{port}",
+            f"https://{username}:{password}@provider.invalid:{port}/v1?key={query}",
+            "port",
+        )
+        for port in ("not-a-port", password, "65536", "-1", "1.5")
+    ]
+    generated.extend(
+        (
+            f"unescaped-{delimiter}",
+            f"https://{username}:{password}{delimiter}remainder@provider.invalid/v1?key={query}",
+            "port",
+        )
+        for delimiter in ("/", "?", "#")
+    )
+    generated.extend(
+        [
+            ("unsupported-scheme", f"ftp://{username}:{password}@provider.invalid/v1?key={query}", "scheme"),
+            ("missing-scheme", f"//{username}:{password}@provider.invalid/v1?key={query}", "scheme"),
+            ("missing-host", f"https://{username}:{password}@/v1?key={query}", "host"),
+            ("malformed-ipv6", f"https://{username}:{password}@[broken/v1?key={query}", "host"),
+            ("backslash-host", f"https://{username}:{password}@provider.invalid\\host/v1?key={query}", "host"),
+            ("bad-host-escape", f"https://{username}:{password}@provider%ZZ.invalid/v1?key={query}", "host"),
+            ("remote-http", f"http://{username}:{password}@provider.invalid/v1?key={query}", "https"),
+        ]
+    )
+    return generated
+
+
+@pytest.mark.parametrize("origin", ["cli", "config"], ids=["cli-option", "project-config"])
+@pytest.mark.parametrize(
+    ("label", "base_url", "expected_reason"),
+    _malformed_semantic_urls(),
+    ids=[case[0] for case in _malformed_semantic_urls()],
+)
+def test_scan_rejects_unusable_semantic_urls_without_echoing_credentials(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    origin: str,
+    label: str,
+    base_url: str,
+    expected_reason: str,
+) -> None:
+    root = _write_gate_repo(tmp_path, with_gate=False, owner="platform")
+    secret_parts = ("c42-model-url-user-marker", "c42-model-url-password-marker", "c42-model-url-query-marker")
+    output_path = root / "invalid-report.json"
+    monkeypatch.setenv("CONFORMDAG_MODEL_API_KEY", "test-key")
+    if origin == "config":
+        _write_yaml(
+            root / "conformdag.yaml",
+            {
+                "config_version": "1",
+                "semantic": {"enabled": True, "base_url": base_url, "model": "test-model"},
+            },
+        )
+
+    provider_constructions: list[bool] = []
+
+    class ProviderMustNotBeBuilt:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            provider_constructions.append(True)
+
+    monkeypatch.setattr("conformdag.cli.scan.OpenAICompatibleProvider", ProviderMustNotBeBuilt)
+    arguments = [
+        "scan",
+        "--path",
+        str(root),
+        "--policy-pack",
+        str(root / "pack.yaml"),
+        "--semantic",
+        "--format",
+        "json",
+        "--output",
+        str(output_path),
+    ]
+    if origin == "cli":
+        arguments.extend(
+            [
+                "--semantic-base-url",
+                base_url,
+                "--semantic-model",
+                "test-model",
+            ]
+        )
+
+    result = CliRunner().invoke(app, arguments)
+
+    assert result.exit_code == 2, label
+    assert result.stdout == ""
+    error_lines = result.stderr.splitlines()
+    assert len(error_lines) == 1
+    assert error_lines[0].startswith("error: ")
+    if origin == "cli":
+        assert expected_reason in error_lines[0].lower()
+    else:
+        assert "semantic.base_url" in error_lines[0]
+        assert "not used" in error_lines[0]
+    assert "traceback" not in result.stderr.lower()
+    assert all(secret not in result.stdout and secret not in result.stderr for secret in secret_parts)
+    assert provider_constructions == []
+    assert not output_path.exists()
+
+
 def _write_gate_repo(tmp_path: Path, *, with_gate: bool, owner: str | None, count: int = 1) -> Path:
     """Create a repo + pack with one owner policy and (optionally) a max-findings gate."""
     (tmp_path / "dags").mkdir()
@@ -859,12 +967,36 @@ _C29_MODEL_VALUE = "demo-key"
         ("https://ordinary.example/v1", "ordinary.example"),
         ("https://MiXeD.Example/v1?profile=fixture", "MiXeD.Example"),
         ("https://port.example:9443/v1", "port.example:9443"),
+        ("https://port.example:443/v1", "port.example:443"),
+        ("https://faß.example/v1", "faß.example"),
         ("https://[2001:DB8::5]:8443/v1", "[2001:DB8::5]:8443"),
+        ("https://path.example/v1/", "path.example"),
+        ("http://localhost:8000/v1/", "localhost:8000"),
+        ("http://localhost:80/v1/", "localhost:80"),
+        ("http://127.0.0.1/v1?profile=fixture", "127.0.0.1"),
+        ("http://[::1]:8080/v1?profile=fixture", "[::1]:8080"),
+        ("https://username:password@login.example/api/v1?profile=fixture", "login.example"),
         ("https://co13-user@user.example/v1", "user.example"),
         ("https://co13-user:co13-pass@auth.example:8443/v1", "auth.example:8443"),
         ("https://co13%2Duser:co13%2Fpass@encoded.example/v1", "encoded.example"),
     ],
-    ids=["ordinary", "mixed-case", "explicit-port", "ipv6", "username-only", "username-password", "encoded-userinfo"],
+    ids=[
+        "ordinary",
+        "mixed-case",
+        "explicit-port",
+        "explicit-default-https-port",
+        "internationalized-host",
+        "ipv6",
+        "trailing-slash",
+        "localhost-http",
+        "explicit-default-http-port",
+        "loopback-ip-http",
+        "loopback-ipv6-http",
+        "login-query",
+        "username-only",
+        "username-password",
+        "encoded-userinfo",
+    ],
 )
 def test_scan_semantic_adapter_sanitizes_provider_identity(
     tmp_path: Path,
@@ -1354,6 +1486,18 @@ def _cli_expected_projection(report: ScanReport, output_format: str, *, no_evide
         f"Files: {len(report.files_scanned)}\n"
         f"Findings: {len(report.findings)}\n"
         f"Result fingerprint: {report.result_fingerprint}\n"
+        "Findings needing action: 3\n"
+        "  dags/a.py\n"
+        "    line 7 | ERROR | critical | A-POLICY [BLOCKING] | Bearer [REDACTED]\n"
+        "  dags/b.py\n"
+        "    line 12 | FAIL | low | B-POLICY [BLOCKING] | tie <b>& explanation\n"
+        "  dags/m.py\n"
+        "    line 20 | FAIL | medium | M-POLICY [BLOCKING] | medium <m>& explanation\n"
+        "Other issues: 2\n"
+        "  dags/z.py [Z-ISSUE] z issue\n"
+        "  dags/a.py [A-ISSUE] a issue\n"
+        "Status counts (all findings, including suppressed): ERROR=1 FAIL=3 NEEDS_REVIEW=0 PASS=1 "
+        "NOT_APPLICABLE=0 SKIPPED=0; suppressed=1\n"
     )
 
 
@@ -1592,12 +1736,12 @@ def test_scan_output_bytes_match_frozen_c18_projection(
     expected_hashes = {
         ("json", False): "f63fca643c5b21ac0ca3c2dceecc8e760cb9e01c98c85f59ba4d4adf06a142cf",
         ("json", True): "78a2c46a1a889eeedfce94db971d5d7d46a9eec6a7445c30c7607983f9406f2e",
-        ("sarif", False): "56f461dbd971c3a22df4cc92a895c6bbff8d6cc1b194c55e7bbf3272a12ef1e3",
-        ("sarif", True): "56f461dbd971c3a22df4cc92a895c6bbff8d6cc1b194c55e7bbf3272a12ef1e3",
-        ("html", False): "362d8a26d101b2777e48760e51e54d001ae048b0acf563028c46208063e7a411",
-        ("html", True): "60ea8b57ba97818116cff42a984342ad19664191c9553fd260df05dcf4090374",
-        ("terminal", False): "39cee3a4a5df7835ba46ef8debb116c104b366db5ef3eae767264eb71ed0e7f3",
-        ("terminal", True): "39cee3a4a5df7835ba46ef8debb116c104b366db5ef3eae767264eb71ed0e7f3",
+        ("sarif", False): "eb0fbff8831d44c807ba320a5f4d94a56492205dfa84020449628582b7cf7497",
+        ("sarif", True): "eb0fbff8831d44c807ba320a5f4d94a56492205dfa84020449628582b7cf7497",
+        ("html", False): "1c332815b5951b922c70d128ee69a65b503a3f362e7559e56d38278a09a0f629",
+        ("html", True): "691c4a4562f9cac91d6d556762b30d83e10ad8670fb4661b2c53715654528be1",
+        ("terminal", False): "d8c45c8db360a6789ea4655a919c4d40a0c1dc722c27bb2b238ee335f3ace801",
+        ("terminal", True): "d8c45c8db360a6789ea4655a919c4d40a0c1dc722c27bb2b238ee335f3ace801",
     }
 
     assert result.exit_code == 1
@@ -1636,6 +1780,18 @@ def test_scan_output_bytes_match_frozen_c18_projection(
             "Files: 3",
             "Findings: 5",
             "Result fingerprint: seed-result-fingerprint",
+            "Findings needing action: 3",
+            "  dags/a.py",
+            "    line 7 | ERROR | critical | A-POLICY [BLOCKING] | Bearer [REDACTED]",
+            "  dags/b.py",
+            "    line 12 | FAIL | low | B-POLICY [BLOCKING] | tie <b>& explanation",
+            "  dags/m.py",
+            "    line 20 | FAIL | medium | M-POLICY [BLOCKING] | medium <m>& explanation",
+            "Other issues: 2",
+            "  dags/z.py [Z-ISSUE] z issue",
+            "  dags/a.py [A-ISSUE] a issue",
+            "Status counts (all findings, including suppressed): ERROR=1 FAIL=3 NEEDS_REVIEW=0 PASS=1 "
+            "NOT_APPLICABLE=0 SKIPPED=0; suppressed=1",
         ]
 
 

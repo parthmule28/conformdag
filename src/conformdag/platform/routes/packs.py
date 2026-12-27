@@ -148,18 +148,17 @@ def _pack_delete_gate(request: Request, pack_name: str, gate_id: str) -> GateMut
 
 
 def register_routes(app: FastAPI) -> None:
-    """Register pack, policy, validation, and gate endpoints in compatibility order."""
+    """Register pack, policy, validation, and gate endpoints in compatibility order.
+
+    A repository's own pack is named ``repo/<name>``, so ``pack_name`` may hold a slash. The segments
+    after it say which route is meant; the name is then looked up as a whole.
+    """
     app.get(API_PREFIX + "/packs")(_pack_list)
-    app.get(API_PREFIX + "/packs/{pack_name}/policies")(_pack_policies)
-    app.put(API_PREFIX + "/packs/{pack_name}/policies/{policy_id}", dependencies=[Depends(require_admin)])(
-        _pack_upsert_policy
-    )
-    app.delete(API_PREFIX + "/packs/{pack_name}/policies/{policy_id}", dependencies=[Depends(require_admin)])(
-        _pack_delete_policy
-    )
-    app.post(API_PREFIX + "/packs/{pack_name}/validate", dependencies=[Depends(require_admin)])(_pack_validate)
-    app.get(API_PREFIX + "/packs/{pack_name}/gates")(_pack_gates)
-    app.put(API_PREFIX + "/packs/{pack_name}/gates/{gate_id}", dependencies=[Depends(require_admin)])(_pack_upsert_gate)
-    app.delete(API_PREFIX + "/packs/{pack_name}/gates/{gate_id}", dependencies=[Depends(require_admin)])(
-        _pack_delete_gate
-    )
+    pack = API_PREFIX + "/packs/{pack_name:path}"
+    app.get(pack + "/policies")(_pack_policies)
+    app.put(pack + "/policies/{policy_id}", dependencies=[Depends(require_admin)])(_pack_upsert_policy)
+    app.delete(pack + "/policies/{policy_id}", dependencies=[Depends(require_admin)])(_pack_delete_policy)
+    app.post(pack + "/validate", dependencies=[Depends(require_admin)])(_pack_validate)
+    app.get(pack + "/gates")(_pack_gates)
+    app.put(pack + "/gates/{gate_id}", dependencies=[Depends(require_admin)])(_pack_upsert_gate)
+    app.delete(pack + "/gates/{gate_id}", dependencies=[Depends(require_admin)])(_pack_delete_gate)

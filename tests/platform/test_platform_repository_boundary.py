@@ -88,6 +88,12 @@ def _relink(path: Path, target: Path | str) -> None:
     path.symlink_to(target)
 
 
+def _change_standards(repository: Path) -> None:
+    """Change the standards document, so every hash the repository's pack records for it is out of date."""
+    document = repository / _SOURCE
+    document.write_text(document.read_text(encoding="utf-8") + "\nA new paragraph.\n", encoding="utf-8")
+
+
 def _name_an_outside_document(repository: Path) -> None:
     pack = repository / "policies" / "pack.yaml"
     pack.write_text(pack.read_text(encoding="utf-8").replace(_SOURCE, "../outside/document.md", 1), encoding="utf-8")
@@ -117,15 +123,20 @@ def _nothing_from_outside(tmp_path: Path, *answers: object) -> None:
         assert _OUTSIDE_TEXT not in str(answer)
 
 
+@pytest.mark.parametrize("stale", [False, True], ids=["current", "stale"])
 @pytest.mark.parametrize("change", ["pack-link", "document"])
 def test_a_registered_pack_that_starts_leading_outside_is_refused_everywhere(
-    repository: Path, tmp_path: Path, change: str
+    repository: Path, tmp_path: Path, change: str, stale: bool
 ) -> None:
     workspace = _workspace(tmp_path, listed="./repo/policies/pack.yaml")
     platform = Platform(tmp_path, workspace)
     assert platform.load(workspace).status_code == 200
     assert platform.scan("core")["status"] == "succeeded"
     assert platform.packs()["org"]["error"] is None
+    if stale:
+        _change_standards(repository)
+        assert platform.http.get("/api/v1/packs/org/policies").status_code == 200
+        assert "source hash mismatch" in platform.packs()["org"]["error"]
 
     if change == "pack-link":
         _relink(repository / "policies" / "pack.yaml", "../../outside/policies/pack.yaml")
@@ -184,6 +195,67 @@ def _unchanged_policy(platform: Platform) -> dict[str, Any]:
     policy = next(item for item in policies if item["id"] == "AIR-DET-001")
     fields = ("title", "version", "status", "severity", "source_document", "source_section", "invariant")
     return {name: policy[name] for name in fields}
+
+
+@pytest.mark.parametrize("change", ["pack-link", "document", "edit-names-outside"])
+def test_a_stale_pack_that_leads_outside_is_refused_before_anything_is_read(
+    repository: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    platform = Platform(tmp_path, _workspace(tmp_path, listed="./repo/policies/pack.yaml"))
+    body = _unchanged_policy(platform)
+    _change_standards(repository)
+    pack = repository / "policies" / "pack.yaml"
+    before = pack.read_bytes()
+    requests: list[tuple[str, str, object]] = [("PUT", "policies/AIR-DET-001", body)]
+    if change == "edit-names-outside":
+        body = {**body, "source_document": "../outside/document.md"}
+        requests = [("PUT", "policies/AIR-DET-001", body)]
+        message, readable = _DOCUMENT_MESSAGE, {pack}
+    else:
+        requests += [("GET", "policies", None), ("GET", "gates", None), ("DELETE", "policies/AIR-DET-001", None)]
+        requests += [("PUT", "gates/release", {"rules": []}), ("POST", "validate", None)]
+        if change == "pack-link":
+            _relink(pack, "../../outside/policies/pack.yaml")
+            message, readable = _PACK_MESSAGE, set[Path]()
+        else:
+            _name_an_outside_document(repository)
+            before = pack.read_bytes()
+            message, readable = _DOCUMENT_MESSAGE, {pack}
+    opened: set[Path] = set()
+    real_open = cast("Callable[..., Any]", Path.open)
+
+    def recording_open(path: Path, *args: Any, **kwargs: Any) -> Any:
+        opened.add(path.resolve())
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", recording_open)
+    for method, path, sent in requests:
+        answer = platform.http.request(method, f"/api/v1/packs/org/{path}", json=sent, headers=_ADMIN)
+        if path == "validate":
+            assert answer.json() == {"valid": False, "errors": [message]}
+        else:
+            assert (answer.status_code, answer.json()) == (422, {"detail": message}), path
+    monkeypatch.undo()
+
+    # The pack may be read to learn which documents it names. No document is read, and nothing outside.
+    assert {path for path in opened if path.is_relative_to(tmp_path)} <= readable
+    if change != "pack-link":
+        assert pack.read_bytes() == before
+
+
+def test_a_stale_pack_can_be_edited_and_still_fails_a_scan(repository: Path, tmp_path: Path) -> None:
+    platform = Platform(tmp_path, _workspace(tmp_path, listed="./repo/policies/pack.yaml"))
+    assert platform.load(_workspace(tmp_path, listed="./repo/policies/pack.yaml")).status_code == 200
+    body = _unchanged_policy(platform)
+    _change_standards(repository)
+
+    saved = platform.http.put("/api/v1/packs/org/policies/AIR-DET-001", json=body, headers=_ADMIN)
+
+    assert saved.status_code == 200, saved.text
+    scan = platform.scan("core")
+    assert scan["status"] == "failed"
+    assert "AIR-DET-002: source hash mismatch" in scan["error"]
+    assert "AIR-DET-001" not in scan["error"]
 
 
 def test_an_edit_cannot_make_a_repository_pack_name_an_outside_document(repository: Path, tmp_path: Path) -> None:
