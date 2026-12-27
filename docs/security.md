@@ -56,8 +56,8 @@ A default scan parses source and needs no network. Everything else in this table
 
 Runtime analysis runs repository code. The container limits reduce what hostile code can do; they
 are not a guarantee. `runtime.network_enabled` does not open the network. Fetching the image does
-use it. When the time limit passes, ConformDAG ends the `docker` client but does not stop the
-container, so a hung import keeps running until you remove it.
+use it. When the time limit passes or you press Ctrl-C, ConformDAG stops and removes the container.
+Ending ConformDAG in another way can leave the container running.
 
 ### Semantic review
 
