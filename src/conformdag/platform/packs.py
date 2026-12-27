@@ -94,13 +94,22 @@ class PackService:
             pack_path, search_root=pack_path.parent, repositories=repositories, new_documents=new_documents
         )
 
+    def _load_allowing_stale_hashes(
+        self,
+        pack_name: str,
+        repositories: Sequence[Path] | None = None,
+        new_documents: Sequence[tuple[str, Path]] = (),
+    ) -> tuple[PolicyPack, list[str]]:
+        """``_load`` for listing and editing: changed source documents alone do not close a pack."""
+        return policy_editing.load_allowing_stale_hashes(lambda: self._load(pack_name, repositories, new_documents))
+
     def _require_editable(self, pack_name: str, upsert: tuple[str, PolicyMutation] | None = None) -> Path:
         """Return the pack to edit, after refusing one that a registered repository leads outside."""
         pack_path = self._require_pack(pack_name)
         repositories = self.repositories()
         if repositories:
             new_documents = [] if upsert is None else [(upsert[0], Path(upsert[1]["source_document"]))]
-            _ = self._load(pack_name, repositories, new_documents)
+            _ = self._load_allowing_stale_hashes(pack_name, repositories, new_documents)
         return pack_path
 
     def list_packs(self) -> list[PackSummaryData]:
@@ -113,10 +122,11 @@ class PackService:
                 policy_count = 0
                 error: str | None = None
                 try:
-                    pack = self._load(name, repositories)
+                    pack, stale = self._load_allowing_stale_hashes(name, repositories)
                     pack_id = pack.id
                     version = pack.version
                     policy_count = len(pack.policies)
+                    error = "; ".join(stale) or None
                 except PolicyValidationError as exc:
                     error = str(exc)
                 packs.append(
@@ -133,7 +143,7 @@ class PackService:
 
     def list_policies(self, pack_name: str) -> list[Policy]:
         with self._lock:
-            return list(self._load(pack_name).policies)
+            return list(self._load_allowing_stale_hashes(pack_name)[0].policies)
 
     def upsert_policy(self, pack_name: str, policy_id: str, mutation: PolicyMutation) -> None:
         with self._lock:
@@ -155,7 +165,7 @@ class PackService:
 
     def list_gates(self, pack_name: str) -> list[QualityGate]:
         with self._lock:
-            return list(self._load(pack_name).quality_gates)
+            return list(self._load_allowing_stale_hashes(pack_name)[0].quality_gates)
 
     def upsert_gate(self, pack_name: str, gate_id: str, mutation: GateMutation) -> None:
         with self._lock:
