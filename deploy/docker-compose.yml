@@ -2,6 +2,10 @@ services:
   api:
     image: ghcr.io/parthmule28/conformdag:latest
     command: ["serve", "--host", "0.0.0.0", "--port", "8642"]
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=64m"]
     environment:
       CONFORMDAG_PLATFORM_DSN: "postgresql+psycopg://"
       PGHOST: postgres
@@ -14,6 +18,17 @@ services:
       CONFORMDAG_WORKSPACE: /workspace/conformdag-workspace.yaml
     ports:
       - "127.0.0.1:8642:8642"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import urllib.request; urllib.request.urlopen('http://127.0.0.1:8642/api/v1/health', timeout=2)
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
     volumes:
       - ${CONFORMDAG_WORKSPACE_DIR:?set CONFORMDAG_WORKSPACE_DIR}:/workspace:rw
     depends_on:
@@ -24,6 +39,10 @@ services:
   worker:
     image: ghcr.io/parthmule28/conformdag:latest
     command: ["worker"]
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=64m"]
     environment:
       CONFORMDAG_PLATFORM_DSN: "postgresql+psycopg://"
       PGHOST: postgres

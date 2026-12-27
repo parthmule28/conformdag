@@ -106,6 +106,9 @@ file that only you can read.
 `serve` listens on `127.0.0.1:8642` unless you pass `--host`. The Compose file publishes it on
 loopback only.
 
+- In the supplied Compose file, the API and worker run without root rights or Linux capabilities, on
+  a read-only file system. They can write to `/workspace`, which is your workspace folder, and to a
+  64 MB `/tmp` in memory.
 - Every change (`POST`, `PUT`, `PATCH`, `DELETE`) needs `Authorization: Bearer <token>`. With no
   token configured, changes return 503.
 - **Reads are not authenticated.** Anyone who reaches the port can read repository paths, findings
