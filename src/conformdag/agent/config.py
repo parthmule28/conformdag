@@ -6,6 +6,8 @@ import os
 
 from pydantic import BaseModel, Field
 
+from conformdag.semantic.provider import parse_semantic_base_url
+
 
 class AgentSettings(BaseModel):
     """Operator-supplied agent configuration; secrets stay in the environment."""
@@ -52,6 +54,12 @@ class AgentSettings(BaseModel):
                 missing.append("CONFORMDAG_GITHUB_REPO")
         if missing:
             raise ValueError("agent configuration is incomplete; missing: " + ", ".join(missing))
+        if require_verifier and base_url is not None:
+            try:
+                parse_semantic_base_url(base_url)
+            except ValueError as exc:
+                reason = str(exc).removeprefix("semantic ")
+                raise ValueError(f"CONFORMDAG_AGENT_BASE_URL: {reason}") from None
         return AgentSettings(
             base_url=base_url or "",
             model=model or "",

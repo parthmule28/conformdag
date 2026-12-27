@@ -1042,6 +1042,18 @@ def test_agent_settings_fail_fast_lists_all_missing(monkeypatch: pytest.MonkeyPa
         AgentSettings.from_environment()
 
 
+def test_agent_settings_allows_plain_http_for_the_verifier(monkeypatch: pytest.MonkeyPatch) -> None:
+    base_url = "http://verifier.example.invalid/v1"
+    monkeypatch.setenv("CONFORMDAG_AGENT_BASE_URL", base_url)
+    monkeypatch.setenv("CONFORMDAG_AGENT_MODEL", "fixture-model")
+    monkeypatch.setenv("CONFORMDAG_MODEL_API_KEY", "fixture-key")
+    monkeypatch.delenv("CONFORMDAG_AGENT_API_KEY_ENV", raising=False)
+
+    settings = AgentSettings.from_environment(require_github=False)
+
+    assert settings.base_url == base_url
+
+
 def test_cli_policy_review_renders_proposal(tmp_path: Path) -> None:
     report_path = tmp_path / "report.json"
     report_path.write_text(

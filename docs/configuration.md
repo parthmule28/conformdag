@@ -32,6 +32,10 @@ The agent key name is the one dynamic application setting: `CONFORMDAG_AGENT_API
 another environment variable for the verifier key. The selected value remains a secret; the
 default selected name is `CONFORMDAG_MODEL_API_KEY`.
 
+When the verifier is enabled, `CONFORMDAG_AGENT_BASE_URL` is checked before the agent scans. It must
+use HTTP or HTTPS and have a usable host and port. This check does not contact the address; plain
+HTTP is allowed. `--no-verifier` does not require or check the setting.
+
 ## Scan input precedence
 
 The CLI and platform use the same scan workflow. The command or platform registration can override

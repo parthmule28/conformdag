@@ -101,6 +101,40 @@ def test_agent_run_builds_only_the_services_it_was_asked_for(
     assert type(pipeline.call_args.kwargs["pull_requests"]) is client_type
 
 
+def test_agent_run_rejects_an_unusable_base_url_before_running_the_pipeline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base_url = "ftp://private:secret@verifier.invalid/v1?token=secret"
+    monkeypatch.setenv("CONFORMDAG_AGENT_BASE_URL", base_url)
+    monkeypatch.setenv("CONFORMDAG_AGENT_MODEL", "fixture-model")
+    monkeypatch.setenv("CONFORMDAG_MODEL_API_KEY", "fixture-key")
+    monkeypatch.delenv("CONFORMDAG_AGENT_API_KEY_ENV", raising=False)
+
+    with patch("conformdag.agent.run_agent_pipeline") as pipeline:
+        result = CliRunner().invoke(app, ["agent", "run", "--path", str(tmp_path)])
+
+    assert result.exit_code == 2
+    assert result.stdout == ""
+    assert result.stderr.count("\n") == 1
+    assert "CONFORMDAG_AGENT_BASE_URL" in result.stderr
+    assert base_url not in result.stderr
+    assert "private" not in result.stderr and "secret" not in result.stderr
+    pipeline.assert_not_called()
+
+
+def test_agent_run_does_not_check_the_base_url_when_verifier_is_disabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base_url = "ftp://private:secret@verifier.invalid/v1?token=secret"
+    monkeypatch.setenv("CONFORMDAG_AGENT_BASE_URL", base_url)
+
+    with patch("conformdag.agent.run_agent_pipeline", return_value=AgentOutcome(changed=False, diff="")) as pipeline:
+        result = CliRunner().invoke(app, ["agent", "run", "--path", str(tmp_path), "--no-verifier"])
+
+    assert result.exit_code == 0
+    pipeline.assert_called_once()
+
+
 def test_agent_policy_review_refuses_an_unknown_format(tmp_path: Path) -> None:
     result = CliRunner().invoke(
         app, ["agent", "policy-review", str(tmp_path / "scan.json"), "--pack-id", "pack", "--format", "yaml"]

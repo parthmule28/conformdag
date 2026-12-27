@@ -151,19 +151,30 @@ def test_agent_run_does_not_repeat_an_api_key_that_cannot_be_sent(
 
 
 @pytest.mark.parametrize(
-    "base_url",
+    ("base_url", "message"),
     [
-        pytest.param("http://127.0.0.1:port", id="bad-port"),
-        # The library's error would quote the start of the password.
-        pytest.param("http://user:url-password/x@127.0.0.1/v1", id="slash-in-password"),
+        pytest.param(
+            "http://127.0.0.1:port",
+            "CONFORMDAG_AGENT_BASE_URL: base URL has an invalid port",
+            id="bad-port",
+        ),
+        pytest.param(
+            "http://user:url-password/x@127.0.0.1/v1",
+            "CONFORMDAG_AGENT_BASE_URL: base URL has an invalid port",
+            id="malformed-authority",
+        ),
     ],
 )
 def test_agent_run_reports_an_unusable_verifier_url(
-    build_repository: Callable[[Path], Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, base_url: str
+    build_repository: Callable[[Path], Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    base_url: str,
+    message: str,
 ) -> None:
     result = _run_agent_with_verifier(build_repository(tmp_path / "repo"), monkeypatch, base_url)
 
-    _assert_one_line(result, "verifier base URL or API key is not usable")
+    _assert_one_line(result, message)
     assert "url-password" not in result.stderr
 
 
