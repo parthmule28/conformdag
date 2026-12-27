@@ -11,10 +11,8 @@ reach and which limits are known.
 
 ## Reporting a vulnerability
 
-Do not open a public issue for an undisclosed vulnerability. Use GitHub Private
-Vulnerability Reporting for this repository when enabled. If it is unavailable,
-contact the repository maintainers privately through the security contact shown
-in the repository settings.
+Do not open a public issue for an undisclosed vulnerability.
+[Report it privately on GitHub](https://github.com/parthmule28/conformdag/security/advisories/new).
 
 Include:
 
