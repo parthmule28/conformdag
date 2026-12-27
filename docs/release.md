@@ -82,6 +82,16 @@ failure, not an accepted clean result. These checks cover only the locked npm de
 graph; they do not assess Node.js bundled libraries or the Python and container dependency
 surfaces.
 
+### Python distribution audit gate
+
+`mise run build` builds the dashboard, then the wheel and source distribution, and runs
+`tests/test_distribution.py::test_built_distributions_include_importable_packages` with
+the built dashboard required. The check verifies the wheel and sdist carry the dashboard
+files referenced by `index.html`, the community pack and its standards document, Alembic
+configuration and migrations, and the license, and nothing from outside the package. It
+rebuilds a wheel from the sdist and compares its file list, then imports the installed
+wheel, runs `init`, `scan` and `fix` with it, and initializes SQLite migrations.
+
 ### Platform migration 0004 deployment note
 
 Deployments upgrading a pre-0004 platform database must allow migration 0004

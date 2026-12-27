@@ -59,7 +59,7 @@ run = "uv run python scripts/runtime_smoke.py"
 [tasks.build]
 description = "Build wheel and source distribution"
 depends = ["ui-build"]
-run = "uv build"
+run = "uv build && CONFORMDAG_REQUIRE_BUILT_SPA=1 uv run --no-sync pytest tests/test_distribution.py::test_built_distributions_include_importable_packages -q"
 
 [tasks."ui-build"]
 description = "Build the platform dashboard SPA into the package static directory"
