@@ -167,6 +167,15 @@ and path of its base URL. Answers cached before are asked for once more, so the 
 after an upgrade calls the provider again. The older entries stay in the cache file and are not
 read; delete the file to remove them.
 
+### The agent's verdict cache
+
+Releases up to `1.0.0b1` keep the verifier's verdicts in `.conformdag/agent-verdict-cache.json` in
+the scanned repository. After `1.0.0b1`, they are kept in
+`$XDG_CACHE_HOME/conformdag/agent-verdicts.json`, by default
+`~/.cache/conformdag/agent-verdicts.json`. The old file is not read, written or deleted, so you can
+remove it. The first run after an upgrade asks the model again. A CI job that keeps verdicts between
+runs has to save the new directory.
+
 ### The `owner` argument of `DAG()`
 
 Airflow reads a DAG's owner from `default_args["owner"]`. Airflow `3.3.0` does not accept `owner` as
