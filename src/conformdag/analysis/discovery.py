@@ -5,6 +5,7 @@ from __future__ import annotations
 import codecs
 import hashlib
 import io
+import os
 import re
 import tokenize
 from functools import lru_cache
@@ -150,6 +151,18 @@ def discover_python_files(
             except ValueError:
                 continue
             if matches_exclude(relative, excluded):
+                continue
+            try:
+                relative.encode("utf-8")
+            except UnicodeEncodeError:
+                printable = os.fsencode(relative).decode("utf-8", "backslashreplace")
+                _append_discovery_issue(
+                    issues,
+                    issue_keys,
+                    printable,
+                    f"the name of {printable} is not valid UTF-8; rename the file or its folder",
+                    ParseIssueCode.INVALID_PATH_ENCODING,
+                )
                 continue
             contains_symlink = _contains_symlink(candidate, root)
             try:

@@ -199,7 +199,8 @@ Each issue has a code, a message and, when it is about one file, a path. A fatal
 `PARSE_ERROR`, leaves the scan incomplete (exit 3), so do not read its findings as a pass. A
 non-fatal issue, such as `SETTINGS_NOT_CHECKED`, does not change the exit code.
 `EVALUATION_ERROR` only counts the findings it is about. The `ERROR` findings in the JSON, SARIF
-or HTML report name the files.
+or HTML report name the files. `INVALID_PATH_ENCODING` means discovery skipped a Python file whose
+name or a parent folder name is not valid UTF-8; rename it before scanning it.
 
 After `1.0.0b1`, every format shows the issues, and the message of a `PARSE_ERROR` ends with the
 line when the parser gives one. With `--format terminal`, the report names the fatal issues. The

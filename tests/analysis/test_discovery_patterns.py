@@ -19,6 +19,16 @@ def _write(root: Path, relative: str) -> Path:
     return path
 
 
+def _write_invalid_utf8_path(root: Path, relative: bytes, content: bytes = b"value = 1\n") -> Path:
+    path = root / relative.decode("utf-8", "surrogateescape")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    except OSError as exc:
+        pytest.skip(f"file system does not support invalid UTF-8 path names: {exc}")
+    return path
+
+
 def _refuse_to_open(monkeypatch: pytest.MonkeyPatch, locked: Path) -> None:
     original = cast(Callable[..., IOBase], Path.open)
 
@@ -79,6 +89,37 @@ def test_a_directory_named_like_a_module_is_not_read(tmp_path: Path) -> None:
     (tmp_path / "dags/package.py").mkdir(parents=True)
 
     assert discover_python_files(tmp_path, ["dags/*.py"]) == ([], [])
+
+
+def test_invalid_utf8_file_and_folder_names_are_reported_and_skipped(tmp_path: Path) -> None:
+    good = _write(tmp_path, "dags/good.py")
+    _write_invalid_utf8_path(tmp_path, b"dags/caf\xe9.py")
+    _write_invalid_utf8_path(tmp_path, b"dags/folder-\xff/child.py")
+
+    files, issues = discover_python_files(tmp_path, ["dags/**/*.py"])
+
+    assert [item.path for item in files] == [good]
+    assert [(issue.path, issue.code, issue.message) for issue in issues] == [
+        (
+            r"dags/caf\xe9.py",
+            "INVALID_PATH_ENCODING",
+            r"the name of dags/caf\xe9.py is not valid UTF-8; rename the file or its folder",
+        ),
+        (
+            r"dags/folder-\xff/child.py",
+            "INVALID_PATH_ENCODING",
+            r"the name of dags/folder-\xff/child.py is not valid UTF-8; rename the file or its folder",
+        ),
+    ]
+
+
+def test_excluded_folder_with_an_invalid_utf8_name_does_not_create_an_issue(tmp_path: Path) -> None:
+    _write_invalid_utf8_path(tmp_path, b"dags/ignored-\xff/child.py")
+
+    files, issues = discover_python_files(tmp_path, ["dags/**/*.py"], ["dags/ignored-*/**"])
+
+    assert files == []
+    assert issues == []
 
 
 def test_an_include_pattern_reads_nothing_outside_the_repository(tmp_path: Path) -> None:
