@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, cast
@@ -9,10 +10,15 @@ from typing import Any, cast
 from conformdag.analysis import SourceModel
 from conformdag.checks.common import (
     EvaluationContext,
+    call_subject,
+    credential_subject,
     finding,
+    finding_anchor,
     fix_target,
+    loop_subject,
     policy_applies,
     redact_evidence,
+    ruff_subject,
     structural_fingerprint,
 )
 from conformdag.models import (
@@ -37,6 +43,8 @@ from conformdag.models import (
 from conformdag.ruff_adapter import ruff_rule_matches, run_ruff
 from conformdag.security.redaction import credential_name_like, redact_credentials
 
+_LINE_END = re.compile(r"\r\n|\r|\n")
+
 
 class TopLevelIOEvaluator:
     policy_id = "AIR-DET-005"
@@ -56,7 +64,7 @@ class TopLevelIOEvaluator:
                             call.line,
                             FindingStatus.NEEDS_REVIEW,
                             "module-scope dynamic call could not be classified with high confidence",
-                            f"dynamic-call:{call.line}:{call.column}",
+                            call_subject(call),
                             fix_payload=RemediationPayload(
                                 fix_kind="top-level-io",
                                 action=RemediationAction.MANUAL,
@@ -78,7 +86,7 @@ class TopLevelIOEvaluator:
                             call.line,
                             FindingStatus.FAIL,
                             f"module-scope call {call.qualified_name} matches forbidden I/O pattern {matched}",
-                            f"call:{call.qualified_name}:{call.line}",
+                            call_subject(call),
                             fix_payload=RemediationPayload(
                                 fix_kind="top-level-io",
                                 action=RemediationAction.MOVE_STATEMENT,
@@ -152,7 +160,7 @@ class ForbiddenOperatorEvaluator:
                         call.line,
                         FindingStatus.FAIL,
                         f"forbidden operator {resolved}; replacement guidance: {replacement}",
-                        f"operator:{resolved}:{call.line}",
+                        call_subject(call),
                         replacement,
                         fix_payload=RemediationPayload(
                             fix_kind="forbidden-operators",
@@ -180,7 +188,6 @@ class ModuleScopeVariablesEvaluator:
                     continue
                 if not any(call.qualified_name == pattern for pattern in configuration.patterns):
                     continue
-                anchor = f"call:{call.qualified_name}:{call.line}"
                 findings.append(
                     finding(
                         context.policy,
@@ -188,7 +195,7 @@ class ModuleScopeVariablesEvaluator:
                         call.line,
                         FindingStatus.FAIL,
                         f"top-level {call.qualified_name}() hits the metadata database on every scheduler parse cycle",
-                        anchor,
+                        call_subject(call),
                         fix_payload=RemediationPayload(
                             fix_kind="module-scope-variables",
                             action=RemediationAction.MOVE_STATEMENT,
@@ -224,7 +231,7 @@ class SensitiveLoggingEvaluator:
                         constant.line,
                         FindingStatus.FAIL,
                         f"module-scope constant {constant.name!r} looks like a hardcoded credential",
-                        anchor=f"secret:{constant.name}:{constant.line}",
+                        subject=credential_subject(constant.name),
                         fix_payload=RemediationPayload(
                             fix_kind="sensitive-logging",
                             action=RemediationAction.MANUAL,
@@ -248,8 +255,8 @@ class DynamicDagFactoryEvaluator:
             return []
         findings: list[Finding] = []
         for model in context.models:
-            for line in model.dynamic_dag_lines:
-                anchor = f"dynamic-dag:{model.source.relative_path}:{line}"
+            for loop in model.dynamic_dag_loops:
+                line = loop.line
                 findings.append(
                     finding(
                         context.policy,
@@ -258,7 +265,7 @@ class DynamicDagFactoryEvaluator:
                         FindingStatus.FAIL,
                         "module-scope loop generates DAGs; per Airflow best practices "
                         "this slows fleet-wide parsing and multiplies scheduling load",
-                        anchor,
+                        loop_subject(loop),
                         fix_payload=RemediationPayload(
                             fix_kind="dynamic-dag-factory",
                             action=RemediationAction.MANUAL,
@@ -332,7 +339,8 @@ class RuffAirEvaluator:
                 run_ruff(context.repository_root, configuration.rules, [model.source.path for model in context.models])
                 or []
             )
-        scanned = {model.source.relative_path for model in context.models}
+        # str.splitlines also ends a line at a form feed, which Ruff and Python do not.
+        source_lines = {model.source.relative_path: _LINE_END.split(model.source.content) for model in context.models}
         findings: list[Finding] = []
         for violation in violations:
             code = violation.get("code")
@@ -341,7 +349,7 @@ class RuffAirEvaluator:
             ):
                 continue
             relative = _ruff_path(context.repository_root, violation.get("filename"))
-            if relative is None or relative not in scanned:
+            if relative is None or relative not in source_lines:
                 continue
             location = violation.get("location")
             if not isinstance(location, dict):
@@ -353,6 +361,8 @@ class RuffAirEvaluator:
             raw_message = violation.get("message", "")
             message = raw_message if isinstance(raw_message, str) else str(raw_message)
             detail = f"{code}: {message}"
+            lines = source_lines[relative]
+            physical_line = lines[row - 1] if row <= len(lines) else ""
             findings.append(
                 Finding(
                     policy_id=context.policy.id,
@@ -371,7 +381,10 @@ class RuffAirEvaluator:
                         hint=f"review Ruff rule {code}; source fixes are disabled",
                     ),
                     fingerprint=structural_fingerprint(
-                        context.policy, relative, f"ruff:{code}:{row}", FindingStatus.FAIL
+                        context.policy,
+                        relative,
+                        finding_anchor(ruff_subject(code, message, physical_line)),
+                        FindingStatus.FAIL,
                     ),
                 )
             )

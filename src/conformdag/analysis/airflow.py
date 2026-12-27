@@ -12,6 +12,7 @@ from conformdag.analysis.models import (
     CallRecord,
     ConstantAssignment,
     DagRecord,
+    DynamicDagLoop,
     ImportRecord,
     ParseIssue,
     ParseIssueCode,
@@ -68,6 +69,7 @@ class _Use(NamedTuple):
     place: int | _Key  # the line of a DAG, _NO_DAG, _ANYWHERE or the function the use is in
     group: Table | None
     inside: _Key | int | None  # the function it is written in
+    group_names: tuple[str, ...]
 
 
 class _Function(NamedTuple):
@@ -86,6 +88,7 @@ class _Pending:
     key: _Key | int  # that function, or _ANYWHERE
     group: Table | None  # the task group around the code that makes the task
     call_time: bool  # the group around each use of the function replaces it
+    group_names: tuple[str, ...]
 
 
 @dataclass
@@ -116,7 +119,10 @@ class _ModelVisitor(ast.NodeVisitor):
     def __init__(self, source: SourceFile, names: Names) -> None:
         self.model = SourceModel(source)
         self.names = names
+        self._source_lines = source.content.encode("utf-8").splitlines(keepends=True)
         self._groups: list[Table] = []
+        self._task_group_names: list[str] = []
+        self._enclosing_names: list[str] = []
         self._function_depth = 0
         self._with_dag_stack: list[tuple[str | None, int | None]] = []
         self._task_bodies = 0
@@ -138,6 +144,37 @@ class _ModelVisitor(ast.NodeVisitor):
         self._uses: dict[_Key, list[_Use]] = {}
         self._counted: set[int] = set()
         self._pending: list[_Pending] = []
+
+    def _source(self, node: ast.expr) -> str:
+        """Return the text of ``node``. ast counts columns in UTF-8 bytes."""
+        lines = self._source_lines[node.lineno - 1 : node.end_lineno]
+        lines[-1] = lines[-1][: node.end_col_offset]
+        lines[0] = lines[0][node.col_offset :]
+        return b"".join(lines).decode("utf-8")
+
+    def _task_group_name(self, node: ast.AST, fallback: str) -> str:
+        if not isinstance(node, ast.Call):
+            return fallback
+        group_id = next((keyword.value for keyword in node.keywords if keyword.arg == "group_id"), None)
+        if group_id is None and node.args:
+            group_id = node.args[0]
+        if group_id is None:
+            return fallback
+        value = self._resolve_value(group_id)
+        return value if isinstance(value, str) else self._source(group_id) or fallback
+
+    def _task_group_paths(self, names: tuple[str, ...] | None = None) -> tuple[tuple[str, ...], ...]:
+        current = tuple(self._task_group_names) if names is None else names
+        return (current,) if current else ()
+
+    def _task_id_expression(self, keywords: Sequence[ast.keyword], task_id: object) -> str | None:
+        if isinstance(task_id, str):
+            return None
+        expression = next((keyword.value for keyword in keywords if keyword.arg == "task_id"), None)
+        return self._source(expression) if expression is not None else None
+
+    def _loop_header(self, node: ast.For) -> str:
+        return f"for {self._source(node.target)} in {self._source(node.iter)}"
 
     def visit_Module(self, node: ast.Module) -> None:
         for each in ast.walk(node):
@@ -265,10 +302,18 @@ class _ModelVisitor(ast.NodeVisitor):
             if isinstance(group, Group):
                 self._groups.append(group.defaults)
                 if isinstance(item.optional_vars, ast.Name):
+                    fallback_group_name = item.optional_vars.id
+                elif isinstance(context, ast.Call):
+                    fallback_group_name = self._source(context.func) or "TaskGroup"
+                else:
+                    fallback_group_name = self._source(context) or "TaskGroup"
+                self._task_group_names.append(self._task_group_name(context, fallback_group_name))
+                if isinstance(item.optional_vars, ast.Name):
                     self.names.bind(item.optional_vars.id, group)
         for statement in node.body:
             self.visit(statement)
         del self._groups[groups:]
+        del self._task_group_names[groups:]
         for _ in entered:
             self._with_dag_stack.pop()
 
@@ -302,6 +347,9 @@ class _ModelVisitor(ast.NodeVisitor):
     def _visit_scope(self, node: ast.AST) -> None:
         # Decorators are evaluated in the scope around the function or class, so their names are read there.
         decorators: list[ast.expr] = getattr(node, "decorator_list", [])
+        context_name = getattr(node, "name", None)
+        if isinstance(context_name, str):
+            self._enclosing_names.append(context_name)
         self.names.enter(node)
         for child in ast.iter_child_nodes(node):
             if child not in decorators:
@@ -309,10 +357,12 @@ class _ModelVisitor(ast.NodeVisitor):
         self.names.leave()
         for decorator in decorators:
             self.visit(decorator)
+        if isinstance(context_name, str):
+            self._enclosing_names.pop()
 
     def visit_For(self, node: ast.For) -> None:
         if self._function_depth == 0 and any(self._makes_a_dag(nested) for nested in ast.walk(node)):
-            self.model.dynamic_dag_lines.append(node.lineno)
+            self.model.dynamic_dag_loops.append(DynamicDagLoop(node.lineno, self._loop_header(node)))
         self.generic_visit(node)
 
     def _makes_a_dag(self, node: ast.AST) -> bool:
@@ -324,6 +374,7 @@ class _ModelVisitor(ast.NodeVisitor):
 
     def _visit_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         groups = len(self._groups)
+        group_names = len(self._task_group_names)
         stack, functions = self._with_dag_stack, self._functions
         key = _Key(id(self.names.scope), node.name)
         followed: _Key | int = _ANYWHERE if self.names.scope.is_class else key
@@ -334,6 +385,7 @@ class _ModelVisitor(ast.NodeVisitor):
         for decorator in node.decorator_list:
             if leaf_name(decorator) == "task_group":
                 self._groups.append(self._group_defaults(cast(ast.Call, decorator)))
+                self._task_group_names.append(self._task_group_name(decorator, node.name))
             if self._airflow_leaf(_called(decorator)) == "task_group":
                 self._group_functions[key] = self._groups[-1] if leaf_name(decorator) == "task_group" else Table({})
         self.names.held = False
@@ -354,6 +406,7 @@ class _ModelVisitor(ast.NodeVisitor):
             self._function_depth -= 1
             self._task_bodies -= is_task
         del self._groups[groups:]
+        del self._task_group_names[group_names:]
 
     def _airflow_leaf(self, node: ast.expr) -> str:
         """Return the own name of what ``node`` stands for, if it is certainly something of Airflow."""
@@ -372,6 +425,7 @@ class _ModelVisitor(ast.NodeVisitor):
         record = self._dag_record(call)
         record.variable_name = node.name
         record.decorated = True
+        record.factory_function = node.name
         self.model.dags.append(record)
         self._dag_functions[key] = record
         return record
@@ -397,6 +451,11 @@ class _ModelVisitor(ast.NodeVisitor):
             dag_line: int | None = None
             if self._with_dag_stack:
                 dag_name, dag_line = self._with_dag_stack[-1]
+            group_names = tuple(self._task_group_names) + tuple(
+                self._task_group_name(each, node.name)
+                for each in node.decorator_list
+                if self._airflow_leaf(_called(each)) == "task_group"
+            )
             record = TaskRecord(
                 line=node.lineno,
                 qualified_name=node.name + " (taskflow)",
@@ -409,6 +468,9 @@ class _ModelVisitor(ast.NodeVisitor):
                 doubts=tuple(settings.doubts),
                 unwritable=settings.unwritable,
                 manual_hint=hint,
+                task_id_expression=self._task_id_expression(keywords, task_id),
+                task_groups=self._task_group_paths(group_names),
+                enclosing_names=(*self._enclosing_names, node.name),
             )
             self._add_task_defaults(record, keywords, settings.unread, node.lineno)
             if path:
@@ -428,7 +490,7 @@ class _ModelVisitor(ast.NodeVisitor):
         # An operator with dag= says which DAG it is in. A decorated task takes its name from the block around it.
         if key is not None and (record.dag_name is None or record.taskflow) and not self._task_bodies:
             group = self._groups[-1] if self._groups else None
-            self._pending.append(_Pending(record, key, group, call_time))
+            self._pending.append(_Pending(record, key, group, call_time, tuple(self._task_group_names)))
 
     def visit_Call(self, node: ast.Call) -> None:
         qualified_name = _qualified_name(node.func)
@@ -439,6 +501,7 @@ class _ModelVisitor(ast.NodeVisitor):
                 node.col_offset,
                 self._function_depth == 0,
                 uncertain=qualified_name is None and not self._calls_a_copy(node),
+                source_text=self._source(node) if self._function_depth == 0 or self._makes_a_task(node) else None,
             )
         )
         self._note_use(node)
@@ -512,7 +575,9 @@ class _ModelVisitor(ast.NodeVisitor):
             line = self._with_dag_stack[-1][1] if self._with_dag_stack else None
             place = line if line is not None else self._functions[-1] if self._functions else _NO_DAG
         group = group or (self._groups[-1] if self._groups else None)
-        self._uses.setdefault(key, []).append(_Use(how, place, group, self._functions[-1] if self._functions else None))
+        self._uses.setdefault(key, []).append(
+            _Use(how, place, group, self._functions[-1] if self._functions else None, tuple(self._task_group_names))
+        )
 
     def _dag_function(self, name: str) -> DagRecord | None:
         key = self._key(name)
@@ -575,6 +640,9 @@ class _ModelVisitor(ast.NodeVisitor):
             override_of=function.record,
             overridden=frozenset(given),
             inherited=frozenset(settings.values) - {keyword.arg for keyword in layers[-1] if keyword.arg},
+            task_id_expression=self._task_id_expression(keywords, task_id),
+            task_groups=self._task_group_paths(),
+            enclosing_names=tuple(self._enclosing_names),
         )
         self._add_task_defaults(record, keywords, settings.unread, node.lineno)
         self._add_task(record)
@@ -595,7 +663,9 @@ class _ModelVisitor(ast.NodeVisitor):
             # The task is made where the new name is used, not where it is bound.
             self._pending = [each for each in self._pending if each.record is not record]
             group = self._groups[-1] if self._groups else None
-            self._pending.append(_Pending(record, key, group, call_time=True))
+            self._pending.append(
+                _Pending(record, key, group, call_time=True, group_names=tuple(self._task_group_names))
+            )
         elif (
             isinstance(call.func, ast.Attribute)
             and call.func.attr == "partial"
@@ -618,7 +688,12 @@ class _ModelVisitor(ast.NodeVisitor):
         read = {_NO_DAG, *(dag.line for dag in fallback)}
         for pending in self._pending:
             record, key = pending.record, pending.key
-            places, around = self._runs_from(key) if isinstance(key, _Key) else ({_ANYWHERE}, list[Table]())
+            places, around, group_paths = (
+                self._runs_from(key) if isinstance(key, _Key) else ({_ANYWHERE}, list[Table](), set[tuple[str, ...]]())
+            )
+            if pending.group_names:
+                group_paths.add(pending.group_names)
+            record.task_groups = tuple(sorted(set(record.task_groups) | group_paths))
             if record.dag_line is None:
                 if len(places) == 1 and min(places) in decorated:
                     record.dag_line = min(places)
@@ -633,16 +708,19 @@ class _ModelVisitor(ast.NodeVisitor):
             for table in tables:
                 record.uncertain |= _given_by_group(table)
 
-    def _runs_from(self, key: _Key) -> tuple[set[int], list[Table]]:
+    def _runs_from(self, key: _Key) -> tuple[set[int], list[Table], set[tuple[str, ...]]]:
         """Return where the function ``key`` runs from, and the task groups around the calls that lead there."""
         places: set[int] = set()
         around: list[Table] = []
+        group_paths: set[tuple[str, ...]] = set()
         seen = {key}
         pending = [key]
         while pending:
             for use in self._uses.get(pending.pop(), []):
                 if isinstance(use.place, int):
                     places.add(use.place)
+                if use.group_names:
+                    group_paths.add(use.group_names)
                 # The groups around the calls of a task group function reach the uses written in it.
                 outer = use.inside if use.inside in self._group_functions else use.place
                 if isinstance(outer, _Key) and outer not in seen:
@@ -653,7 +731,7 @@ class _ModelVisitor(ast.NodeVisitor):
                         for each in self._uses.get(outer, [])
                         if each.group is not None and each.group is not self._written_in.get(outer)
                     ]
-        return places, around
+        return places, around, group_paths
 
     def _dag_record(self, node: ast.Call) -> DagRecord:
         owner: str | None = None
@@ -705,6 +783,10 @@ class _ModelVisitor(ast.NodeVisitor):
             catchup = truth(unpacked.values["catchup"])
         date_settings = _Settings()
         start_date, start_date_tz = self._read_start_date(date_settings, node, unpacked)
+        dag_id_expression = next((keyword.value for keyword in node.keywords if keyword.arg == "dag_id"), None)
+        if dag_id_expression is None and node.args:
+            dag_id_expression = node.args[0]
+        dag_id_value = self._resolve_value(dag_id_expression) if dag_id_expression is not None else None
         return DagRecord(
             node.lineno,
             owner,
@@ -728,6 +810,13 @@ class _ModelVisitor(ast.NodeVisitor):
             schedule=schedule,
             max_active_runs=max_active_runs,
             owner_argument=owner_argument,
+            dag_id=dag_id_value if isinstance(dag_id_value, str) else None,
+            dag_id_expression=(
+                self._source(dag_id_expression)
+                if dag_id_expression is not None and not isinstance(dag_id_value, str)
+                else None
+            ),
+            enclosing_names=tuple(self._enclosing_names),
         )
 
     def _task_record(self, node: ast.Call, qualified_name: str) -> TaskRecord:
@@ -761,6 +850,9 @@ class _ModelVisitor(ast.NodeVisitor):
             unresolved_kwargs=tuple(settings.unresolved),
             doubts=tuple(settings.doubts),
             unwritable=settings.unwritable,
+            task_id_expression=self._task_id_expression(node.keywords, task_id),
+            task_groups=self._task_group_paths(),
+            enclosing_names=tuple(self._enclosing_names),
         )
         self._add_task_defaults(record, node.keywords, settings.unread, node.lineno)
         return record

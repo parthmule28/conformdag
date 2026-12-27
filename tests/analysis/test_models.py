@@ -16,6 +16,7 @@ OWNERS: dict[str, ModuleType] = {
     "ImportRecord": models,
     "CallRecord": models,
     "DagRecord": models,
+    "DynamicDagLoop": models,
     "TaskRecord": models,
     "ConstantAssignment": models,
     "SecretAssignment": models,

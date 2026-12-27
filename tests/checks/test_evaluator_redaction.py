@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from conformdag.checks.common import FindingSubject
 from conformdag.checks.common import finding as deterministic_finding
 from conformdag.evaluator import (
     CHECK_EVALUATORS,
@@ -40,7 +41,7 @@ def test_generic_deterministic_finding_redacts_explanation_without_changing_fing
     model = _model("from airflow import DAG\ndag = DAG(dag_id='x')\n")
     evidence = "password: c15-test-password-value"
 
-    finding = deterministic_finding(policy, model, 2, FindingStatus.FAIL, evidence, "stable-anchor")
+    finding = deterministic_finding(policy, model, 2, FindingStatus.FAIL, evidence, FindingSubject("stable-anchor"))
 
     assert finding.evidence is not None
     assert "c15-test-password-value" not in finding.evidence.text
@@ -114,4 +115,19 @@ def test_ruff_finding_redacts_tool_text_in_evidence_and_explanation(tmp_path: Pa
     assert finding.explanation is not None
     assert "c15-test-password-value" not in finding.explanation
     assert "[REDACTED]" in finding.explanation
-    assert finding.fingerprint == structural_fingerprint(policy, "dags/dag.py", "ruff:AIR002:2", FindingStatus.FAIL)
+    changed_message = CHECK_EVALUATORS["ruff-air"].evaluate(
+        EvaluationContext(
+            policy,
+            [model],
+            repository_root=tmp_path,
+            ruff_violations=[
+                {
+                    "filename": str(tmp_path / "dags/dag.py"),
+                    "location": {"row": 2, "column": 7},
+                    "code": "AIR002",
+                    "message": "password: c16-test-password-value",
+                }
+            ],
+        )
+    )
+    assert changed_message[0].fingerprint == finding.fingerprint

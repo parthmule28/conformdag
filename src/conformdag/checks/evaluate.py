@@ -12,6 +12,7 @@ from conformdag.checks.common import (
     DeterministicEvaluator,
     EvaluationContext,
     EvaluationPhaseError,
+    disambiguate_finding_fingerprints,
     policy_applies,
 )
 from conformdag.models import AirflowProfile, EnforcementType, Finding, Policy
@@ -101,4 +102,4 @@ def evaluate_deterministic(
                 )
             )
         )
-    return findings, evaluated, skipped
+    return disambiguate_finding_fingerprints(findings), evaluated, skipped

@@ -68,6 +68,7 @@ class CallRecord:
     column: int
     module_scope: bool
     uncertain: bool = False
+    source_text: str | None = None
 
 
 def _empty_defaults() -> dict[str, object]:
@@ -112,6 +113,9 @@ class DagRecord:
     start_date_written: bool = False
     # Made by the dag decorator. Its tasks are those made where its function runs.
     decorated: bool = False
+    dag_id: str | None = None
+    dag_id_expression: str | None = None
+    enclosing_names: tuple[str, ...] = ()
 
     def doubtful(self, setting: str) -> bool:
         return any(setting == name for name, _, _ in self.doubts)
@@ -146,6 +150,9 @@ class TaskRecord:
     inherited: frozenset[str] = frozenset()
     # A function used only through override(), so that Airflow makes no task of it as written.
     definition_only: bool = False
+    task_id_expression: str | None = None
+    task_groups: tuple[tuple[str, ...], ...] = ()
+    enclosing_names: tuple[str, ...] = ()
 
     def doubtful(self, setting: str) -> bool:
         return any(setting == name for name, _, _ in self.doubts)
@@ -159,7 +166,7 @@ def _empty_constants() -> list[ConstantAssignment]:
     return []
 
 
-def _empty_dynamic_loops() -> list[int]:
+def _empty_dynamic_loops() -> list[DynamicDagLoop]:
     return []
 
 
@@ -178,6 +185,14 @@ class SecretAssignment:
 
     line: int
     name: str
+
+
+@dataclass(frozen=True)
+class DynamicDagLoop:
+    """A module-scope loop that makes DAGs, with its header text."""
+
+    line: int
+    header: str
 
 
 def secret_like(name: str) -> bool:
@@ -221,7 +236,12 @@ class SourceModel:
     unresolved_assignments: dict[str, tuple[str, ...]] = field(default_factory=_empty_unresolved_assignments)
     constants: list[ConstantAssignment] = field(default_factory=_empty_constants)
     secret_assignments: list[SecretAssignment] = field(default_factory=_empty_secrets)
-    dynamic_dag_lines: list[int] = field(default_factory=_empty_dynamic_loops)
+    dynamic_dag_loops: list[DynamicDagLoop] = field(default_factory=_empty_dynamic_loops)
+
+    @property
+    def dynamic_dag_lines(self) -> list[int]:
+        """Return loop lines for callers that used the former line-only record."""
+        return [loop.line for loop in self.dynamic_dag_loops]
 
 
 def _preserve_legacy_pickle_modules() -> None:
@@ -244,6 +264,7 @@ def _preserve_legacy_pickle_modules() -> None:
         TaskRecord,
         ConstantAssignment,
         SecretAssignment,
+        DynamicDagLoop,
         SourceModel,
     ):
         cache_model.__module__ = "conformdag.analysis"
