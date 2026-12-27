@@ -96,6 +96,25 @@ The alias `community` (also accepted as `builtin:community`) resolves to the pol
 shipped inside the ConformDAG package. Use `policies/pack.yaml` when authoring an
 organizational contract in your own repository.
 
+### Pull a pack from Git
+
+```bash
+conformdag pack pull git@github.com:acme/airflow-policies.git
+```
+
+The copy goes to `.conformdag/packs/<name>/`, with the commit it came from, and the command prints
+the path to give to `scan --policy-pack`. Pull again to update it.
+
+In releases after `1.0.0b1`, the stored source has no user name, password or query from the URL. An
+SSH address keeps its user name, as in `ssh://git@host/org/repo`. If you pull again from the stored
+source, Git asks for credentials in its usual way.
+
+A URL with a password or token works, but the password is then on the command line. These are better
+ways to log in:
+
+- a [Git credential helper](https://git-scm.com/docs/gitcredentials), for HTTPS;
+- an SSH key, with a `git@host:org/repo` or `ssh://git@host/org/repo` address.
+
 ## Configuration precedence
 
 Configuration resolves in this order:

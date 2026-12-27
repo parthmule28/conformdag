@@ -153,6 +153,13 @@ documents, must also resolve inside the repository. To use a pack kept elsewhere
 `--policy-pack` or register its own path, not a link to it from inside the repository. Move a
 shared suppression file or cache into the repository.
 
+### Packs pulled by `1.0.0b1`
+
+`1.0.0b1` stored the source of `pack pull` as typed, in `.conformdag-pull.yaml` and in the Git
+settings of the copy. After `1.0.0b1`, what is stored has no user name, password or query from the
+URL; an SSH address keeps its user name. If a URL you pulled from had any of them, pull that pack
+again: a successful pull replaces the copy.
+
 ### The `owner` argument of `DAG()`
 
 Airflow reads a DAG's owner from `default_args["owner"]`. Airflow `3.3.0` does not accept `owner` as
