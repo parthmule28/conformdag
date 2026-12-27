@@ -113,6 +113,15 @@ def scan_repository(
         )
         for issue in discovery_issues
     ]
+    if not files and not issues:
+        patterns = ", ".join(config.scan.include)
+        issues.append(
+            RunIssue(
+                code="NO_SOURCE_FILES",
+                message=f"no Python file was scanned; scan.include is looked up below the scanned path: {patterns}",
+                phase="discovery",
+            )
+        )
     models: list[SourceModel] = []
     for source in files:
         model, parse_issue = analyze_source(source, parse_cache)

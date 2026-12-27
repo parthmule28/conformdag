@@ -188,3 +188,17 @@ def test_control_characters_from_the_repository_are_printed_escaped(
     ]
     as_sarif = CliRunner().invoke(app, [*arguments[:-1], "sarif"], color=True)
     assert as_sarif.stderr.split("\n") == [f"fatal: {line}", "scan incomplete: 0 files, 0 findings", ""]
+
+
+@pytest.mark.parametrize("scanned", [".", "dags"])
+def test_a_scan_that_finds_no_file_says_where_it_looked(tmp_path: Path, scanned: str) -> None:
+    (tmp_path / "dags").mkdir()
+    (tmp_path / "dags" / "a.py").write_text("value = 1\n", encoding="utf-8")
+
+    result = CliRunner().invoke(
+        app, ["scan", "--path", str(tmp_path / scanned), "--policy-pack", "community", "--format", "terminal"]
+    )
+
+    assert result.exit_code == 0
+    assert ("[NO_SOURCE_FILES]" in result.stdout) is (scanned == "dags")
+    assert ("below the scanned path: dags/**/*.py" in result.stdout) is (scanned == "dags")
