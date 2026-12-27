@@ -80,6 +80,31 @@ def test_expired_and_unmatched_suppressions_are_diagnostic() -> None:
     assert {issue.code for issue in issues} == {"SUPPRESSION_EXPIRED", "SUPPRESSION_UNMATCHED"}
 
 
+def test_suppression_requires_both_policy_id_and_fingerprint_to_match() -> None:
+    finding = _finding()
+    current = datetime(2026, 7, 30, tzinfo=UTC)
+    wrong_policy = _suppression(finding.fingerprint, current + timedelta(days=1)).model_copy(
+        update={"policy_id": "AIR-DET-002"}
+    )
+    wrong_fingerprint = _suppression("different-fingerprint", current + timedelta(days=1))
+
+    findings, issues = apply_suppressions([finding], [wrong_policy, wrong_fingerprint], current)
+
+    assert findings[0].suppressed is False
+    assert findings[0].suppression is None
+    assert [issue.code for issue in issues] == ["SUPPRESSION_UNMATCHED", "SUPPRESSION_UNMATCHED"]
+
+
+def test_suppression_expiring_now_is_already_expired() -> None:
+    finding = _finding()
+    current = datetime(2026, 7, 30, tzinfo=UTC)
+
+    findings, issues = apply_suppressions([finding], [_suppression(finding.fingerprint, current)], current)
+
+    assert findings[0].suppressed is False
+    assert [issue.code for issue in issues] == ["SUPPRESSION_EXPIRED"]
+
+
 def test_local_duplicate_suppressions_keep_last_provenance_by_default() -> None:
     finding = _finding()
     current = datetime(2026, 7, 30, tzinfo=UTC)
