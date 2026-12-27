@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 import conformdag.semantic as facade
@@ -36,6 +37,50 @@ def _response() -> SemanticResponse:
         explanation="safe",
         confidence=Confidence.HIGH,
     )
+
+
+def _asked_through_one_cache(tmp_path: Path, *base_urls: str) -> list[str]:
+    """Evaluate one request against each server in turn, sharing a cache; return the requests that were sent."""
+    owner = _owner()
+    asked: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(str(request.url))
+        content = _response().model_dump_json()
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+    cache = owner.SemanticCache(tmp_path / "semantic-cache.json")
+    for base_url in base_urls:
+        client = httpx.Client(transport=httpx.MockTransport(answer))
+        server = facade.OpenAICompatibleProvider(base_url, "test-model", "key", client=client)
+        owner.CachedSemanticProvider(server, cache, "test-model", {}).evaluate_many([_request()])
+    return asked
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        pytest.param("http://model.example/v1", id="scheme"),
+        pytest.param("https://other.example/v1", id="host"),
+        pytest.param("https://model.example:8443/v1", id="port"),
+        pytest.param("https://model.example/eu/v1", id="path"),
+    ],
+)
+def test_an_answer_is_not_reused_for_another_server(tmp_path: Path, other: str) -> None:
+    assert len(_asked_through_one_cache(tmp_path, "https://model.example/v1", other)) == 2
+
+
+@pytest.mark.parametrize(
+    "same",
+    [
+        pytest.param("https://model.example/v1/", id="trailing_slash"),
+        pytest.param("https://Model.Example/v1", id="host_in_another_case"),
+        pytest.param("https://user:password@model.example/v1", id="with_a_user_and_password"),
+        pytest.param("https://model.example/v1?region=eu", id="with_a_query"),
+    ],
+)
+def test_an_answer_is_reused_for_the_same_server(tmp_path: Path, same: str) -> None:
+    assert len(_asked_through_one_cache(tmp_path, "https://model.example/v1", same)) == 1
 
 
 def test_cache_owner_module_owns_the_public_cache_objects() -> None:
@@ -211,6 +256,8 @@ def test_cache_write_failure_is_nonfatal(tmp_path: Path, monkeypatch: pytest.Mon
 
 
 class _CountingProvider:
+    base_url = "https://model.example/v1"
+
     def __init__(self, responses: Sequence[SemanticResponse] | None = None) -> None:
         self.calls = 0
         self.requests: list[SemanticRequest] = []
