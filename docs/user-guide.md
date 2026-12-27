@@ -162,8 +162,10 @@ re-scanning an isolated patched copy, and writes nothing unless `--apply` is pas
 
 ```bash
 mise exec -- uvx --from conformdag==1.0.0b1 conformdag fix --path .
-mise exec -- uvx --from conformdag==1.0.0b1 conformdag fix --path . --apply
 ```
+
+**Do not use `--apply` with `1.0.0b1`.** It can write DAG files that Airflow cannot load. The
+[README](../README.md#quick-start) says what to check if you ran it. This section describes `main`.
 
 Dry run prints a unified diff identical to what `--apply` would write, in each file's own
 encoding, so `git apply` of the verified diffs writes the same bytes. Proposed-only diffs
@@ -290,6 +292,14 @@ compatibility profile but excluded before publication because it reached upstrea
 life and would weaken the beta's security/update maintenance boundary. Docker and the
 selected image are trusted dependencies, so this boundary is not a perfect sandbox. A
 custom runtime image is unsupported and must be pinned by digest in `--runtime-image`.
+
+The container may run for `runtime.timeout_seconds` from `conformdag.yaml`, 300 seconds by
+default. At that limit, or when you press Ctrl-C, ConformDAG stops and removes the container that
+it started, and no other one. After a timeout the scan is incomplete (exit 3), and the
+`RUNTIME_EXECUTION_ERROR` issue in the JSON report gives the number of seconds. If the container
+may still exist, standard error names it and gives the command that removes it; after a timeout
+the issue does too. Ending ConformDAG in another way, for example with `kill`, can leave the
+container running.
 
 ## Benchmarks and local gates
 

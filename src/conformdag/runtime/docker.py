@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import subprocess
 import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
+from uuid import uuid4
 
 from conformdag.models import ProjectRuntimeConfig, RuntimeManifest, RuntimeObservation
 from conformdag.runtime.manifest import (
@@ -16,6 +18,10 @@ from conformdag.runtime.manifest import (
     build_runtime_manifest,
     normalize_runtime_observations,
 )
+
+LOGGER = logging.getLogger("conformdag.runtime")
+# Longer than the 10 seconds that Podman gives a container to stop before it kills it.
+_REMOVE_TIMEOUT_SECONDS = 30
 
 
 @dataclass(frozen=True)
@@ -82,9 +88,13 @@ class DockerRunner:
                 raise RuntimePhaseError("runtime manifest staging directory must be outside the scanned repository")
             manifest_path = manifest_root / "runtime-manifest.json"
             manifest_path.write_text(manifest.model_dump_json(indent=2) + "\n", encoding="utf-8")
+            # A name that only this run has, so that removing it cannot touch another container.
+            container = f"conformdag-runtime-{uuid4().hex}"
             command = [
                 "run",
                 "--rm",
+                "--name",
+                container,
                 "--network=none",
                 "--read-only",
                 "--user=airflow",
@@ -103,7 +113,7 @@ class DockerRunner:
                 "--manifest",
                 "/conformdag/runtime-manifest.json",
             ]
-            result = self.run(command, timeout_seconds)
+            result = self._run_container(container, command, timeout_seconds)
             if result.returncode != 0:
                 detail = result.stderr.strip() or "runtime container failed"
                 raise RuntimePhaseError(detail)
@@ -117,6 +127,42 @@ class DockerRunner:
                 return [RuntimeObservation.model_validate(item) for item in raw_observations]
             except (KeyError, TypeError, ValueError) as exc:
                 raise RuntimePhaseError(f"invalid runtime observation output: {exc}") from exc
+
+    def _run_container(self, name: str, command: Sequence[str], timeout_seconds: int) -> DockerResult:
+        """Run ``command``, and remove the container when a timeout or Ctrl-C ends the wait.
+
+        Ending the ``docker`` client does not stop the container.
+        """
+        try:
+            return self.run(command, timeout_seconds)
+        except KeyboardInterrupt:
+            self._remove_container(name)
+            raise
+        except RuntimePhaseError as exc:
+            if not isinstance(exc.__cause__, subprocess.TimeoutExpired):
+                raise
+            message = f"runtime analysis timed out after {timeout_seconds} seconds"
+            leftover = self._remove_container(name)
+            raise RuntimePhaseError(f"{message}. {leftover}" if leftover else message) from exc
+
+    def _remove_container(self, name: str) -> str | None:
+        """Stop and remove one container. If it may still exist, log how to remove it and return that."""
+        by_hand = f"Remove it with: {self.executable} rm --force {name}"
+        try:
+            result = self.run(["rm", "--force", "--volumes", name], _REMOVE_TIMEOUT_SECONDS)
+        except KeyboardInterrupt:
+            LOGGER.warning("Removal of container %s was interrupted. %s", name, by_hand)
+            raise
+        except RuntimePhaseError as exc:
+            timed_out = isinstance(exc.__cause__, subprocess.TimeoutExpired)
+            reason = f"no answer after {_REMOVE_TIMEOUT_SECONDS} seconds" if timed_out else str(exc)
+        else:
+            if result.returncode == 0:
+                return None
+            reason = result.stderr.strip() or f"exit code {result.returncode}"
+        leftover = f"Container {name} may still exist ({reason}). {by_hand}"
+        LOGGER.warning(leftover)
+        return leftover
 
 
 def execute_runtime(
