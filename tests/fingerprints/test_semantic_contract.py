@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 from typing import Literal
 
+import pytest
+
 from conformdag.models import (
     Confidence,
     EnforcementConfig,
@@ -144,6 +146,49 @@ def test_citation_location_changes_semantic_fingerprint() -> None:
     changed = _finding(context=context, response=_response(location="dags/other.py"))
 
     assert changed.fingerprint != baseline.fingerprint
+
+
+@pytest.mark.parametrize(
+    ("first_location", "second_location"),
+    [
+        ("dags/sample.py:12", "dags/sample.py:93"),
+        ("dags/sample.py:12:4", "dags/sample.py:93:18"),
+        ("dags/sample.py:12-20", "dags/sample.py:93-104"),
+        ("dags/sample.py#L12", "dags/sample.py#L93"),
+        ("dags/sample.py#L12-L20", "dags/sample.py#L93-L104"),
+    ],
+    ids=("line", "column", "range", "github-line", "github-range"),
+)
+def test_line_references_do_not_change_semantic_identity_but_remain_reported(
+    first_location: str,
+    second_location: str,
+) -> None:
+    first = _finding(response=_response(location=first_location))
+    second = _finding(response=_response(location=second_location))
+
+    assert first.fingerprint == second.fingerprint
+    assert first.audit_evidence[0].location == first_location
+    assert second.audit_evidence[0].location == second_location
+    assert first.audit_evidence[0].unresolved is True
+    assert second.audit_evidence[0].unresolved is True
+
+
+def test_citations_that_share_a_location_after_line_removal_are_retained() -> None:
+    response = _response(location="dags/sample.py:12")
+    response.audit_evidence = [
+        response.audit_evidence[0],
+        response.audit_evidence[0].model_copy(update={"location": "dags/sample.py:93"}),
+    ]
+
+    finding = _finding(response=response)
+    one_citation = _finding(response=_response(location="dags/sample.py:12"))
+
+    assert len(finding.audit_evidence) == 2
+    assert [item.location for item in finding.audit_evidence] == [
+        "dags/sample.py:12",
+        "dags/sample.py:93",
+    ]
+    assert finding.fingerprint != one_citation.fingerprint
 
 
 def test_citation_criterion_changes_semantic_fingerprint() -> None:

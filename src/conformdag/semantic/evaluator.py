@@ -131,6 +131,15 @@ def semantic_finding(
         status = FindingStatus.NEEDS_REVIEW
         explanation = f"{explanation} Idempotence cannot be decided without bounded evidence."
     audit_evidence = _normalize_audit_evidence(response, context)
+    identity_evidence = [
+        {
+            "criterion": item.criterion,
+            "source_type": item.source_type,
+            "location": _identity_location(item.location),
+            "unresolved": item.unresolved,
+        }
+        for item in audit_evidence
+    ]
     evidence = redact_evidence(
         "\n".join(f"[{item.criterion}] {item.excerpt}" for item in audit_evidence) or response.evidence
     )
@@ -141,15 +150,7 @@ def semantic_finding(
         "status": status.value,
         "source_path": source_path.as_posix() if source_path is not None else None,
         "citations": sorted(
-            [
-                {
-                    "criterion": item.criterion,
-                    "source_type": item.source_type,
-                    "location": item.location,
-                    "unresolved": item.unresolved,
-                }
-                for item in audit_evidence
-            ],
+            identity_evidence,
             key=lambda item: (
                 str(item["criterion"]),
                 str(item["source_type"]),
@@ -175,6 +176,14 @@ def semantic_finding(
         fingerprint=fingerprint,
         blocking=policy.enforcement.blocking,
     )
+
+
+_CITATION_LINE_SUFFIX = re.compile(r"(?:#L\d+(?:-L?\d+)?|:\d+(?::\d+)?(?:-\d+)?)$")
+
+
+def _identity_location(location: str | None) -> str | None:
+    """Remove a trailing source-line reference from the location used for identity only."""
+    return _CITATION_LINE_SUFFIX.sub("", location) if location is not None else None
 
 
 def _normalize_audit_evidence(response: SemanticResponse, context: SemanticContext) -> list[SemanticAuditEvidence]:

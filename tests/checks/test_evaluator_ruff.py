@@ -18,7 +18,6 @@ from conformdag.evaluator import (
     evaluate_deterministic,
     ruff_policies_for_scan,
     ruff_rules_for_policies,
-    structural_fingerprint,
 )
 from conformdag.models import (
     AirflowProfile,
@@ -192,12 +191,23 @@ def test_evaluate_deterministic_reuses_supplied_ruff_violations(
     assert skipped == []
     assert len(findings) == 1
     assert findings[0].policy_id == "AIR-TST-204"
-    assert findings[0].fingerprint == structural_fingerprint(
-        policy,
-        "dags/dag.py",
-        "ruff:AIR002:2",
-        FindingStatus.FAIL,
+    shifted_model = _model("# harmless header\nfrom airflow import DAG\ndag = DAG(dag_id='x')\n", "dags/dag.py")
+    shifted_findings, shifted_evaluated, shifted_skipped = evaluate_deterministic(
+        [policy],
+        [shifted_model],
+        repository_root=tmp_path,
+        ruff_violations=[
+            {
+                "filename": str(tmp_path / "dags/dag.py"),
+                "location": {"row": 3},
+                "code": "AIR002",
+                "message": "schedule is missing",
+            }
+        ],
     )
+    assert shifted_evaluated == evaluated
+    assert shifted_skipped == skipped
+    assert shifted_findings[0].fingerprint == findings[0].fingerprint
 
 
 def test_ruff_preflight_uses_resolved_kind_and_preserves_policy_and_selector_order() -> None:

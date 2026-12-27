@@ -11,7 +11,9 @@ from conformdag.analysis import DagRecord, SourceModel, ValueState
 from conformdag.checks.common import (
     EvaluationContext,
     EvaluationPhaseError,
+    dag_subject,
     finding,
+    finding_anchor,
     fix_target,
     redact_evidence,
     structural_fingerprint,
@@ -76,7 +78,7 @@ class OwnerEvaluator:
         else:
             explanation = f"{owner_text} is absent or not approved by policy"
         kind = "owner-argument" if on_call else "owner"
-        anchor = f"dag:{dag.variable_name or dag.line}:{kind}:{dag.owner or 'missing'}"
+        subject = dag_subject(model, dag, f"{kind}:{dag.owner or 'missing'}")
         payload: RemediationPayload | None = None
         if status is FindingStatus.FAIL:
             target = fix_target(dag.line, dag.variable_name or f"dag@{dag.line}", "dag-call")
@@ -130,7 +132,7 @@ class OwnerEvaluator:
             explanation=redact_credentials(explanation),
             remediation=policy.safe_path,
             fix=payload,
-            fingerprint=structural_fingerprint(policy, model.source.relative_path, anchor, status),
+            fingerprint=structural_fingerprint(policy, model.source.relative_path, finding_anchor(subject), status),
         )
 
 
@@ -198,7 +200,11 @@ class TagEvaluator:
                         dag.line,
                         status,
                         detail,
-                        f"dag:{dag.variable_name or dag.line}:tags:{','.join(sorted(dag.anchor_tags))}",
+                        dag_subject(
+                            model,
+                            dag,
+                            f"tags:{','.join(sorted(dag.anchor_tags))}",
+                        ),
                         fix_payload=payload,
                     )
                 )

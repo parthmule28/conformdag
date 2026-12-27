@@ -33,6 +33,7 @@ def test_dynamic_dag_loop_detection() -> None:
     assert model is not None
     assert len(model.dynamic_dag_lines) == 1
     assert model.dynamic_dag_lines[0] == 2
+    assert model.dynamic_dag_loops[0].header == "for i in range(5)"
 
 
 def test_iso_date_string_start_date_parsing() -> None:

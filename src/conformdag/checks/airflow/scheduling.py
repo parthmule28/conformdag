@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Final, cast
 
 from conformdag.analysis import DagRecord, SourceModel, StaticValue, TaskRecord, ValueState
-from conformdag.checks.common import EvaluationContext, finding, fix_target
+from conformdag.checks.common import EvaluationContext, dag_subject, finding, fix_target, task_subject
 from conformdag.models import (
     CatchupPolicyConfig,
     ExecutionTimeoutConfig,
@@ -184,7 +184,7 @@ class TimeoutEvaluator:
                             FindingStatus.ERROR,
                             f"task {task.task_id or task.qualified_name} has an unresolved execution_timeout; "
                             "the effective value cannot be verified statically",
-                            f"task:{task.task_id or task.line}:timeout:unresolved",
+                            task_subject(model, task, "timeout:unresolved"),
                         )
                     )
                     continue
@@ -233,7 +233,7 @@ class TimeoutEvaluator:
                         task.line,
                         status,
                         detail,
-                        f"task:{task.task_id or task.line}:timeout:{value!r}",
+                        task_subject(model, task, f"timeout:{value!r}"),
                         fix_payload=payload,
                     )
                 )
@@ -329,7 +329,11 @@ class RetryEvaluator:
                         task.line,
                         status,
                         detail,
-                        f"task:{task.task_id or task.line}:retry:{written_retries!r}:{written_delay!r}",
+                        task_subject(
+                            model,
+                            task,
+                            f"retry:{written_retries!r}:{written_delay!r}",
+                        ),
                         fix_payload=payload,
                     )
                 )
@@ -350,7 +354,7 @@ class RetryEvaluator:
             task.line,
             FindingStatus.ERROR,
             f"task {task_label} sets dynamic {names}; the effective value cannot be verified statically",
-            f"task:{task_label}:retry:unresolved:{'+'.join(unresolved)}",
+            task_subject(model, task, f"retry:unresolved:{'+'.join(unresolved)}"),
             fix_payload=RemediationPayload(
                 fix_kind="retry-bounds",
                 action=RemediationAction.MANUAL,
@@ -427,10 +431,9 @@ class StartDateFreshnessEvaluator:
         current_year = datetime.now(UTC).year
         for model in context.models:
             for dag in model.dags:
-                # The anchor says "missing" unless the call writes the date out, however it was
+                # The identity says "missing" unless the call writes the date out, however it was
                 # read, so that existing baselines and suppressions still match.
-                anchor = f"dag:{dag.variable_name or dag.line}:start_date"
-                anchor += "" if dag.start_date_written else ":missing"
+                subject = dag_subject(model, dag, "start_date" if dag.start_date_written else "start_date:missing")
                 if dag.start_date is None:
                     findings.append(
                         finding(
@@ -441,7 +444,7 @@ class StartDateFreshnessEvaluator:
                             "start_date is missing or could not be resolved statically; "
                             f"set a recent timezone-aware start_date no older than "
                             f"{configuration.max_age_years} year(s)",
-                            anchor,
+                            subject,
                             fix_payload=RemediationPayload(
                                 fix_kind="start-date-freshness",
                                 action=RemediationAction.MANUAL,
@@ -472,7 +475,7 @@ class StartDateFreshnessEvaluator:
                         dag.line,
                         FindingStatus.FAIL,
                         "; ".join(problems),
-                        anchor,
+                        subject,
                         fix_payload=RemediationPayload(
                             fix_kind="start-date-freshness",
                             action=RemediationAction.MANUAL,
@@ -497,7 +500,6 @@ class CatchupPolicyEvaluator:
             for dag in model.dags:
                 if dag.catchup is not True or configuration.allow_catchup:
                     continue
-                anchor = f"dag:{dag.variable_name or dag.line}:catchup"
                 payload = RemediationPayload(
                     fix_kind="catchup-policy",
                     action=RemediationAction.SET_KWARG,
@@ -521,7 +523,7 @@ class CatchupPolicyEvaluator:
                         FindingStatus.FAIL,
                         f"catchup is enabled for {dag.variable_name or 'dag'}; with a stale "
                         "start_date this schedules every missed interval (backfill bomb)",
-                        anchor,
+                        dag_subject(model, dag, "catchup"),
                         fix_payload=payload,
                     )
                 )

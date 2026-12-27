@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 
 from conformdag.analysis import SourceFile, analyze_source
+from conformdag.checks.common import FindingSubject, structural_fingerprint
 from conformdag.checks.common import finding as deterministic_finding
-from conformdag.checks.common import structural_fingerprint
 from conformdag.evaluator import structural_fingerprint as legacy_structural_fingerprint
 from conformdag.models import FindingStatus, Policy, Severity
 
@@ -75,23 +75,12 @@ def test_external_line_change_does_not_affect_fingerprint_when_anchor_is_unchang
     anchor = "dag:sample:owner:platform"
     model = _model()
 
-    first = deterministic_finding(policy, model, 12, FindingStatus.FAIL, "same evidence", anchor)
-    shifted = deterministic_finding(policy, model, 120, FindingStatus.FAIL, "same evidence", anchor)
+    first = deterministic_finding(policy, model, 12, FindingStatus.FAIL, "same evidence", FindingSubject(anchor))
+    shifted = deterministic_finding(policy, model, 120, FindingStatus.FAIL, "same evidence", FindingSubject(anchor))
 
     assert first.location.start_line == 12
     assert shifted.location.start_line == 120
     assert first.fingerprint == shifted.fingerprint
-
-
-def test_line_embedded_in_ruff_style_anchor_changes_fingerprint() -> None:
-    policy = _policy()
-
-    row_two = structural_fingerprint(policy, "dags/sample.py", "ruff:AIR002:2", FindingStatus.FAIL)
-    row_three = structural_fingerprint(policy, "dags/sample.py", "ruff:AIR002:3", FindingStatus.FAIL)
-    expected_row_two = hashlib.sha256(b"C19-DET-001:2.7.1:dags/sample.py:ruff:AIR002:2:FAIL").hexdigest()
-
-    assert row_two == expected_row_two
-    assert row_three != row_two
 
 
 def test_evaluator_compatibility_import_is_the_canonical_helper() -> None:

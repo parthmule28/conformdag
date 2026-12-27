@@ -2,7 +2,7 @@
 
 ConformDAG preserves documented and tested compatibility surfaces during the beta consolidation program. The distribution version, HTTP API version, policy/schema version, report version and policy/check identifiers are distinct contracts; changing one does not implicitly change the others. Supported surfaces are maintained; soft-deprecated surfaces remain readable/callable and tested but should not be selected for new integrations when a canonical replacement exists. Soft deprecation does not schedule removal, introduce runtime warnings or change output. Explicitly retained incidental historical bindings are compatibility obligations, not recommended new APIs. Removed unsupported surfaces are not revived. Each entry in the inventory records evidence, reason, replacement/owner and removal condition; unknown first-introduced versions are labeled unknown and bounded by verified tag or commit evidence.
 
-No compatibility surface is removed in C30. Future removal requires a separately reviewed decision and explicit approval, a published deprecation/migration notice and approved release window, migration of known internal consumers and assessment of external clients, preserved or migrated persisted artifacts, relevant source/wire/behavior compatibility verification, and separate user-authorized merge. Do not infer that a beta version or lack of observed consumers grants removal permission. Stable /api/v1 fields remain supported at their documented semantics until an approved API transition. Do not silently reinterpret policy identifiers, check kinds, configuration kinds or fix kinds. Existing policy/report schemas, fingerprint inputs/algorithms and CLI machine-readable output remain intact. For historic reports, use the existing readers; this policy is not a security-remediation or data migration claim.
+No compatibility surface is removed in C30. Future removal requires a separately reviewed decision and explicit approval, a published deprecation/migration notice and approved release window, migration of known internal consumers and assessment of external clients, preserved or migrated persisted artifacts, relevant source/wire/behavior compatibility verification, and separate user-authorized merge. Do not infer that a beta version or lack of observed consumers grants removal permission. Stable /api/v1 fields remain supported at their documented semantics until an approved API transition. Do not silently reinterpret policy identifiers, check kinds, configuration kinds or fix kinds. Existing policy/report schemas and CLI machine-readable shapes remain intact. Finding fingerprint semantics intentionally change after `1.0.0b1`; see [Finding fingerprints](#finding-fingerprints-after-100b1). Historical reports remain readable and are not rewritten.
 
 ## Inventory
 
@@ -126,6 +126,31 @@ Actual consumers are covered for both report versions: agent report loading and 
 The seven checked-in JSON schema names are `policy-pack`, `project-config`, `runtime-manifest`, `scan-report`, `semantic-request`, `semantic-response`, and `suppression`. Their exact model mapping and byte/live-schema contract are listed in [`tests/models/test_legacy_contract.py`](../tests/models/test_legacy_contract.py). These versioned schemas remain supported; first-introduction versions are unknown, with the files verified in `v0.1.0-beta.1`. No schema change or removal is part of C30.
 
 Historical finding rows may lack `end_line`; the platform migration adding the nullable field is verified at commit [`e8e83f7`](https://github.com/parthmule28/conformdag/commit/e8e83f732982e61f1e3c91d4e75e98b8bfd3997c). The field remains nullable for old rows, as pinned by [`test_finding_payload_keeps_legacy_rows_readable_without_end_line`](../tests/platform/test_platform_scans.py). This is a reader-compatibility fact, not a claim that old rows are rewritten.
+
+### Finding fingerprints after `1.0.0b1`
+
+Finding fingerprint strings remain SHA-256 values with the same report fields, but deterministic
+source anchors no longer use source positions. An identity that formerly held a line now follows
+its source subject; a duplicate DAG or task name uses its DAG identity and task-group path. A unique
+named DAG or task whose old anchor held no line keeps its old fingerprint. See the full
+[fingerprint contract](architecture/fingerprints.md#deterministic-source-anchors).
+
+There is no migration of saved reports, local suppressions, platform suppressions, or baselines.
+Old reports are still readable. Historical platform finding rows keep their stored fingerprints;
+platform artifact retention can remove old report JSON while leaving the scan and finding rows.
+New scans store new fingerprints, and report consumers should treat them as opaque identity values.
+
+When a local suppression no longer matches, the scan report lists `SUPPRESSION_UNMATCHED` and the
+suppression has no effect. Review the new finding, then update `.conformdag/suppressions.yaml` with
+the fingerprint from the current report only if the exception is still intended. For a
+`no-new-findings` gate, an old baseline can make the changed finding appear new. Review the current
+report, resolve or accept its findings, and use a new complete JSON report with `--baseline` on
+subsequent scans.
+
+Platform scans use the new fingerprint in the same way. The old suppression row stays historical
+and is reported as unmatched; create a new platform suppression from the current finding when the
+exception still applies. The platform baseline is not rewritten: after review, select a successful,
+complete scan with `conformdag baseline set <scan-id>` to make its current identities the baseline.
 
 ### Built-in packs, runtime, and external clients
 
