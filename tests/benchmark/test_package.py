@@ -2,6 +2,7 @@
 
 from conformdag import benchmark
 from conformdag.benchmark import models, reporting, roundtrip, runner, semantic
+from conformdag.benchmark_semantic import GENERIC_REVIEWER_PROMPT
 from conformdag.benchmark_semantic import BenchmarkBaselineError as LegacyBenchmarkBaselineError
 from conformdag.roundtrip import RoundtripResult as LegacyRoundtripResult
 
@@ -24,3 +25,4 @@ def test_benchmark_facade_exports_owner_objects() -> None:
     assert benchmark.render_benchmark_report is reporting.render_benchmark_report
     assert LegacyBenchmarkBaselineError is semantic.BenchmarkBaselineError
     assert LegacyRoundtripResult is roundtrip.RoundtripResult
+    assert GENERIC_REVIEWER_PROMPT is semantic.GENERIC_REVIEWER_PROMPT
