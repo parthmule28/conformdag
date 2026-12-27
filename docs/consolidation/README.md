@@ -43,6 +43,8 @@ This procedure supersedes historical text requiring a standard Stage A planning 
 9. Return commands, results, compatibility notes, and remaining risks as implementation evidence; **ChatGPT alone** updates the progress ledger and acceptance documentation.
 10. Commit the slice with a Conventional Commit message and open a PR; do not merge it.
 
+[Earlier audit findings](audit-replay.md) lists each fixed finding with its code and test.
+
 ## Status vocabulary
 
 | Status | Meaning |

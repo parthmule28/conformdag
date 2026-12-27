@@ -656,7 +656,7 @@ def test_ruff_air_catches_violation_reachable_only_through_internal_symlink(tmp_
 def test_scan_ignores_repository_ruff_configuration(tmp_path: Path) -> None:
     pack_path = _ruff_repository(tmp_path, [("AIR-TST-002", ["AIR002"])])
     _ruff_source(tmp_path)
-    (tmp_path / "ruff.toml").write_text('exclude = ["dags"]\nignore = ["AIR002"]\n', encoding="utf-8")
+    (tmp_path / "ruff.toml").write_text('[lint.per-file-ignores]\n"dags/*.py" = ["AIR002"]\n', encoding="utf-8")
 
     report = scan_repository(tmp_path, pack_path)
 
