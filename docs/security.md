@@ -67,6 +67,9 @@ The provider receives the source of every included file that fits the token budg
 credentials, not the rest of your code. The cache under `.conformdag/` keeps redacted, validated
 answers, not prompts or raw responses. A file that is not a cache is never replaced.
 
+An answer larger than 4 MB is refused, here and from the agent's verifier. The scan is then
+incomplete, or the agent stops before it opens a pull request.
+
 ### Agent
 
 `agent run` writes its fixes into the working tree even without `--open-pr`, and they stay there

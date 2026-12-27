@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from conformdag.gates import blocking_findings
 from conformdag.models import ScanReport
 from conformdag.security.redaction import redact_credentials
+from conformdag.semantic.transport import post_json
 
 LOGGER = logging.getLogger("conformdag.agent")
 
@@ -223,15 +224,17 @@ class Verifier:
         # Host and port only: the rest of the base URL can carry credentials.
         server = self._client.base_url.netloc.decode("ascii") or "the base URL"
         try:
-            response = self._client.post(
+            response = post_json(
+                self._client,
                 "/chat/completions",
-                json={
+                {
                     "model": self._limits.model,
                     "messages": messages,
                     "temperature": self._limits.temperature,
                     "max_tokens": self._limits.max_output_tokens,
                     "response_format": {"type": "json_object"},
                 },
+                timeout=REQUEST_TIMEOUT,
             )
             response.raise_for_status()
         except httpx.LocalProtocolError:

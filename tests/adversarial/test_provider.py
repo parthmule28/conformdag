@@ -16,6 +16,7 @@ from typer.testing import CliRunner
 
 from conformdag.cli import app
 from conformdag.semantic import OpenAICompatibleProvider
+from conformdag.semantic.transport import MAX_ANSWER_BYTES
 
 from .support import isolate_user_state
 
@@ -82,6 +83,8 @@ def _server(mode: str) -> Iterator[LocalModel]:
             response = json.dumps(
                 {"model": _MODEL, "choices": [{"message": {"content": content}}], "usage": {}}
             ).encode("utf-8")
+            if mode == "huge":
+                response += b" " * MAX_ANSWER_BYTES
             self.send_response(200)
             self.send_header("content-type", "application/json")
             self.send_header("content-length", str(len(response)))
@@ -112,7 +115,7 @@ def _server(mode: str) -> Iterator[LocalModel]:
         thread.join(timeout=2)
 
 
-@pytest.mark.parametrize("mode", ["wrong-types", "valid-answer", "redirect"])
+@pytest.mark.parametrize("mode", ["wrong-types", "valid-answer", "redirect", "huge"])
 def test_cli_semantic_scan_handles_unusual_local_provider_answers(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -163,7 +166,7 @@ def test_cli_semantic_scan_handles_unusual_local_provider_answers(
         assert set(provider.paths) == {"/v1/chat/completions"}
         assert result.exit_code == 3
         assert json.loads(result.stdout)["complete"] is False
-    elif mode == "wrong-types":
+    elif mode in {"wrong-types", "huge"}:
         assert result.exit_code == 3
         assert json.loads(result.stdout)["complete"] is False
     else:
