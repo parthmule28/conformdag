@@ -170,6 +170,16 @@ def test_max_severity_blocks_at_or_above_threshold() -> None:
     assert evaluate_gate(gate, _report(medium), None).passed
 
 
+def test_max_severity_blocks_findings_at_the_threshold() -> None:
+    gate = QualityGate.model_validate({"id": "g", "rules": [{"type": "max-severity", "severity": "high"}]})
+    at_threshold = _finding("A", FindingStatus.FAIL, "at-threshold").model_copy(update={"severity": Severity.HIGH})
+
+    result = evaluate_gate(gate, _report(at_threshold), None)
+
+    assert not result.passed
+    assert result.rules[0].matching_findings == 1
+
+
 def test_max_findings_fails_at_the_count() -> None:
     gate = QualityGate.model_validate({"id": "g", "rules": [{"type": "max-findings", "count": 2}]})
     two = _report(_finding("A", FindingStatus.FAIL, "f1"), _finding("B", FindingStatus.FAIL, "f2"))
