@@ -7,6 +7,7 @@ import re
 import sys
 import tomllib
 from pathlib import Path
+from typing import cast
 
 from conformdag.models import AirflowProfile
 from conformdag.runtime import runtime_profile
@@ -24,8 +25,7 @@ _LOCK_COUNT = {
 
 def normalize_package_name(name: str) -> str:
     """Normalize a Python or npm package name for comparison."""
-    base = name.split("[", maxsplit=1)[0]
-    return re.sub(r"[-_.]+", "-", base).lower()
+    return re.sub(r"[-_.]+", "-", name.split("[", maxsplit=1)[0]).lower()
 
 
 def _requirement_name(specification: str) -> str:
@@ -35,80 +35,123 @@ def _requirement_name(specification: str) -> str:
     return normalize_package_name(match.group(1))
 
 
+def _toml(path: Path) -> dict[str, object]:
+    return cast(dict[str, object], tomllib.loads(path.read_text(encoding="utf-8")))
+
+
+def _mapping(value: object, label: str) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise ValueError(f"cannot parse {label}")
+    return cast(dict[str, object], value)
+
+
 def _section(text: str, heading: str) -> str:
-    marker = f"## {heading}"
-    start = text.index(marker) + len(marker)
-    remainder = text[start:]
-    next_heading = re.search(r"\n## ", remainder)
+    remainder = text.split(f"## {heading}", maxsplit=1)[1]
+    next_heading = re.search(r"(?m)^## ", remainder)
     return remainder[: next_heading.start()] if next_heading else remainder
 
 
-def _table_records(text: str, heading: str, value_column: int) -> dict[str, str]:
-    records: dict[str, str] = {}
+def _table_records(text: str, heading: str) -> dict[str, dict[str, str]]:
+    records: dict[str, dict[str, str]] = {}
+    header: list[str] | None = None
     for line in _section(text, heading).splitlines():
         if not line.startswith("|"):
             continue
         cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if len(cells) <= value_column or not cells[0].startswith("`") or not cells[0].endswith("`"):
+        if header is None:
+            header = cells
             continue
-        name = cells[0][1:-1]
-        value = cells[value_column]
-        if value.startswith("`") and value.endswith("`"):
-            value = value[1:-1]
-        records[normalize_package_name(name)] = value
+        if not cells[0].startswith("`") or not cells[0].endswith("`"):
+            continue
+        name = normalize_package_name(cells[0][1:-1])
+        records[name] = {
+            column: value[1:-1] if value.startswith("`") and value.endswith("`") else value
+            for column, value in zip(header, cells, strict=False)
+        }
     return records
 
 
-def _python_declarations(root: Path) -> dict[str, str]:
-    payload = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
-    project = payload["project"]
-    specifications = list(project["dependencies"])
-    specifications.extend(project["optional-dependencies"]["platform"])
-    specifications.extend(payload["dependency-groups"]["dev"])
-    return {_requirement_name(specification): specification for specification in specifications}
+def _python_declarations(root: Path) -> dict[str, tuple[str, str, str]]:
+    payload = _toml(root / "pyproject.toml")
+    build = _mapping(payload.get("build-system"), "pyproject.toml [build-system]")
+    project = _mapping(payload.get("project"), "pyproject.toml [project]")
+    optional = _mapping(project.get("optional-dependencies"), "pyproject.toml optional dependencies")
+    groups = _mapping(payload.get("dependency-groups"), "pyproject.toml dependency groups")
+    declarations: dict[str, tuple[str, str, str]] = {}
+
+    def add(specification: str, surface: str, classification: str) -> None:
+        declarations[_requirement_name(specification)] = (surface, classification, specification)
+
+    for specification in cast(list[str], build.get("requires", [])):
+        add(specification, "build-system.requires", "development")
+    for specification in cast(list[str], project.get("dependencies", [])):
+        add(specification, "project.dependencies", "runtime")
+    for specification in cast(list[str], optional.get("platform", [])):
+        add(specification, "project.optional-dependencies.platform", "runtime")
+    for specification in cast(list[str], groups.get("dev", [])):
+        add(specification, "dependency-groups.dev", "development")
+    return declarations
 
 
-def _uv_packages(root: Path) -> set[str]:
-    payload = tomllib.loads((root / "uv.lock").read_text(encoding="utf-8"))
-    return {
-        normalize_package_name(package["name"])
-        for package in payload["package"]
-        if isinstance(package, dict) and isinstance(package.get("name"), str)
-    }
+def _frontend_declarations(root: Path, filename: str) -> dict[str, tuple[str, str, str]]:
+    payload = cast(dict[str, object], json.loads((root / filename).read_text(encoding="utf-8")))
+    if filename.endswith("package-lock.json"):
+        packages = _mapping(payload.get("packages"), f"{filename} packages")
+        payload = _mapping(packages.get(""), f"{filename} root package")
+    declarations: dict[str, tuple[str, str, str]] = {}
+    for scope, surface, classification in (
+        ("dependencies", "frontend/package.json dependencies", "runtime"),
+        ("devDependencies", "frontend/package.json devDependencies", "development"),
+    ):
+        for name, specification in _mapping(payload.get(scope, {}), f"{filename} {scope}").items():
+            if not isinstance(specification, str):
+                raise ValueError(f"cannot parse {filename} {scope}")
+            declarations[normalize_package_name(name)] = (surface, classification, specification)
+    return declarations
 
 
-def _frontend_manifest_declarations(root: Path) -> dict[str, str]:
-    payload = json.loads((root / "frontend/package.json").read_text(encoding="utf-8"))
-    specifications: dict[str, str] = {}
-    for scope in ("dependencies", "devDependencies"):
-        specifications.update(payload.get(scope, {}))
-    return {normalize_package_name(name): specification for name, specification in specifications.items()}
+def _lock_packages(root: Path) -> tuple[set[str], int, object]:
+    packages = cast(list[object], _toml(root / "uv.lock").get("package", []))
+    records = [cast(dict[str, object], item) for item in packages if isinstance(item, dict)]
+    names = {normalize_package_name(name) for record in records if isinstance((name := record.get("name")), str)}
+    project = next((record for record in records if record.get("name") == "conformdag"), {})
+    return names, len(records), project.get("version")
 
 
-def _frontend_lock_declarations(root: Path) -> dict[str, str]:
-    payload = json.loads((root / "frontend/package-lock.json").read_text(encoding="utf-8"))
-    root_package = payload["packages"][""]
-    specifications: dict[str, str] = {}
-    for scope in ("dependencies", "devDependencies"):
-        specifications.update(root_package.get(scope, {}))
-    return {normalize_package_name(name): specification for name, specification in specifications.items()}
-
-
-def _npm_packages(root: Path) -> set[str]:
-    payload = json.loads((root / "frontend/package-lock.json").read_text(encoding="utf-8"))
-    packages = payload["packages"]
-    return {
+def _npm_packages(root: Path) -> tuple[set[str], int]:
+    payload = cast(dict[str, object], json.loads((root / "frontend/package-lock.json").read_text(encoding="utf-8")))
+    packages = _mapping(payload.get("packages"), "frontend/package-lock.json packages")
+    names = {
         normalize_package_name(path.removeprefix("node_modules/"))
         for path in packages
         if path.startswith("node_modules/") and "/node_modules/" not in path
     }
+    return names, len(packages) - 1
+
+
+def _mise_tools(root: Path) -> set[str]:
+    return {normalize_package_name(name) for name in _mapping(_toml(root / "mise.toml").get("tools"), "mise tools")}
+
+
+def _github_actions(root: Path) -> set[str]:
+    directory = root / ".github/workflows"
+    sources = [*directory.glob("*.yml"), *directory.glob("*.yaml"), root / "action.yml"]
+    actions: set[str] = set()
+    for source in sources:
+        for line in source.read_text(encoding="utf-8").splitlines():
+            match = re.match(r"^\s*-?\s*uses:\s*([^\s#]+)", line)
+            if match is None or match.group(1).startswith("./"):
+                continue
+            actions.add(normalize_package_name(match.group(1).split("@", maxsplit=1)[0]))
+    return actions
 
 
 def _runtime_constraints(root: Path) -> dict[str, str]:
     constraints: dict[str, str] = {}
-    for line in (root / "runtime/airflow-3.3.0/constraints.txt").read_text(encoding="utf-8").splitlines():
+    path = root / "runtime/airflow-3.3.0/constraints.txt"
+    for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
-        if not line or line.startswith("#") or line.startswith("--"):
+        if not line or line.startswith(("#", "--")):
             continue
         match = _CONSTRAINT.match(line)
         if match is None:
@@ -120,8 +163,8 @@ def _runtime_constraints(root: Path) -> dict[str, str]:
 def _dockerfile_runtime_packages(root: Path) -> dict[str, str]:
     packages: dict[str, str] = {}
     in_upgrade_block = False
-    dockerfile = root / "runtime/airflow-3.3.0/Dockerfile"
-    for raw_line in dockerfile.read_text(encoding="utf-8").splitlines():
+    path = root / "runtime/airflow-3.3.0/Dockerfile"
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
         line = raw_line.strip()
         if "python -m pip install --no-cache-dir --upgrade" in line:
             in_upgrade_block = True
@@ -130,10 +173,9 @@ def _dockerfile_runtime_packages(root: Path) -> dict[str, str]:
             continue
         if line.startswith("&&"):
             break
-        candidate = line.removesuffix("\\").strip()
-        match = _DOCKER_PIN.fullmatch(candidate)
+        match = _DOCKER_PIN.fullmatch(line.removesuffix("\\").strip())
         if match is None:
-            raise ValueError(f"cannot parse runtime Dockerfile package {candidate!r}")
+            raise ValueError(f"cannot parse runtime Dockerfile package {line!r}")
         packages[normalize_package_name(match.group(1))] = f"=={match.group(2)}"
     return packages
 
@@ -142,75 +184,86 @@ def _missing(expected: set[str], actual: set[str], label: str) -> list[str]:
     return [f"{label} missing: {name}" for name in sorted(expected - actual)]
 
 
+def _compare_inventory(
+    records: dict[str, dict[str, str]],
+    declarations: dict[str, tuple[str, ...]],
+    label: str,
+    fields: tuple[tuple[str, int, str], ...] = (),
+) -> list[str]:
+    expected, actual = set(declarations), set(records)
+    issues = _missing(expected, actual, f"{label} inventory")
+    issues.extend(_missing(actual, expected, f"{label} source"))
+    for name in sorted(expected & actual):
+        for column, index, check in fields:
+            if records[name].get(column) != declarations[name][index]:
+                issues.append(f"{label} {check} drift: {name}")
+    return issues
+
+
 def check_dependency_inventory(root: Path) -> list[str]:
     """Return inventory drift issues for a repository root."""
     inventory = (root / "docs/dependency-inventory.md").read_text(encoding="utf-8")
-    python_specs = _python_declarations(root)
-    python_records = _table_records(inventory, "Python package declarations", 2)
     issues: list[str] = []
-    if python_records != python_specs:
-        issues.extend(_missing(set(python_specs), set(python_records), "Python inventory"))
-        issues.extend(_missing(set(python_records), set(python_specs), "Python declarations"))
-        for name in sorted(set(python_records) & set(python_specs)):
-            if python_records[name] != python_specs[name]:
-                issues.append(f"Python specification drift: {name}")
+    package_fields = (
+        ("Install surface", 0, "install surface"),
+        ("Classification", 1, "classification"),
+        ("Declared specification", 2, "specification"),
+    )
+    python = _python_declarations(root)
+    issues.extend(
+        _compare_inventory(_table_records(inventory, "Python package declarations"), python, "Python", package_fields)
+    )
+    frontend = _frontend_declarations(root, "frontend/package.json")
+    issues.extend(
+        _compare_inventory(
+            _table_records(inventory, "Frontend package declarations"), frontend, "Frontend", package_fields
+        )
+    )
 
-    uv_packages = _uv_packages(root)
-    issues.extend(_missing(set(python_specs), uv_packages, "uv.lock"))
+    uv_names, uv_count, uv_version = _lock_packages(root)
+    issues.extend(
+        _missing(
+            set(python) - {name for name, row in python.items() if row[0] == "build-system.requires"},
+            uv_names,
+            "uv.lock",
+        )
+    )
+    project = _mapping(_toml(root / "pyproject.toml").get("project"), "pyproject.toml project")
+    if project.get("version") != uv_version:
+        issues.append("uv.lock project version drift")
 
-    frontend_specs = _frontend_manifest_declarations(root)
-    frontend_lock_specs = _frontend_lock_declarations(root)
-    for name in sorted(set(frontend_specs) | set(frontend_lock_specs)):
-        if frontend_specs.get(name) != frontend_lock_specs.get(name):
+    frontend_lock = _frontend_declarations(root, "frontend/package-lock.json")
+    for name in sorted(set(frontend) | set(frontend_lock)):
+        if frontend.get(name) != frontend_lock.get(name):
             issues.append(f"package-lock.json root declaration drift: {name}")
-    frontend_records = _table_records(inventory, "Frontend package declarations", 2)
-    if frontend_records != frontend_specs:
-        issues.extend(_missing(set(frontend_specs), set(frontend_records), "Frontend inventory"))
-        issues.extend(_missing(set(frontend_records), set(frontend_specs), "Frontend declarations"))
-        for name in sorted(set(frontend_records) & set(frontend_specs)):
-            if frontend_records[name] != frontend_specs[name]:
-                issues.append(f"Frontend specification drift: {name}")
+    npm_names, npm_count = _npm_packages(root)
+    issues.extend(_missing(set(frontend), npm_names, "package-lock.json"))
 
-    npm_packages = _npm_packages(root)
-    issues.extend(_missing(set(frontend_specs), npm_packages, "package-lock.json"))
+    tools = dict.fromkeys(_mise_tools(root), ())
+    issues.extend(_compare_inventory(_table_records(inventory, "Mise toolchain"), tools, "Mise"))
+    actions = dict.fromkeys(_github_actions(root), ())
+    issues.extend(_compare_inventory(_table_records(inventory, "GitHub Actions"), actions, "GitHub Actions"))
 
-    runtime_constraints = _runtime_constraints(root)
-    dockerfile_packages = _dockerfile_runtime_packages(root)
-    runtime_records = _table_records(inventory, "Runtime profile constraints", 1)
-    if runtime_records != runtime_constraints:
-        issues.extend(_missing(set(runtime_constraints), set(runtime_records), "Runtime inventory"))
-        issues.extend(_missing(set(runtime_records), set(runtime_constraints), "Runtime constraints"))
-        for name in sorted(set(runtime_records) & set(runtime_constraints)):
-            if runtime_records[name] != runtime_constraints[name]:
-                issues.append(f"Runtime constraint drift: {name}")
-    for name, version in dockerfile_packages.items():
-        if runtime_constraints.get(name) != version:
+    constraints = _runtime_constraints(root)
+    runtime = {name: (value,) for name, value in constraints.items()}
+    issues.extend(
+        _compare_inventory(
+            _table_records(inventory, "Runtime profile constraints"),
+            runtime,
+            "Runtime",
+            (("Constraint", 0, "constraint"),),
+        )
+    )
+    for name, version in _dockerfile_runtime_packages(root).items():
+        if constraints.get(name) != version:
             issues.append(f"Dockerfile runtime package drift: {name}")
-
     profile = runtime_profile(AirflowProfile.AIRFLOW_3_3_0)
     profile_versions = {"apache-airflow": profile.airflow_profile.value, **profile.provider_versions}
     for name, version in profile_versions.items():
-        normalized = normalize_package_name(name)
-        if runtime_constraints.get(normalized) != f"=={version}":
+        if constraints.get(normalize_package_name(name)) != f"=={version}":
             issues.append(f"runtime profile version drift: {name}")
 
-    lock_payload = tomllib.loads((root / "uv.lock").read_text(encoding="utf-8"))
-    lock_project = next(
-        package
-        for package in lock_payload["package"]
-        if isinstance(package, dict) and package.get("name") == "conformdag"
-    )
-    project_version = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
-    if lock_project.get("version") != project_version:
-        issues.append("uv.lock project version drift")
-
-    lock_counts = {
-        "uv.lock": len(lock_payload["package"]),
-        "frontend/package-lock.json": len(
-            json.loads((root / "frontend/package-lock.json").read_text(encoding="utf-8"))["packages"]
-        )
-        - 1,
-    }
+    lock_counts = {"uv.lock": uv_count, "frontend/package-lock.json": npm_count}
     for source, pattern in _LOCK_COUNT.items():
         match = pattern.search(inventory)
         if match is None or int(match.group(1)) != lock_counts[source]:
@@ -220,8 +273,7 @@ def check_dependency_inventory(root: Path) -> list[str]:
 
 def main() -> int:
     """Run the repository dependency inventory check."""
-    root = Path(__file__).resolve().parents[1]
-    issues = check_dependency_inventory(root)
+    issues = check_dependency_inventory(Path(__file__).resolve().parents[1])
     if issues:
         print("\n".join(issues), file=sys.stderr)
         return 1

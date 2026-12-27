@@ -12,6 +12,8 @@ from runpy import run_path
 from shutil import copy2
 from typing import cast
 
+import pytest
+
 from conformdag.benchmark import load_benchmark_manifest
 from conformdag.fixing.codemods import AUTOFIX_KINDS
 from conformdag.models import AirflowProfile
@@ -23,6 +25,59 @@ _INVENTORY_SCRIPT = cast(
     Callable[[Path], list[str]],
     run_path(str(ROOT / "scripts/verify_dependency_inventory.py"))["check_dependency_inventory"],
 )
+_INVENTORY_INPUTS = (
+    "docs/dependency-inventory.md",
+    "pyproject.toml",
+    "uv.lock",
+    "frontend/package.json",
+    "frontend/package-lock.json",
+    "mise.toml",
+    ".github/workflows/ci.yml",
+    ".github/workflows/stress.yml",
+    ".github/workflows/action-selftest.yml",
+    ".github/workflows/release.yml",
+    "action.yml",
+    "runtime/airflow-3.3.0/constraints.txt",
+    "runtime/airflow-3.3.0/Dockerfile",
+)
+
+
+def _copy_inventory_inputs(tmp_path: Path) -> None:
+    for relative in _INVENTORY_INPUTS:
+        target = tmp_path / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        copy2(ROOT / relative, target)
+
+
+def _replace_inventory_cell(inventory: str, heading: str, package: str, column: str, value: str) -> str:
+    lines = inventory.splitlines()
+    start = lines.index(f"## {heading}") + 1
+    header_index = next(index for index in range(start, len(lines)) if lines[index].startswith("|"))
+    header = [cell.strip() for cell in lines[header_index].strip("|").split("|")]
+    column_index = header.index(column)
+    for index in range(header_index + 1, len(lines)):
+        if lines[index].startswith("## "):
+            break
+        if not lines[index].startswith("|"):
+            continue
+        cells = [cell.strip() for cell in lines[index].strip("|").split("|")]
+        if cells[0].strip("`") == package:
+            cells[column_index] = value
+            lines[index] = "| " + " | ".join(cells) + " |"
+            return "\n".join(lines) + "\n"
+    raise AssertionError(f"inventory row not found: {heading}: {package}")
+
+
+def _remove_inventory_row(inventory: str, heading: str, package: str) -> str:
+    lines = inventory.splitlines()
+    start = lines.index(f"## {heading}") + 1
+    for index in range(start, len(lines)):
+        if lines[index].startswith("## "):
+            break
+        if lines[index].startswith(f"| `{package}` |"):
+            del lines[index]
+            return "\n".join(lines) + "\n"
+    raise AssertionError(f"inventory row not found: {heading}: {package}")
 
 
 def test_current_release_references_are_distinguished_from_history() -> None:
@@ -138,76 +193,207 @@ def test_dependency_inventory_check_passes() -> None:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_dependency_inventory_check_reports_removed_package(tmp_path: Path) -> None:
-    for relative in (
-        "docs/dependency-inventory.md",
-        "pyproject.toml",
-        "uv.lock",
-        "frontend/package.json",
-        "frontend/package-lock.json",
-        "runtime/airflow-3.3.0/constraints.txt",
-        "runtime/airflow-3.3.0/Dockerfile",
-    ):
-        target = tmp_path / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        copy2(ROOT / relative, target)
-
-    inventory_path = tmp_path / "docs/dependency-inventory.md"
-    inventory = inventory_path.read_text(encoding="utf-8")
-    inventory_path.write_text(
-        inventory.replace(
-            "| `httpx` | runtime | `httpx>=0.28,<1` | BSD-3-Clause | OpenAI-compatible provider transport |\n",
-            "",
+@pytest.mark.parametrize(
+    ("heading", "package", "column", "value", "expected"),
+    [
+        ("Python package declarations", "httpx", "Classification", "development", "Python classification drift: httpx"),
+        (
+            "Python package declarations",
+            "httpx",
+            "Install surface",
+            "dependency-groups.dev",
+            "Python install surface drift: httpx",
         ),
+        (
+            "Python package declarations",
+            "httpx",
+            "Declared specification",
+            "httpx>=0.29,<1",
+            "Python specification drift: httpx",
+        ),
+        (
+            "Frontend package declarations",
+            "@tanstack/react-query",
+            "Classification",
+            "development",
+            "Frontend classification drift: @tanstack/react-query",
+        ),
+        (
+            "Frontend package declarations",
+            "@tanstack/react-query",
+            "Install surface",
+            "frontend/package.json devDependencies",
+            "Frontend install surface drift: @tanstack/react-query",
+        ),
+        (
+            "Frontend package declarations",
+            "@tanstack/react-query",
+            "Declared specification",
+            "^5.91.0",
+            "Frontend specification drift: @tanstack/react-query",
+        ),
+    ],
+)
+def test_dependency_inventory_check_reports_package_metadata_drift(
+    tmp_path: Path, heading: str, package: str, column: str, value: str, expected: str
+) -> None:
+    _copy_inventory_inputs(tmp_path)
+    inventory_path = tmp_path / "docs/dependency-inventory.md"
+    inventory_path.write_text(
+        _replace_inventory_cell(inventory_path.read_text(encoding="utf-8"), heading, package, column, value),
         encoding="utf-8",
     )
 
-    assert "Python inventory missing: httpx" in _INVENTORY_SCRIPT(tmp_path)
+    assert expected in _INVENTORY_SCRIPT(tmp_path)
 
 
-def test_dependency_inventory_check_reports_frontend_manifest_drift(tmp_path: Path) -> None:
-    for relative in (
-        "docs/dependency-inventory.md",
-        "pyproject.toml",
-        "uv.lock",
-        "frontend/package.json",
-        "frontend/package-lock.json",
-        "runtime/airflow-3.3.0/constraints.txt",
-        "runtime/airflow-3.3.0/Dockerfile",
-    ):
-        target = tmp_path / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        copy2(ROOT / relative, target)
+@pytest.mark.parametrize(
+    ("heading", "package", "expected"),
+    [
+        ("Python package declarations", "httpx", "Python inventory missing: httpx"),
+        ("Frontend package declarations", "react", "Frontend inventory missing: react"),
+    ],
+)
+def test_dependency_inventory_check_reports_missing_package_row(
+    tmp_path: Path, heading: str, package: str, expected: str
+) -> None:
+    _copy_inventory_inputs(tmp_path)
+    inventory_path = tmp_path / "docs/dependency-inventory.md"
+    inventory_path.write_text(
+        _remove_inventory_row(inventory_path.read_text(encoding="utf-8"), heading, package), encoding="utf-8"
+    )
 
-    package_path = tmp_path / "frontend/package.json"
+    assert expected in _INVENTORY_SCRIPT(tmp_path)
+
+
+@pytest.mark.parametrize("source", ["manifest", "lock"])
+def test_dependency_inventory_check_reports_frontend_lock_declaration_drift(tmp_path: Path, source: str) -> None:
+    _copy_inventory_inputs(tmp_path)
+    filename = "frontend/package.json" if source == "manifest" else "frontend/package-lock.json"
+    package_path = tmp_path / filename
     package = json.loads(package_path.read_text(encoding="utf-8"))
-    del package["dependencies"]["react"]
+    if source == "manifest":
+        del package["dependencies"]["react"]
+    else:
+        del package["packages"][""]["dependencies"]["react"]
     package_path.write_text(json.dumps(package), encoding="utf-8")
 
     assert "package-lock.json root declaration drift: react" in _INVENTORY_SCRIPT(tmp_path)
 
 
-def test_dependency_inventory_checks_runtime_dockerfile_pins(tmp_path: Path) -> None:
-    for relative in (
-        "docs/dependency-inventory.md",
-        "pyproject.toml",
-        "uv.lock",
-        "frontend/package.json",
-        "frontend/package-lock.json",
-        "runtime/airflow-3.3.0/constraints.txt",
-        "runtime/airflow-3.3.0/Dockerfile",
-    ):
-        target = tmp_path / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        copy2(ROOT / relative, target)
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("python", "uv.lock missing: pytest-cov"),
+        ("frontend", "package-lock.json missing: react"),
+    ],
+)
+def test_dependency_inventory_check_reports_lock_coverage_drift(tmp_path: Path, source: str, expected: str) -> None:
+    _copy_inventory_inputs(tmp_path)
+    if source == "python":
+        lock_path = tmp_path / "uv.lock"
+        lock_path.write_text(
+            lock_path.read_text(encoding="utf-8").replace(
+                '[[package]]\nname = "pytest-cov"', '[[package]]\nname = "missing-package"', 1
+            ),
+            encoding="utf-8",
+        )
+    else:
+        lock_path = tmp_path / "frontend/package-lock.json"
+        package = json.loads(lock_path.read_text(encoding="utf-8"))
+        del package["packages"]["node_modules/react"]
+        lock_path.write_text(json.dumps(package), encoding="utf-8")
 
-    dockerfile_path = tmp_path / "runtime/airflow-3.3.0/Dockerfile"
-    dockerfile_path.write_text(
-        dockerfile_path.read_text(encoding="utf-8").replace("tornado==6.5.8", "tornado==6.5.9"),
+    assert expected in _INVENTORY_SCRIPT(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("mise-added", "Mise inventory missing: test-tool"),
+        ("mise-removed", "Mise source missing: uv"),
+        ("action-added", "GitHub Actions inventory missing: actions/setup-node"),
+        ("action-removed", "GitHub Actions source missing: astral-sh/setup-uv"),
+    ],
+)
+def test_dependency_inventory_check_reports_tool_and_action_name_drift(
+    tmp_path: Path, source: str, expected: str
+) -> None:
+    _copy_inventory_inputs(tmp_path)
+    if source == "mise-added":
+        path = tmp_path / "mise.toml"
+        path.write_text(
+            path.read_text(encoding="utf-8").replace("[tools]", '[tools]\n"test-tool" = "1"', 1), encoding="utf-8"
+        )
+    elif source == "mise-removed":
+        path = tmp_path / "mise.toml"
+        path.write_text(path.read_text(encoding="utf-8").replace('uv = "0.12.0"', "", 1), encoding="utf-8")
+    elif source == "action-added":
+        path = tmp_path / ".github/workflows/extra.yaml"
+        path.write_text(
+            "name: Extra\njobs:\n  verify:\n    steps:\n      - uses: actions/setup-node@v4\n", encoding="utf-8"
+        )
+    else:
+        path = tmp_path / "action.yml"
+        path.write_text(
+            path.read_text(encoding="utf-8").replace("uses: astral-sh/setup-uv@v6", "run: echo skipped", 1),
+            encoding="utf-8",
+        )
+
+    assert expected in _INVENTORY_SCRIPT(tmp_path)
+
+
+def test_dependency_inventory_check_ignores_tool_versions_and_action_refs(tmp_path: Path) -> None:
+    _copy_inventory_inputs(tmp_path)
+    mise_path = tmp_path / "mise.toml"
+    mise_path.write_text(
+        mise_path.read_text(encoding="utf-8").replace('uv = "0.12.0"', 'uv = "0.12.1"'), encoding="utf-8"
+    )
+    workflow_path = tmp_path / ".github/workflows/ci.yml"
+    workflow_path.write_text(
+        workflow_path.read_text(encoding="utf-8").replace("actions/checkout@v4", "actions/checkout@v99"),
         encoding="utf-8",
     )
 
-    assert "Dockerfile runtime package drift: tornado" in _INVENTORY_SCRIPT(tmp_path)
+    assert _INVENTORY_SCRIPT(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("inventory", "Runtime constraint drift: tornado"),
+        ("dockerfile", "Dockerfile runtime package drift: tornado"),
+        ("profile", "runtime profile version drift: apache-airflow"),
+    ],
+)
+def test_dependency_inventory_check_reports_runtime_drift(tmp_path: Path, source: str, expected: str) -> None:
+    _copy_inventory_inputs(tmp_path)
+    if source == "inventory":
+        inventory_path = tmp_path / "docs/dependency-inventory.md"
+        inventory_path.write_text(
+            _replace_inventory_cell(
+                inventory_path.read_text(encoding="utf-8"),
+                "Runtime profile constraints",
+                "tornado",
+                "Constraint",
+                "==6.5.9",
+            ),
+            encoding="utf-8",
+        )
+    elif source == "dockerfile":
+        dockerfile_path = tmp_path / "runtime/airflow-3.3.0/Dockerfile"
+        dockerfile_path.write_text(
+            dockerfile_path.read_text(encoding="utf-8").replace("tornado==6.5.8", "tornado==6.5.9"),
+            encoding="utf-8",
+        )
+    else:
+        constraints_path = tmp_path / "runtime/airflow-3.3.0/constraints.txt"
+        constraints_path.write_text(
+            constraints_path.read_text(encoding="utf-8").replace("apache-airflow==3.3.0", "apache-airflow==3.3.1"),
+            encoding="utf-8",
+        )
+
+    assert expected in _INVENTORY_SCRIPT(tmp_path)
 
 
 def test_sql_drills_file_exists() -> None:

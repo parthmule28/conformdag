@@ -1,63 +1,66 @@
 # Dependency and license inventory
 
-This inventory is reviewed against the declared manifests, lockfiles, and maintained
-runtime constraints during release preparation. Run `mise run inventory` to verify the
-package names, declared ranges, lock coverage, and supported Airflow profile versions.
+This inventory is checked against declared Python and frontend packages, tool names,
+workflow action names, lock coverage, and maintained runtime constraints. Run
+`mise run inventory` to verify package rows, install surfaces, classifications, and
+supported Airflow profile versions.
 The project prefers licenses compatible with Apache-2.0 distribution; any dependency
 with a non-permissive or unclear license requires a documented release review.
 
 ## Python package declarations
 
-The rows below cover the base package, the optional platform extra, and the development
-group declared in `pyproject.toml`. The exact lock graph is recorded in `uv.lock`.
+The rows below cover the build backend, base package, optional platform extra, and
+development group declared in `pyproject.toml`. The exact lock graph is recorded in
+`uv.lock`.
 
-| Package | Scope | Declared specification | License policy | Purpose |
-|---|---|---|---|---|
-| `httpx` | runtime | `httpx>=0.28,<1` | BSD-3-Clause | OpenAI-compatible provider transport |
-| `jinja2` | runtime | `jinja2>=3.1,<4` | BSD-3-Clause | Static HTML report rendering |
-| `pydantic` | runtime | `pydantic>=2.11,<3` | MIT | External contract and schema validation |
-| `rich` | runtime | `rich>=14,<15` | MIT | Terminal tables and readable output |
-| `ruamel.yaml` | runtime | `ruamel.yaml>=0.18,<1` | MIT | YAML policy, config, and manifest parsing |
-| `typer` | runtime | `typer>=0.16,<1` | MIT | CLI declaration and help |
-| `alembic` | platform | `alembic>=1.16,<2` | MIT | Database migration runner |
-| `fastapi` | platform | `fastapi>=0.128,<1` | MIT | Platform HTTP API |
-| `psycopg[binary]` | platform | `psycopg[binary]>=3.2,<4` | LGPL-3.0-or-later / PostgreSQL | PostgreSQL driver and binary client |
-| `sqlalchemy` | platform | `sqlalchemy>=2.0,<3` | MIT | Platform persistence layer |
-| `uvicorn` | platform | `uvicorn>=0.40,<1` | BSD-3-Clause | ASGI server |
-| `coverage[toml]` | development | `coverage[toml]>=7.9,<8` | Apache-2.0 | Coverage measurement |
-| `pip` | development | `pip>=26.2,<27` | MIT | Isolated packaging tooling |
-| `pip-audit` | development | `pip-audit>=2.9,<3` | Apache-2.0 | Dependency vulnerability audit |
-| `pytest` | development | `pytest>=9.0.3,<10` | MIT | Test runner |
-| `pytest-cov` | development | `pytest-cov>=6,<7` | MIT | Pytest coverage integration |
-| `pytest-mock` | development | `pytest-mock>=3.14,<4` | MIT | Test fixture helpers |
-| `ruff` | development | `ruff>=0.12,<1` | MIT | Linting and formatting |
+| Package | Install surface | Classification | Owner | Reason | Declared specification | License policy | Evidence |
+|---|---|---|---|---|---|---|---|
+| `hatchling` | `build-system.requires` | development | Packaging | Builds the wheel and source distribution | `hatchling>=1.27,<2` | MIT | `pyproject.toml [build-system]`; `mise.toml [tasks.build]` |
+| `httpx` | `project.dependencies` | runtime | Semantic provider and agent | Sends provider and GitHub API requests | `httpx>=0.28,<1` | BSD-3-Clause | `src/conformdag/semantic/provider.py`; `src/conformdag/agent/pr.py` |
+| `jinja2` | `project.dependencies` | runtime | Reporting | Renders standalone HTML reports | `jinja2>=3.1,<4` | BSD-3-Clause | `src/conformdag/reporting/html.py` |
+| `pydantic` | `project.dependencies` | runtime | Models | Validates configuration, policies, findings, and reports | `pydantic>=2.11,<3` | MIT | `src/conformdag/models/common.py`; `src/conformdag/platform/contracts.py` |
+| `rich` | `project.dependencies` | runtime | CLI presentation | Renders terminal tables and formatted output | `rich>=14,<15` | MIT | `src/conformdag/cli/common.py`; `src/conformdag/cli/policy.py` |
+| `ruamel.yaml` | `project.dependencies` | runtime | Policy and configuration | Reads and edits policy, config, and runtime YAML | `ruamel.yaml>=0.18,<1` | MIT | `src/conformdag/policy/loading.py`; `src/conformdag/config.py` |
+| `typer` | `project.dependencies` | runtime | CLI | Declares commands, options, and help output | `typer>=0.16,<1` | MIT | `src/conformdag/cli/app.py`; `src/conformdag/cli/` |
+| `alembic` | `project.optional-dependencies.platform` | runtime | Platform persistence | Applies and manages database migrations | `alembic>=1.16,<2` | MIT | `src/conformdag/platform/persistence/migrations.py`; `src/conformdag/platform/migrations/` |
+| `fastapi` | `project.optional-dependencies.platform` | runtime | Platform HTTP API | Serves platform routes and request contracts | `fastapi>=0.128,<1` | MIT | `src/conformdag/platform/app.py`; `src/conformdag/platform/routes/` |
+| `psycopg[binary]` | `project.optional-dependencies.platform` | runtime | Platform persistence | Supplies the PostgreSQL driver selected by SQLAlchemy DSNs | `psycopg[binary]>=3.2,<4` | LGPL-3.0-or-later / PostgreSQL | `src/conformdag/platform/persistence/migrations.py`; `tests/platform/postgres_harness.py` |
+| `sqlalchemy` | `project.optional-dependencies.platform` | runtime | Platform persistence | Owns ORM models, sessions, queries, and transactions | `sqlalchemy>=2.0,<3` | MIT | `src/conformdag/platform/persistence/models.py`; `src/conformdag/platform/services/scans.py` |
+| `uvicorn` | `project.optional-dependencies.platform` | runtime | Platform server | Runs the API and local platform demo | `uvicorn>=0.40,<1` | BSD-3-Clause | `src/conformdag/cli/platform.py`; `scripts/demo.py` |
+| `coverage[toml]` | `dependency-groups.dev` | development | Test coverage | Reads coverage settings from TOML and reports measured coverage | `coverage[toml]>=7.9,<8` | Apache-2.0 | `pyproject.toml [tool.coverage]`; `mise.toml [tasks.test:coverage]` |
+| `pip` | `dependency-groups.dev` | development | Distribution tests | Installs built wheels into isolated smoke-test targets | `pip>=26.2,<27` | MIT | `tests/test_distribution.py`; `tests/cli/test_cli_installations.py` |
+| `pip-audit` | `dependency-groups.dev` | development | Dependency security | Audits the Python environment in the security task | `pip-audit>=2.9,<3` | Apache-2.0 | `mise.toml [tasks.security]`; `.github/workflows/ci.yml` |
+| `pytest` | `dependency-groups.dev` | development | Test suite | Runs unit, integration, and contract tests | `pytest>=9.0.3,<10` | MIT | `tests/conftest.py`; `mise.toml [tasks.test]` |
+| `pytest-cov` | `dependency-groups.dev` | development | Test coverage | Connects pytest runs to the coverage report and threshold | `pytest-cov>=6,<7` | MIT | `mise.toml [tasks.test:coverage]`; `pyproject.toml [tool.coverage]` |
+| `ruff` | `dependency-groups.dev` | development | Lint and formatting | Runs lint, format, and formatting checks | `ruff>=0.12,<1` | MIT | `mise.toml [tasks.lint]`; `mise.toml [tasks.format-check]` |
 
 ## Frontend package declarations
 
 The dashboard's direct dependencies are declared in `frontend/package.json` and fully
-resolved in `frontend/package-lock.json` (lockfile version 3). The inventory names both
-runtime and development packages; transitive packages remain in the npm lockfile.
+resolved in `frontend/package-lock.json` (lockfile version 3). The inventory names the
+install surface, owner, purpose, and use evidence for runtime and development packages;
+transitive packages remain in the npm lockfile.
 
-| Package | Scope | Declared range | License policy | Purpose |
-|---|---|---|---|---|
-| `@tanstack/react-query` | runtime | `^5.90.0` | MIT | Server-state queries and cache |
-| `react` | runtime | `^19.2.0` | MIT | UI runtime |
-| `react-dom` | runtime | `^19.2.0` | MIT | Browser rendering |
-| `react-router-dom` | runtime | `^7.18.5` | MIT | SPA routing |
-| `@playwright/test` | development | `^1.63.0` | Apache-2.0 | Browser acceptance tests |
-| `@tailwindcss/vite` | development | `^4.1.0` | MIT | Tailwind Vite integration |
-| `@testing-library/jest-dom` | development | `^7.0.1` | MIT | DOM assertions |
-| `@testing-library/react` | development | `^16.3.3` | MIT | React component tests |
-| `@types/node` | development | `^26.6.1` | MIT | Node.js type definitions |
-| `@types/react` | development | `^19.2.0` | MIT | React type definitions |
-| `@types/react-dom` | development | `^19.2.0` | MIT | React DOM type definitions |
-| `@vitejs/plugin-react` | development | `^5.1.0` | MIT | React Vite integration |
-| `jsdom` | development | `^30.1.0` | MIT | DOM test environment |
-| `openapi-typescript` | development | `7.13.0` | MIT | Generate OpenAPI-derived TypeScript API types; build-time only |
-| `tailwindcss` | development | `^4.1.0` | MIT | Utility-first styling |
-| `typescript` | development | `^5.9.0` | Apache-2.0 | TypeScript compiler |
-| `vite` | development | `^7.3.8` | MIT | Frontend build tool |
-| `vitest` | development | `^5.0.3` | MIT | Frontend test runner |
+| Package | Install surface | Classification | Owner | Reason | Declared specification | License policy | Evidence |
+|---|---|---|---|---|---|---|---|
+| `@tanstack/react-query` | `frontend/package.json dependencies` | runtime | Dashboard data | Owns query caching and request lifecycle | `^5.90.0` | MIT | `frontend/src/hooks/usePlatformQueries.ts` |
+| `react` | `frontend/package.json dependencies` | runtime | Dashboard UI | Renders components and manages UI state | `^19.2.0` | MIT | `frontend/src/main.tsx`; `frontend/src/App.tsx` |
+| `react-dom` | `frontend/package.json dependencies` | runtime | Dashboard UI | Mounts the SPA and renders modal portals | `^19.2.0` | MIT | `frontend/src/main.tsx`; `frontend/src/components/ui/Modal.tsx` |
+| `react-router-dom` | `frontend/package.json dependencies` | runtime | Dashboard navigation | Provides SPA routes and navigation state | `^7.18.5` | MIT | `frontend/src/routes.tsx`; `frontend/src/pages/` |
+| `@playwright/test` | `frontend/package.json devDependencies` | development | Browser tests | Runs browser journeys and supplies browser fixtures | `^1.63.0` | Apache-2.0 | `frontend/playwright.config.ts`; `frontend/e2e/` |
+| `@tailwindcss/vite` | `frontend/package.json devDependencies` | development | Dashboard build | Connects Tailwind CSS processing to Vite | `^4.1.0` | MIT | `frontend/vite.config.ts` |
+| `@testing-library/jest-dom` | `frontend/package.json devDependencies` | development | Component tests | Adds DOM-specific assertions to Vitest | `^7.0.1` | MIT | `frontend/src/test/setup.ts` |
+| `@testing-library/react` | `frontend/package.json devDependencies` | development | Component tests | Renders components in behavioral tests | `^16.3.3` | MIT | `frontend/src/routes.test.tsx` |
+| `@types/node` | `frontend/package.json devDependencies` | development | Dashboard build | Types Node APIs used by tooling configuration | `^26.6.1` | MIT | `frontend/vite.config.ts`; `frontend/playwright.config.ts` |
+| `@types/react` | `frontend/package.json devDependencies` | development | Dashboard build | Types React components and JSX | `^19.2.0` | MIT | `frontend/tsconfig.json`; `frontend/src/App.tsx` |
+| `@types/react-dom` | `frontend/package.json devDependencies` | development | Dashboard build | Types React DOM entry points and portals | `^19.2.0` | MIT | `frontend/src/main.tsx`; `frontend/src/components/ui/Modal.tsx` |
+| `@vitejs/plugin-react` | `frontend/package.json devDependencies` | development | Dashboard build | Configures React transforms and refresh in Vite | `^5.1.0` | MIT | `frontend/vite.config.ts` |
+| `jsdom` | `frontend/package.json devDependencies` | development | Component tests | Supplies the browser DOM for Vitest | `^30.1.0` | MIT | `frontend/vitest.config.ts` |
+| `openapi-typescript` | `frontend/package.json devDependencies` | development | API type generation | Generates checked-in TypeScript types from OpenAPI | `7.13.0` | MIT | `frontend/scripts/generate-api-types.mjs`; `scripts/api_types.py` |
+| `tailwindcss` | `frontend/package.json devDependencies` | development | Dashboard styles | Compiles utility classes used by the dashboard | `^4.1.0` | MIT | `frontend/src/index.css`; `frontend/vite.config.ts` |
+| `typescript` | `frontend/package.json devDependencies` | development | Dashboard build | Type-checks frontend and browser-test sources | `^5.9.0` | Apache-2.0 | `frontend/package.json` scripts; `frontend/tsconfig*.json` |
+| `vite` | `frontend/package.json devDependencies` | development | Dashboard build | Serves and bundles the dashboard | `^7.3.8` | MIT | `frontend/vite.config.ts`; `frontend/package.json` scripts |
+| `vitest` | `frontend/package.json devDependencies` | development | Component tests | Runs frontend unit and component tests | `^5.0.3` | MIT | `frontend/vitest.config.ts`; `frontend/package.json` scripts |
 
 The existing `Release validation` job and the release workflow's `Validate release
 candidate` job run both full and production-only npm audits after `npm ci`. The gate
@@ -76,21 +79,44 @@ can change as that feed is updated. The npm checks cover the locked JavaScript d
 graph only, not Node.js bundled libraries or the Python/runtime-image dependency surfaces.
 A clean result is not a system-wide security claim.
 
-## Node.js toolchain
+## Mise toolchain
 
-`mise.toml` pins **Node.js 26.15.0 LTS**, the official build and development runtime for
-the dashboard. It ships the npm CLI **11.21.3**, and the project uses that bundled npm as
-is: no separately installed npm and no patched npm internals. mise downloads the official
-`nodejs.org` distribution together with its signed `SHASUMS256.txt` and checks the
-archive checksum before extracting it. The 26.15.0 release signatures and archive digests
-were also verified independently (see #115). Node.js is a build-time tool. The packaged
-platform serves prebuilt static assets and does not run Node.js.
+Every tool listed here is installed by `mise` from `[tools]` for local development and CI.
+Node.js is used to build the dashboard and ships with npm, which is not a separate mise tool.
 
-npm's own bundled dependencies (including tar, Undici, glob and minimatch) are outside
-the frontend lock and the npm audit above. Their known upstream advisories, exposure,
-controls and fix status are tracked in
-[SEC-NODE-01 (#115)](https://github.com/parthmule28/conformdag/issues/115) until a
-supported Node.js or npm release fixes them.
+Exact tool versions and GitHub Action refs are maintained in `mise.toml` and the workflow
+files; this inventory checks their names, not their versions or refs.
+
+| Tool | Install surface | Classification | Owner | Reason | Evidence |
+|---|---|---|---|---|---|
+| `python` | `mise.toml [tools]` | development | Python toolchain | Runs the CLI, scripts, tests, and package build | `mise.toml`; `pyproject.toml` |
+| `uv` | `mise.toml [tools]` | development | Python toolchain | Resolves and installs Python environments and builds distributions | `mise.toml`; `mise.toml [tasks.setup]` |
+| `node` | `mise.toml [tools]` | development | Frontend toolchain | Runs npm, TypeScript, Vite, and frontend tests | `mise.toml`; `frontend/package.json` |
+| `npm:@fission-ai/openspec` | `mise.toml [tools]` | development | Change planning | Creates and validates tracked OpenSpec planning artifacts | `mise.toml`; `CONTRIBUTING.md` |
+| `pipx:ruff` | `mise.toml [tools]` | development | Lint and formatting | Provides the managed Ruff executable outside the project venv | `mise.toml`; `src/conformdag/ruff_adapter.py` |
+| `npm:pyright` | `mise.toml [tools]` | development | Type checking | Runs strict Python type checks | `mise.toml`; `mise.toml [tasks.typecheck]` |
+| `pipx:pip-audit` | `mise.toml [tools]` | development | Dependency security | Provides the managed Python vulnerability audit command | `mise.toml`; `mise.toml [tasks.security]` |
+| `aqua:gitleaks` | `mise.toml [tools]` | development | Secret scanning | Scans repository content during security checks | `mise.toml`; `mise.toml [tasks.security]` |
+
+## GitHub Actions
+
+External actions used by workflow files run on GitHub-hosted runners. Actions in the
+composite `action.yml` are part of the published GitHub Action execution path.
+
+| Action | Install surface | Classification | Owner | Reason | Evidence |
+|---|---|---|---|---|---|
+| `actions/checkout` | `GitHub-hosted runner` | development | CI and release automation | Checks out source for CI, stress, action self-tests, and releases | `.github/workflows/ci.yml`; `.github/workflows/stress.yml`; `.github/workflows/action-selftest.yml`; `.github/workflows/release.yml` |
+| `jdx/mise-action` | `GitHub-hosted runner` | development | CI and release automation | Installs the project toolchain for CI, stress tests, and release jobs | `.github/workflows/ci.yml`; `.github/workflows/stress.yml`; `.github/workflows/release.yml` |
+| `actions/upload-artifact` | `GitHub-hosted runner` | development | CI and release automation | Transfers build and test artifacts between jobs | `.github/workflows/release.yml`; `.github/workflows/stress.yml` |
+| `actions/download-artifact` | `GitHub-hosted runner` | development | Release automation | Retrieves artifacts for later release jobs | `.github/workflows/release.yml` |
+| `actions/attest` | `GitHub-hosted runner` | development | Release automation | Attests published build artifacts | `.github/workflows/release.yml` |
+| `aquasecurity/trivy-action` | `GitHub-hosted runner` | development | Release security | Scans container images in release validation | `.github/workflows/release.yml` |
+| `docker/login-action` | `GitHub-hosted runner` | development | Release automation | Authenticates image build jobs to the registry | `.github/workflows/release.yml` |
+| `docker/setup-buildx-action` | `GitHub-hosted runner` | development | Release automation | Configures the Docker builder for image publication | `.github/workflows/release.yml` |
+| `docker/build-push-action` | `GitHub-hosted runner` | development | Release automation | Builds and publishes the runtime image | `.github/workflows/release.yml` |
+| `pypa/gh-action-pypi-publish` | `GitHub-hosted runner` | development | Release automation | Publishes the Python distribution to PyPI | `.github/workflows/release.yml` |
+| `astral-sh/setup-uv` | `GitHub-hosted runner` | runtime | Composite GitHub Action | Installs uv for users invoking the published scan action | `action.yml` |
+| `github/codeql-action/upload-sarif` | `GitHub-hosted runner` | runtime | Composite GitHub Action | Uploads scan SARIF results to GitHub code scanning | `action.yml` |
 
 ## Runtime profile constraints
 
@@ -99,6 +125,11 @@ than installed into the host CLI. `runtime/airflow-3.3.0/constraints.txt` is the
 runtime profile's version source of truth and the image is recorded by immutable digest
 in the release evidence.
 
+The Dockerfile explicitly upgrades `google-cloud-aiplatform`, `gitpython`, `litellm`,
+`pyasn1`, `aiohttp`, `cryptography`, both Snowflake packages, `sqlparse`, and `tornado`
+from the Airflow base image after the image security scan (commit `9d8bdd6`; see
+`runtime/airflow-3.3.0/Dockerfile`). ConformDAG itself does not use these packages.
+
 | Package | Constraint | Role | License policy |
 |---|---|---|---|
 | `apache-airflow` | `==3.3.0` | Maintained runtime | Apache-2.0 |
@@ -106,16 +137,16 @@ in the release evidence.
 | `apache-airflow-providers-postgres` | `==6.8.0` | Maintained provider | Apache-2.0 |
 | `apache-airflow-providers-http` | `==6.0.4` | Maintained provider | Apache-2.0 |
 | `apache-airflow-providers-google` | `==22.2.2` | Maintained provider | Apache-2.0 |
-| `google-cloud-aiplatform` | `==1.155.0` | Runtime AI provider client | Apache-2.0 |
-| `gitpython` | `==3.1.58` | Runtime repository integration | BSD-3-Clause |
-| `litellm` | `==1.84.1` | Runtime semantic provider client | MIT |
-| `pyasn1` | `==0.6.4` | Runtime dependency compatibility pin | BSD-2-Clause |
-| `aiohttp` | `==3.14.3` | Runtime async HTTP dependency | Apache-2.0 |
-| `cryptography` | `==50.0.0` | Runtime TLS/cryptographic dependency | Apache-2.0 / BSD-3-Clause |
-| `snowflake-connector-python` | `==4.7.1` | Runtime Snowflake integration | Apache-2.0 |
-| `snowflake-sqlalchemy` | `==1.11.0` | Runtime Snowflake SQLAlchemy dialect | Apache-2.0 |
-| `sqlparse` | `==0.6.0` | Runtime SQL parsing dependency | BSD-3-Clause |
-| `tornado` | `==6.5.8` | Runtime web-server dependency | Apache-2.0 |
+| `google-cloud-aiplatform` | `==1.155.0` | Base-image security upgrade pin | Apache-2.0 |
+| `gitpython` | `==3.1.58` | Base-image security upgrade pin | BSD-3-Clause |
+| `litellm` | `==1.84.1` | Base-image security upgrade pin | MIT |
+| `pyasn1` | `==0.6.4` | Base-image security upgrade pin | BSD-2-Clause |
+| `aiohttp` | `==3.14.3` | Base-image security upgrade pin | Apache-2.0 |
+| `cryptography` | `==50.0.0` | Base-image security upgrade pin | Apache-2.0 / BSD-3-Clause |
+| `snowflake-connector-python` | `==4.7.1` | Base-image security upgrade pin | Apache-2.0 |
+| `snowflake-sqlalchemy` | `==1.11.0` | Base-image security upgrade pin | Apache-2.0 |
+| `sqlparse` | `==0.6.0` | Base-image security upgrade pin | BSD-3-Clause |
+| `tornado` | `==6.5.8` | Base-image security upgrade pin | Apache-2.0 |
 
 The Docker CLI is an external system dependency for the explicit runtime boundary. The
 runtime image also carries its own transitive operating-system and Python dependency
@@ -123,13 +154,15 @@ SBOM; release image scans and provenance attestations are recorded in `docs/rele
 
 ## Lockfile coverage
 
-- `uv.lock` currently records **63** resolved Python package records for the declared
+- `uv.lock` currently records **62** resolved Python package records for the declared
   project, platform, and development environments.
+- `hatchling` is installed by the build frontend from `[build-system]`; it is not part of
+  the project environment or `uv.lock`.
 - `frontend/package-lock.json` currently records **264** resolved npm package records
   beneath its root package (the root workspace entry is not counted).
-- The inventory check fails when a declared direct package is absent from its lockfile,
-  when a lockfile count changes without an inventory update, or when the runtime
-  constraints disagree with the maintained profile metadata.
+- The inventory check verifies direct packages against their lockfiles, Python and
+  frontend install surfaces and classifications, tool and action name coverage, and
+  runtime constraints against the Dockerfile and supported Airflow profile.
 
 Generated reports, benchmark fixtures, and caches must not bundle third-party source
 code without an explicit redistribution review.
