@@ -39,6 +39,7 @@ from conformdag.models import (
 from conformdag.policy import resolve_configured_policy_pack
 from conformdag.policy.loading import resolve_project_policy_pack, select_scan_policy_pack
 from conformdag.scan import scan_repository
+from conformdag.security.filesystem import PathOutsideRootError, resolve_inside
 
 MAX_FIX_ITERATIONS = 3
 _CHANGED_ON_DISK = "the file changed on disk after the scan; it was not overwritten, so run fix again"
@@ -624,7 +625,7 @@ def _scan_patched_copy(config: ProjectConfig, pack_path: Path, files: Mapping[st
         temp_root = Path(temp)
         (temp_root / "conformdag.yaml").write_text(_project_config_text(config), encoding="utf-8")
         for relative, data in files.items():
-            target = temp_root / relative
+            target = resolve_inside(temp_root, Path(relative))
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
         return scan_repository(temp_root, pack_path)
@@ -753,8 +754,12 @@ def _apply_verified(root: Path, verified: dict[str, str], sources: Mapping[str, 
             raise ValueError(f"refusing to apply unparsable verified content for {relative}: {exc}") from exc
     written: list[str] = []
     for relative, content in sorted(verified.items()):
+        try:
+            target = resolve_inside(root, Path(relative))
+        except PathOutsideRootError:
+            continue
         source = sources[relative]
-        if _holds(root / relative, source.data):
-            (root / relative).write_bytes(content.encode(source.codec))
+        if _holds(target, source.data):
+            target.write_bytes(content.encode(source.codec))
             written.append(relative)
     return written

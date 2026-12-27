@@ -16,6 +16,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, cast
 
+from conformdag.security.filesystem import resolve_inside
 from conformdag.security.redaction import redact_evidence
 
 RUNNER_TIMEOUT_SECONDS = 120.0
@@ -98,15 +99,14 @@ def _validated_source_paths(repository_root: Path, source_files: Sequence[Path])
     validated: list[str] = []
     identities: dict[str, str] = {}
     for source_file in source_files:
+        absolute = Path(os.path.abspath(source_file))
         try:
-            resolved = source_file.resolve(strict=True)
-            resolved.relative_to(root)
+            resolved = resolve_inside(root, source_file.absolute())
         except (OSError, RuntimeError, ValueError):
             resolved = None
         if resolved is None or not resolved.is_file():
             name = Path(os.path.relpath(os.path.abspath(source_file), root)).as_posix()
             raise _invocation_failed(f"{name} is not a file inside the repository")
-        absolute = Path(os.path.abspath(source_file))
         try:
             identity = absolute.relative_to(root).as_posix()
         except ValueError:

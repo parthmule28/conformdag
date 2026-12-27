@@ -356,6 +356,44 @@ def test_run_ruff_reports_internal_symlink_sources_under_scan_identity(
     assert [item["filename"] for item in violations] == ["dags/link.py"]
 
 
+def test_run_ruff_deduplicates_real_paths_and_keeps_the_first_scan_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from conformdag.ruff_adapter import run_ruff
+
+    target = tmp_path / "legacy/target.py"
+    target.parent.mkdir()
+    target.write_text("from airflow import DAG\n", encoding="utf-8")
+    link = tmp_path / "dags/link.py"
+    link.parent.mkdir()
+    link.symlink_to(target)
+    captured: list[list[str]] = []
+    payload = json.dumps(
+        [
+            {
+                "filename": str(target.resolve()),
+                "location": {"row": 1, "column": 1},
+                "code": "AIR002",
+                "message": "missing schedule",
+            }
+        ]
+    )
+
+    def fake_run(arguments: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        captured.append(arguments)
+        return subprocess.CompletedProcess(arguments, 1, stdout=payload, stderr="")
+
+    monkeypatch.setattr("conformdag.ruff_adapter.ruff_binary", lambda: "/usr/bin/ruff")
+    monkeypatch.setattr("conformdag.ruff_adapter.subprocess.run", fake_run)
+
+    violations = run_ruff(tmp_path, ["AIR002"], [link, target])
+
+    assert violations is not None
+    assert [item["filename"] for item in violations] == ["dags/link.py"]
+    assert len(captured) == 1
+    assert captured[0][-1] == str(target.resolve())
+
+
 def test_run_ruff_rejects_source_paths_outside_repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("conformdag.ruff_adapter.ruff_binary", lambda: "/usr/bin/ruff")
 
