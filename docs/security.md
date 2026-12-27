@@ -90,8 +90,11 @@ file that only you can read.
   credential helper, which can save it.
 - One redactor, `conformdag.security.redaction`, covers finding evidence and explanations, CLI
   errors, [platform logs](observability.md), stored scan errors and everything sent to a model. It
-  masks values assigned to names such as `password`, `token`, `secret` or `api_key`, bearer tokens
-  and passwords in URLs. It matches patterns: a secret in another shape passes through.
+  masks bearer tokens, passwords in URLs, and the value that comes with a name such as `password`,
+  `token`, `secret` or `api_key`: assigned to it, compared with it, in a dictionary, after a type
+  annotation, as a command line option, or as the next argument of a call. It matches patterns: a
+  secret in another shape passes through, for example the later items of a list of tokens or a value
+  under a name such as `pwd`.
 - Evidence is cut to 240 characters.
 
 ## Platform
