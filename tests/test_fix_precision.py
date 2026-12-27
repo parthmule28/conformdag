@@ -110,7 +110,7 @@ def test_each_file_is_verified_on_its_own(tmp_path: Path) -> None:
 
     fixed = fix(tmp_path, files)
 
-    assert fixed.exit_code == 1, fixed.log
+    assert fixed.exit_code == 3, fixed.log
     assert fixed.files == {**files, "dag": files["dag"].replace("retries=50", "retries=5")}
     [residual] = fixed.residuals()
     assert residual.startswith("residual: AIR-DET-001 dags/computed.py:3 ")
@@ -119,7 +119,7 @@ def test_each_file_is_verified_on_its_own(tmp_path: Path) -> None:
 def test_a_file_that_does_not_parse_is_named_next_to_the_fixes(tmp_path: Path) -> None:
     fixed = fix(tmp_path, {"dag": RETRIES, "broken": "def broken(:\n"})
 
-    assert fixed.exit_code == 0, fixed.log
+    assert fixed.exit_code == 3, fixed.log
     assert "retries=5" in fixed.source
     assert "not checked: dags/broken.py [PARSE_ERROR] run conformdag scan for details" in fixed.log.splitlines()
 
@@ -144,7 +144,7 @@ def test_a_file_that_does_not_parse_is_named_next_to_the_fixes(tmp_path: Path) -
 def test_fix_says_what_it_could_not_check(tmp_path: Path, source: str, unchecked: list[str]) -> None:
     fixed = fix(tmp_path, source)
 
-    assert fixed.exit_code == 0, fixed.log
+    assert fixed.exit_code == (3 if unchecked else 0), fixed.log
     *lines, summary = (line for line in fixed.log.splitlines() if not line.startswith("not fixable: "))
     assert lines == [f"not checked: {item} run conformdag scan for details" for item in unchecked]
     assert summary.startswith("fix applied: 0 verified patch(es), ") and summary.endswith(", 0 residual")
@@ -158,7 +158,7 @@ def test_a_value_the_check_cannot_read_does_not_stop_the_other_fixes(tmp_path: P
 
     fixed = fix(tmp_path, source)
 
-    assert fixed.exit_code == 0, fixed.log
+    assert fixed.exit_code == 3, fixed.log
     assert fixed.source == source.replace(OWNED, f'{OWNED}, tags=["domain:analytics", "owner:platform"]')
 
 

@@ -209,7 +209,7 @@ def test_scan_reports_an_undecodable_file_and_scans_the_rest(
     # The other file is verified on its own.
     result = _cli(root, "fix", "--apply")
 
-    assert result.exit_code == 0, result.stderr
+    assert result.exit_code == 3, result.stderr
     assert (root / "dags/good.py").read_bytes() == Stored().expected
     assert (root / "dags/bad.py").read_bytes() == bad
 

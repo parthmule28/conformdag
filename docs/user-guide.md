@@ -190,7 +190,9 @@ redacted. If the rules of a `ruff-air` policy select `E902` (`E902`, `E9` or `E`
 no Ruff rule of any policy checks it.
 
 Exit codes are `0` for a complete successful run, `1` for a complete blocking policy
-failure, `2` for invalid input/configuration, and `3` for an incomplete or failed phase.
+failure, a rejected or escalated agent verdict, or a residual from `fix --apply`, `2` for invalid
+input/configuration, and `3` for an incomplete scan. `fix` and `agent run` use `3` for an incomplete
+first scan even when a residual or rejected verdict would otherwise give exit code `1`.
 
 ### What a scan could not check
 
@@ -293,12 +295,12 @@ findings of its file are still fixed. Some fixes take a second pass, such as `re
 `retries` on one task. If that pass refuses a fix, or a finding is still reported after its edit, the
 file is left untouched and each finding being fixed in it is a residual. Problems in other files do
 not block a file. If the re-scan itself fails, no further file is verified. A residual gives the file
-and line, and says why and what to do by hand. With `--apply`, a residual gives exit code 1, also when
-other fixes were applied.
+and line, and says why and what to do by hand. With `--apply`, a residual gives exit code 1 after a
+complete first scan, also when other fixes were applied.
 
 What the first scan could not check is not fixed either. `fix` prints a `not checked` line for each
 fatal issue of that scan, with the issue code and the path if there is one, such as a file that does
-not parse. `conformdag scan` says what is wrong. These lines do not change the exit code.
+not parse. `conformdag scan` says what is wrong. `fix` then exits 3, with or without `--apply`.
 
 A patch keeps the file's encoding, byte order mark and line ends; an added line takes the
 end of the line above it. A fix that the file's encoding cannot hold is a residual. So is
@@ -425,7 +427,8 @@ printed with the `manual` lines, with the reason.
 
 `agent run: nothing to fix` is printed only after a complete scan. When the first scan could not
 check everything, for example because a file does not parse, the last line says that the scan is
-incomplete and names the files. This does not change the exit code.
+incomplete and names the files. `agent run` exits 3; an incomplete scan takes precedence over a
+rejected or escalated verifier verdict, which otherwise exits 1.
 
 The pull request targets `main`. `--open-pr` pushes the branch with your own Git
 credentials and opens the pull request with the token, which is meant to be a
