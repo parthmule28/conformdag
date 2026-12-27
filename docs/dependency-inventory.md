@@ -85,7 +85,8 @@ Every tool listed here is installed by `mise` from `[tools]` for local developme
 Node.js is used to build the dashboard and ships with npm, which is not a separate mise tool.
 
 Exact tool versions and GitHub Action refs are maintained in `mise.toml` and the workflow
-files; this inventory checks their names, not their versions or refs.
+files. The inventory checks tool and action names and requires external actions to use
+consistent commit pins with version comments.
 
 | Tool | Install surface | Classification | Owner | Reason | Evidence |
 |---|---|---|---|---|---|

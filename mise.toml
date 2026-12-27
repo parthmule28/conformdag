@@ -63,11 +63,32 @@ run = "uv build && CONFORMDAG_REQUIRE_BUILT_SPA=1 uv run --no-sync pytest tests/
 
 [tasks."ui-build"]
 description = "Build the platform dashboard SPA into the package static directory"
-run = "cd frontend && npm ci --no-fund --no-audit && npm run build"
+depends = ["ui-install"]
+run = "cd frontend && npm run build"
+
+[tasks."ui-install"]
+description = "Install the locked frontend development dependencies"
+run = "cd frontend && npm ci --no-fund --no-audit"
 
 [tasks."ui-check"]
 description = "Typecheck the platform dashboard frontend"
 run = "cd frontend && npm run build"
+
+[tasks."ui-test"]
+description = "Run dashboard component tests"
+run = "cd frontend && npm run test"
+
+[tasks."ui-e2e-install"]
+description = "Install Chromium and system dependencies for browser journeys"
+run = "cd frontend && npx playwright install --with-deps chromium"
+
+[tasks."ui-e2e-typecheck"]
+description = "Type-check browser journey sources"
+run = "cd frontend && npm run typecheck:e2e"
+
+[tasks."ui-e2e"]
+description = "Run browser journeys"
+run = "cd frontend && npm run e2e"
 
 [tasks."api-types"]
 description = "Generate or verify the committed OpenAPI TypeScript artifacts"

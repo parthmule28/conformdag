@@ -12,9 +12,12 @@ jobs:
   fast:
     name: Fast checks
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
         with:
           cache: true
       - run: mise run setup
@@ -25,29 +28,35 @@ jobs:
   frontend-e2e:
     name: Browser journeys (Playwright)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     needs: fast
     steps:
-      - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
         with:
           cache: true
       - run: mise run setup
-      - run: cd frontend && npm ci
-      - run: cd frontend && npm run test
-      - run: cd frontend && npx playwright install --with-deps chromium
-      - run: cd frontend && npm run typecheck:e2e
-      - run: cd frontend && npm run build
-      - run: cd frontend && npm run e2e
+      - run: mise run ui-install
+      - run: mise run ui-test
+      - run: mise run ui-e2e-install
+      - run: mise run ui-e2e-typecheck
+      - run: mise run ui-check
+      - run: mise run ui-e2e
         env:
           CONFORMDAG_PLATFORM_TOKEN: secret-token
 
   benchmark:
     name: Offline benchmark gate
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: fast
     steps:
-      - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
         with:
           cache: true
       - run: mise run setup
@@ -57,15 +66,18 @@ jobs:
   release-validation:
     name: Release validation
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     needs: fast
     steps:
-      - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
         with:
           cache: true
       - run: mise run setup
       - name: Install locked frontend tooling
-        run: cd frontend && npm ci
+        run: mise run ui-install
       - name: Audit frontend dependencies (full and production)
         working-directory: frontend
         run: |
@@ -181,16 +193,18 @@ jobs:
         run: mise run api-types --check
       - run: mise run test:coverage
       - run: mise run schema
-      - run: mise run inventory
       - run: mise run build
       - run: mise run security
 
   host-macos:
     name: macOS host CLI and source analysis
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
         with:
           cache: true
       - run: mise run setup
@@ -201,14 +215,17 @@ jobs:
   runtime:
     name: Airflow runtime profile (${{ matrix.profile }})
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     needs: fast
     strategy:
       fail-fast: false
       matrix:
         profile: ["3.3.0"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
         with:
           cache: true
       - run: mise run setup
@@ -242,8 +259,10 @@ jobs:
           --health-retries 10
           --health-start-period 5s
     steps:
-      - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
         with:
           cache: true
       - run: mise run setup
@@ -333,9 +352,12 @@ jobs:
     name: Semantic provider smoke (opt-in)
     if: ${{ vars.CONFORMDAG_RUN_SEMANTIC_SMOKE == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
         with:
           cache: true
       - run: mise run setup
