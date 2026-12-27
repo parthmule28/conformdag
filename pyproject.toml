@@ -71,10 +71,11 @@ markers = [
     "stress: repeated PostgreSQL concurrency scenarios on the guarded test service",
 ]
 testpaths = ["tests"]
+pythonpath = ["."]
 
 [tool.coverage.run]
 branch = true
-source = ["conformdag"]
+source = ["conformdag", "devtools.demo"]
 
 [tool.coverage.report]
 exclude_also = [
@@ -91,6 +92,9 @@ extend-exclude = ["benchmarks/synthetic", "docs/superpowers"]
 select = ["E", "W", "F", "I", "B", "C4", "UP", "S", "SIM"]
 ignore = ["E501", "S105", "S603", "S607"]
 
+[tool.ruff.lint.isort]
+known-first-party = ["devtools"]
+
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["S101", "S106"]
 
@@ -99,7 +103,7 @@ quote-style = "double"
 indent-style = "space"
 
 [tool.pyright]
-include = ["src", "tests"]
+include = ["src", "tests", "devtools"]
 pythonVersion = "3.12"
 typeCheckingMode = "strict"
 venvPath = "."

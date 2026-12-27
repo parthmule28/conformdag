@@ -33,7 +33,7 @@ EXPECTED_CANONICAL_IMPORTS: dict[str, dict[str, tuple[str, ...]]] = {
         "conformdag.platform.persistence.baselines": ("eligible_baseline",),
         "conformdag.platform.persistence.models": ("FindingRow", "RepositoryRow", "ScanRow"),
     },
-    "src/conformdag/platform/demo.py": {
+    "devtools/demo.py": {
         "conformdag.platform.persistence.migrations": ("create_session_factory", "initialize_session_factory"),
         "conformdag.platform.persistence.models": (
             "RepositoryRow",

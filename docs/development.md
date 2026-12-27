@@ -35,7 +35,7 @@ Run `mise run setup` rather than relying on `uv run`: a plain `uv run` does not 
 | `mise run build` | Build the wheel and sdist, dashboard included |
 | `mise run demo` | Local dashboard with seeded data |
 
-Format with `mise exec -- uv run ruff format src tests scripts`. `mise run format` formats the
+Format with `mise exec -- uv run ruff format src tests scripts devtools`. `mise run format` formats the
 whole tree, Markdown code blocks included.
 
 CI runs `check`, and also coverage, schema and API type drift, the frontend tests and browser

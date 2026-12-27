@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import uvicorn
 
-from conformdag.platform.demo import build_demo_workspace, seed_demo_scenario, start_demo_worker
+from devtools.demo import build_demo_workspace, seed_demo_scenario, start_demo_worker
 
 if TYPE_CHECKING:
     from uvicorn import Server

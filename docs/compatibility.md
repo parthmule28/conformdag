@@ -52,6 +52,8 @@ The `conformdag.cli.policy.explain` import, verified at the C28 package split, r
 
 These package facades remain supported public imports. Their exact exported names or membership are frozen by the linked source `__all__` lists and tests; the owner submodules are the implementation locations, not a requirement for callers to change imports.
 
+After `1.0.0b1`, `conformdag.platform.demo` is no longer in the package. It built the sample data for `mise run demo` and was never a supported import.
+
 | Public import | Reason and current owner | Version evidence and exact membership |
 | --- | --- | --- |
 | `conformdag.analysis` | Public source-analysis facade over `analysis.airflow`, `analysis.cache`, `analysis.discovery`, and `analysis.models`. | First version unknown; the flat module is present in `v0.1.0-beta.1`. Package split: [`5a69fa1`](https://github.com/parthmule28/conformdag/commit/5a69fa1d09241e6083a41dfb89a754fa5133db9c). Exact facade members and identities: [`analysis/__init__.py`](../src/conformdag/analysis/__init__.py), [`tests/analysis/test_models.py`](../tests/analysis/test_models.py). |

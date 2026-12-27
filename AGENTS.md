@@ -31,8 +31,8 @@ mise exec -- uv run pytest <file>::<test> -x --tb=short  # one test
 - A bare `uv run` in a fresh environment skips the `platform` extra, and platform tests fail with `ModuleNotFoundError`. Use `mise run setup`.
 - `platform/static/` is gitignored: keep the `artifacts` line in both build targets of `pyproject.toml`, or the build silently ships no dashboard. Build with `mise run build` (it runs `ui-build`), not `uv build`.
 - In `platform/app.py`, register API routes before the `/api` fallbacks and the `/` static mount, or those swallow them.
-- Pyright is strict on `src/` and `tests/`: zero errors. CI needs 90% coverage.
-- `mise run format` also rewrites Markdown code blocks. Format Python with `mise exec -- uv run ruff format src tests scripts`.
+- Pyright is strict on `src/`, `tests/`, and `devtools/`: zero errors. CI needs 90% coverage.
+- `mise run format` also rewrites Markdown code blocks. Format Python with `mise exec -- uv run ruff format src tests scripts devtools`.
 
 ## Where things live
 

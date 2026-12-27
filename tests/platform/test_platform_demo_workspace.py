@@ -32,7 +32,7 @@ from conformdag.platform.db import (
     new_id,
     utcnow,
 )
-from conformdag.platform.demo import DemoWorkspace, build_demo_workspace, seed_demo_scenario, start_demo_worker
+from devtools.demo import DemoWorkspace, build_demo_workspace, seed_demo_scenario, start_demo_worker
 
 
 def test_demo_seed_builds_valid_workspace_under_requested_root(tmp_path: Path) -> None:
@@ -285,7 +285,7 @@ def test_demo_launcher_signal_bridge_behaviour_by_phase() -> None:
 
 def test_demo_launcher_survives_sigterm_during_seeding(monkeypatch: pytest.MonkeyPatch) -> None:
     demo = _load_demo_launcher_module()
-    demo_module = importlib.import_module("conformdag.platform.demo")
+    demo_module = importlib.import_module("devtools.demo")
     real_workspace_builder = demo_module.build_demo_workspace
     seed_window_entered: list[bool] = []
 
