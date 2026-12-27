@@ -76,7 +76,11 @@ def test_allowed_imports_pass(tmp_path: Path) -> None:
             "if TYPE_CHECKING:\n"
             "    from conformdag.models import report\n"
         ),
-        "cli/app.py": "import typer\nimport uvicorn\nimport sqlalchemy\nfrom conformdag.platform import app\n",
+        "cli/app.py": (
+            "import typer\nimport uvicorn\nimport sqlalchemy\n"
+            "from conformdag.platform import app\nfrom conformdag.benchmark import run\n"
+        ),
+        "benchmark/__init__.py": "",
         "platform/app.py": "from fastapi import FastAPI\nfrom starlette.types import Scope\n",
         "platform/routes/scans.py": "import fastapi\nfrom conformdag.platform.services import scans\n",
         "platform/services/scans.py": (
@@ -185,6 +189,7 @@ _OUTWARD = (
         # Core and application never import transport frameworks or adapters.
         *[("application/scan.py", target) for target in _OUTWARD],
         *[("scan.py", target) for target in _OUTWARD],
+        ("scan.py", "conformdag.benchmark"),
         # Analysis and checks never import platform.
         ("analysis/discovery.py", "conformdag.platform.app"),
         ("checks/common.py", "conformdag.platform.persistence.models"),

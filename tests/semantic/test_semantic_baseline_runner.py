@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from conformdag.benchmark_semantic import BenchmarkBaselineError, run_semantic_baseline
+from conformdag.benchmark.semantic import BenchmarkBaselineError, run_semantic_baseline
 from conformdag.models import Confidence, SemanticRequest, SemanticResponse
 from conformdag.semantic import SemanticCache
 

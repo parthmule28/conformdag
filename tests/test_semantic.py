@@ -10,7 +10,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from conformdag.benchmark_semantic import (
+from conformdag.benchmark.semantic import (
     BenchmarkBaselineError,
     build_generic_reviewer_request,
     run_semantic_baseline,
