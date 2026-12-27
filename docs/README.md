@@ -8,6 +8,7 @@ Using ConformDAG:
 - [Platform deploy guide](platform-deploy.md): the dashboard, worker and PostgreSQL under Compose.
 - [Platform logs](observability.md): log events, their fields and what stays out of them.
 - [Security model](security.md): trust boundaries, secrets and known limits.
+- [Threat model](threat-model.md): each boundary's controls, regression tests and remaining limits.
 - [Compatibility and deprecation policy](compatibility.md): supported surfaces and retained aliases.
 
 Changing ConformDAG:
