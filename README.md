@@ -77,13 +77,18 @@ uvx --from conformdag==1.0.0b1 conformdag scan \
   --format terminal
 ```
 
-Fix findings — dry run prints the diff; `--apply` writes only re-scan-verified
-patches:
+Fix findings — a dry run prints the diff and changes nothing:
 
 ```bash
 uvx --from conformdag==1.0.0b1 conformdag fix --path .
-uvx --from conformdag==1.0.0b1 conformdag fix --path . --apply
 ```
+
+> **Do not use `fix --apply` in `1.0.0b1`.** It can write DAG files that Airflow
+> cannot load, for example with the owner as an argument of `DAG()`, and it can
+> set a wrong timeout. `agent run` puts the same fixes into its pull requests.
+> The next beta will have the correction, which is on `main` already. If you ran
+> it, check that your DAGs load, and look at each changed `owner` and
+> `execution_timeout`.
 
 ### Agentic pull requests
 

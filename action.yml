@@ -39,10 +39,10 @@ runs:
             || contains(inputs['policy-pack'], 'git@') }}
       shell: bash
       env:
+        PACK_INPUT: ${{ inputs['policy-pack'] }}
         CLI_FROM: ${{ inputs.version == 'local' && '.' || format('conformdag=={0}', inputs.version) }}
       run: |
-        PACK_INPUT="${{ inputs['policy-pack'] }}"
-        PACK_NAME="$(basename "$PACK_INPUT" .git)"
+        PACK_NAME="$(basename "${PACK_INPUT%%[?#]*}" .git)"
         uvx --from "$CLI_FROM" conformdag pack pull "$PACK_INPUT" --name "$PACK_NAME"
         PACK_FILE=".conformdag/packs/$PACK_NAME/pack.yaml"
         [ -f "$PACK_FILE" ] || PACK_FILE=".conformdag/packs/$PACK_NAME/policies/pack.yaml"
@@ -52,13 +52,14 @@ runs:
       id: scan
       shell: bash
       env:
+        SCAN_PATH: ${{ inputs.path }}
         SELECTED_PACK: ${{ steps.prepare-pack.outputs.pack || inputs['policy-pack'] }}
         CLI_FROM: ${{ inputs.version == 'local' && '.' || format('conformdag=={0}', inputs.version) }}
       run: |
         mkdir -p .conformdag
         set +e
         uvx --from "$CLI_FROM" conformdag scan \
-          --path "${{ inputs.path }}" \
+          --path "$SCAN_PATH" \
           --policy-pack "$SELECTED_PACK" \
           --format sarif \
           --output .conformdag/report.sarif
