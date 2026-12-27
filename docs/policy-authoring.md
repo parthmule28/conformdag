@@ -119,7 +119,9 @@ SHA-256 of the whole document, which `policy hash` prints. Otherwise validation 
 
 ## Checks
 
-List one check per policy.
+List one check per policy. A name that is not in this table, or a check with another
+`configuration.kind`, stops the pack from loading, and the message says what to write
+(see [packs written for `1.0.0b1`](compatibility.md#policy-packs-written-for-100b1)).
 
 | Check | `configuration.kind` | Reports |
 | --- | --- | --- |
