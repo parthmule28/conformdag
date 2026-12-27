@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from conformdag.semantic.provider import parse_semantic_base_url
 
@@ -67,12 +67,3 @@ class AgentSettings(BaseModel):
             github_token=github_token or "",
             github_repo=github_repo or "",
         )
-
-
-class VerdictRequestLimits(BaseModel):
-    """Bounded request parameters for verifier calls."""
-
-    max_input_chars: int = Field(default=60_000, gt=0)
-    max_output_tokens: int = Field(default=2_000, gt=0)
-    temperature: float = Field(default=0.0, ge=0.0, le=2.0)
-    max_attempts: int = Field(default=2, gt=0)

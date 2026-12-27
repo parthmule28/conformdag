@@ -77,7 +77,6 @@ type WireGateRuleResult = ArrayItem<WireGateResult["rules"]>;
 type WireFinding = ArrayItem<JsonResponse<ScanFindingsOperation>>;
 type OverviewQuery = QueryParameters<OverviewOperation>;
 
-export type ScanLifecycleStatus = components["schemas"]["ScanStatus"];
 export type FindingStatus = components["schemas"]["FindingStatus"];
 export type Severity = components["schemas"]["Severity"];
 export type RemediationAction = components["schemas"]["RemediationAction"];
