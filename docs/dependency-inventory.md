@@ -106,15 +106,15 @@ composite `action.yml` are part of the published GitHub Action execution path.
 
 | Action | Install surface | Classification | Owner | Reason | Evidence |
 |---|---|---|---|---|---|
-| `actions/checkout` | `GitHub-hosted runner` | development | CI and release automation | Checks out source for CI, stress, action self-tests, and releases | `.github/workflows/ci.yml`; `.github/workflows/stress.yml`; `.github/workflows/action-selftest.yml`; `.github/workflows/release.yml` |
-| `jdx/mise-action` | `GitHub-hosted runner` | development | CI and release automation | Installs the project toolchain for CI, stress tests, and release jobs | `.github/workflows/ci.yml`; `.github/workflows/stress.yml`; `.github/workflows/release.yml` |
-| `actions/upload-artifact` | `GitHub-hosted runner` | development | CI and release automation | Transfers build and test artifacts between jobs | `.github/workflows/release.yml`; `.github/workflows/stress.yml` |
-| `actions/download-artifact` | `GitHub-hosted runner` | development | Release automation | Retrieves artifacts for later release jobs | `.github/workflows/release.yml` |
+| `actions/checkout` | `GitHub-hosted runner` | development | CI and release automation | Checks out source for CI, stress, action self-tests, and releases | `.github/workflows/ci.yml`; `.github/workflows/stress.yml`; `.github/workflows/action-selftest.yml`; `.github/workflows/release.yml`; `.github/workflows/runtime-image.yml` |
+| `jdx/mise-action` | `GitHub-hosted runner` | development | CI and release automation | Installs the project toolchain for CI, stress tests, and release jobs | `.github/workflows/ci.yml`; `.github/workflows/stress.yml`; `.github/workflows/release.yml`; `.github/workflows/runtime-image.yml` |
+| `actions/upload-artifact` | `GitHub-hosted runner` | development | CI and release automation | Transfers build and test artifacts between jobs | `.github/workflows/release.yml`; `.github/workflows/runtime-image.yml`; `.github/workflows/stress.yml` |
+| `actions/download-artifact` | `GitHub-hosted runner` | development | Release automation | Retrieves artifacts for later release jobs | `.github/workflows/release.yml`; `.github/workflows/runtime-image.yml` |
 | `actions/attest` | `GitHub-hosted runner` | development | Release automation | Attests published build artifacts | `.github/workflows/release.yml` |
-| `aquasecurity/trivy-action` | `GitHub-hosted runner` | development | Release security | Scans container images in release validation | `.github/workflows/release.yml` |
-| `docker/login-action` | `GitHub-hosted runner` | development | Release automation | Authenticates image build jobs to the registry | `.github/workflows/release.yml` |
-| `docker/setup-buildx-action` | `GitHub-hosted runner` | development | Release automation | Configures the Docker builder for image publication | `.github/workflows/release.yml` |
-| `docker/build-push-action` | `GitHub-hosted runner` | development | Release automation | Builds and publishes the runtime image | `.github/workflows/release.yml` |
+| `aquasecurity/trivy-action` | `GitHub-hosted runner` | development | Release security | Scans container images in release validation | `.github/workflows/release.yml`; `.github/workflows/runtime-image.yml` |
+| `docker/login-action` | `GitHub-hosted runner` | development | Release automation | Authenticates image build jobs to the registry | `.github/workflows/release.yml`; `.github/workflows/runtime-image.yml` |
+| `docker/setup-buildx-action` | `GitHub-hosted runner` | development | Release automation | Configures the Docker builder for image publication | `.github/workflows/release.yml`; `.github/workflows/runtime-image.yml` |
+| `docker/build-push-action` | `GitHub-hosted runner` | development | Release automation | Builds the platform image and the Airflow runtime image | `.github/workflows/release.yml`; `.github/workflows/runtime-image.yml` |
 | `pypa/gh-action-pypi-publish` | `GitHub-hosted runner` | development | Release automation | Publishes the Python distribution to PyPI | `.github/workflows/release.yml` |
 | `astral-sh/setup-uv` | `GitHub-hosted runner` | runtime | Composite GitHub Action | Installs uv for users invoking the published scan action | `action.yml` |
 | `github/codeql-action/upload-sarif` | `GitHub-hosted runner` | runtime | Composite GitHub Action | Uploads scan SARIF results to GitHub code scanning | `action.yml` |

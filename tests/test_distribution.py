@@ -659,7 +659,8 @@ def test_runtime_dockerfile_excludes_overridden_airflow_constraints() -> None:
 def test_release_workflow_uses_reviewed_sha_pins() -> None:
     uses = [
         line.split("uses:", 1)[1].strip().split(" #", 1)[0]
-        for line in Path(".github/workflows/release.yml").read_text(encoding="utf-8").splitlines()
+        for name in ("release.yml", "runtime-image.yml")
+        for line in Path(".github/workflows", name).read_text(encoding="utf-8").splitlines()
         if "uses:" in line
     ]
 
@@ -709,28 +710,38 @@ def test_runtime_release_check_requires_a_release_ref() -> None:
     assert "usage: verify_runtime_release.py" in result.stderr
 
 
-def test_release_workflow_gates_runtime_publish_on_review_validation() -> None:
-    workflow = YAML(typ="safe").load(Path(".github/workflows/release.yml").read_text(encoding="utf-8"))  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    steps = workflow["jobs"]["runtime-images"]["steps"]
+def _workflow(name: str) -> dict[str, Any]:
+    text = Path(".github/workflows", name).read_text(encoding="utf-8")
+    return cast("dict[str, Any]", YAML(typ="safe").load(text))  # pyright: ignore[reportUnknownMemberType]
 
-    validation = [index for index, step in enumerate(steps) if "verify_runtime_release.py" in str(step.get("run", ""))]
-    assert len(validation) == 1
-    step = steps[validation[0]]
-    assert step["env"]["CONFORMDAG_RELEASE_REF"] == "${{ github.ref_name }}"
-    publish = next(
-        index for index, candidate in enumerate(steps) if "publish_image.sh" in str(candidate.get("run", ""))
-    )
-    assert validation[0] < publish
+
+def test_the_release_first_checks_that_the_runtime_image_was_reviewed() -> None:
+    jobs = _workflow("release.yml")["jobs"]
+    checks = [step for step in jobs["validate"]["steps"] if "verify_runtime_release.py" in str(step.get("run", ""))]
+
+    assert len(checks) == 1
+    assert checks[0]["env"]["CONFORMDAG_RELEASE_REF"] == "${{ github.ref_name }}"
+    assert "if" not in checks[0] and "continue-on-error" not in checks[0]
+    assert [name for name, job in jobs.items() if not job.get("needs")] == ["validate"]
+
+
+def test_the_runtime_image_is_published_by_hand_and_only_from_main() -> None:
+    workflow = _workflow("runtime-image.yml")
+
+    assert list(workflow["on"]) == ["workflow_dispatch"]
+    assert workflow["jobs"]["publish"]["if"] == "github.ref == 'refs/heads/main'"
+    assert workflow["permissions"] == {"contents": "read"}
+    assert "permissions" not in workflow["jobs"]["validate"]
 
 
 @pytest.mark.parametrize(
-    ("scanned_in", "published_in"),
-    [("runtime-image-validation", "runtime-images"), ("platform-image-validation", "platform-image")],
+    ("workflow_name", "scanned_in", "published_in"),
+    [("runtime-image.yml", "validate", "publish"), ("release.yml", "platform-image-validation", "platform-image")],
 )
-def test_the_release_publishes_the_image_it_scanned(scanned_in: str, published_in: str) -> None:
-    workflow = YAML(typ="safe").load(Path(".github/workflows/release.yml").read_text(encoding="utf-8"))  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    scan_steps = workflow["jobs"][scanned_in]["steps"]
-    publish_job = workflow["jobs"][published_in]
+def test_the_image_that_was_scanned_is_published(workflow_name: str, scanned_in: str, published_in: str) -> None:
+    jobs = _workflow(workflow_name)["jobs"]
+    scan_steps = jobs[scanned_in]["steps"]
+    publish_job = jobs[published_in]
     actions = [str(step.get("uses", "")).split("@")[0] for step in scan_steps]
     kept = scan_steps[-1]
 
