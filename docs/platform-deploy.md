@@ -20,8 +20,9 @@ export CONFORMDAG_POSTGRES_DB="conformdag"
 export CONFORMDAG_WORKSPACE_DIR="$HOME/conformdag-platform"
 ```
 
-The workspace directory must contain `conformdag-workspace.yaml`; relative paths
-inside it resolve against the workspace file's own location:
+The workspace directory must contain `conformdag-workspace.yaml`. Create it there, or copy the
+example that `conformdag init` writes into a repository. Relative paths inside it resolve against
+the workspace file's own location:
 
 ```yaml
 schema_version: "1"
