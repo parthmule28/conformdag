@@ -58,8 +58,15 @@ def test_scan_fails_closed_on_unknown_check(tmp_path: Path) -> None:
     assert "unknown deterministic check" in result.stderr
 
 
-def test_terminal_scan_output_is_human_readable() -> None:
-    result = CliRunner().invoke(app, ["scan", "--path", ".", "--format", "terminal"])
+def _clean_repository(root: Path) -> list[str]:
+    """Write a repository without findings, and return the arguments that scan it."""
+    (root / "dags").mkdir()
+    (root / "dags" / "a.py").write_text("value = 1\n", encoding="utf-8")
+    return ["--path", str(root), "--policy-pack", "policies/pack.yaml"]
+
+
+def test_terminal_scan_output_is_human_readable(tmp_path: Path) -> None:
+    result = CliRunner().invoke(app, ["scan", *_clean_repository(tmp_path), "--format", "terminal"])
 
     assert result.exit_code == 0
     assert "ConformDAG scan complete" in result.stdout
@@ -67,8 +74,8 @@ def test_terminal_scan_output_is_human_readable() -> None:
     assert "scan complete:" in result.stderr
 
 
-def test_json_scan_output_is_machine_readable_and_keeps_diagnostics_off_stdout() -> None:
-    result = CliRunner().invoke(app, ["scan", "--path", ".", "--format", "json"])
+def test_json_scan_output_is_machine_readable_and_keeps_diagnostics_off_stdout(tmp_path: Path) -> None:
+    result = CliRunner().invoke(app, ["scan", *_clean_repository(tmp_path), "--format", "json"])
 
     assert result.exit_code == 0
     payload = json.loads(result.stdout)
@@ -78,8 +85,9 @@ def test_json_scan_output_is_machine_readable_and_keeps_diagnostics_off_stdout()
 
 
 def test_sarif_and_html_outputs_are_parseable_files(tmp_path: Path) -> None:
+    repository = _clean_repository(tmp_path)
     sarif_path = tmp_path / "report.sarif"
-    sarif = CliRunner().invoke(app, ["scan", "--path", ".", "--format", "sarif", "--output", str(sarif_path)])
+    sarif = CliRunner().invoke(app, ["scan", *repository, "--format", "sarif", "--output", str(sarif_path)])
     assert sarif.exit_code == 0
     sarif_payload = json.loads(sarif_path.read_text(encoding="utf-8"))
     assert sarif_payload["version"] == "2.1.0"
@@ -90,8 +98,7 @@ def test_sarif_and_html_outputs_are_parseable_files(tmp_path: Path) -> None:
         app,
         [
             "scan",
-            "--path",
-            ".",
+            *repository,
             "--format",
             "html",
             "--output",
@@ -121,7 +128,7 @@ def test_preview_model_context_is_local_and_provider_free() -> None:
     assert '"redacted_context"' in result.stdout
 
 
-def test_runtime_profile_is_explicitly_selectable() -> None:
+def test_runtime_profile_is_explicitly_selectable(tmp_path: Path) -> None:
     digest = "ghcr.io/example/conformdag@sha256:" + "a" * 64
     runtime_calls: list[tuple[Path, ProjectRuntimeConfig]] = []
 
@@ -136,10 +143,10 @@ def test_runtime_profile_is_explicitly_selectable() -> None:
         return [RuntimeObservation(status=FindingStatus.PASS, policy_id="AIR-DET-001")], digest
 
     with patch("conformdag.cli.scan.execute_runtime", fake_runtime):
-        result = CliRunner().invoke(app, ["scan", "--path", ".", "--runtime", "3.3.0"])
+        result = CliRunner().invoke(app, ["scan", *_clean_repository(tmp_path), "--runtime", "3.3.0"])
 
     assert len(runtime_calls) == 1
-    assert runtime_calls[0][0] == Path(".").resolve()
+    assert runtime_calls[0][0] == tmp_path.resolve()
     assert runtime_calls[0][1].airflow_version is AirflowProfile.AIRFLOW_3_3_0
     assert result.exit_code == 0
     assert "scan complete:" in result.stderr

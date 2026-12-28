@@ -208,8 +208,10 @@ non-fatal issue, such as `SETTINGS_NOT_CHECKED`, does not change the exit code.
 `EVALUATION_ERROR` only counts the findings it is about. The `ERROR` findings in the JSON, SARIF
 or HTML report name the files. `INVALID_PATH_ENCODING` means discovery skipped a Python file whose
 name or a parent folder name is not valid UTF-8; rename it before scanning it.
-`NO_SOURCE_FILES` is not fatal: no file matched `scan.include`, which is `dags/**/*.py` below the
+`NO_SOURCE_FILES` is fatal: no file matched `scan.include`, which is `dags/**/*.py` below the
 scanned path unless `conformdag.yaml` says otherwise. Scan the repository, not its `dags/` folder.
+`NO_POLICIES_CHECKED` is not fatal: the pack is empty, as after `conformdag init`, or none of its
+policies was checked, for example because all of them need `--semantic`. Its 0 findings are no pass.
 
 After `1.0.0b1`, every format shows the issues, and the message of a `PARSE_ERROR` ends with the
 line when the parser gives one. With `--format terminal`, the report names the fatal issues. The

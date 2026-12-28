@@ -955,7 +955,14 @@ def test_repository_text_cannot_pass_for_the_evidence_own_lines(
             0,
             id="only manual findings",
         ),
-        pytest.param({}, "agent run: nothing to fix", 0, id="no findings"),
+        pytest.param({"clean.py": "value = 1\n"}, "agent run: nothing to fix", 0, id="no findings"),
+        pytest.param(
+            {},
+            "agent run: nothing fixed; the scan is incomplete; not checked: [NO_SOURCE_FILES]; "
+            "run conformdag scan for details",
+            3,
+            id="no files",
+        ),
         pytest.param(
             {
                 "unread.py": 'from airflow.sdk import DAG\n\nDAG("u", default_args={"owner": "platform"},'

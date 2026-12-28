@@ -113,13 +113,14 @@ def scan_repository(
         )
         for issue in discovery_issues
     ]
-    if not files and not issues:
+    if not files and not any(issue.fatal for issue in issues):
         patterns = ", ".join(config.scan.include)
         issues.append(
             RunIssue(
                 code="NO_SOURCE_FILES",
                 message=f"no Python file was scanned; scan.include is looked up below the scanned path: {patterns}",
                 phase="discovery",
+                fatal=True,
             )
         )
     models: list[SourceModel] = []
@@ -168,6 +169,7 @@ def scan_repository(
                 )
             )
 
+    evaluation_failed = False
     try:
         findings, evaluated, skipped = evaluate_deterministic(
             pack.policies,
@@ -180,6 +182,7 @@ def scan_repository(
         issues.append(RunIssue(code="EVALUATOR_ERROR", message=str(exc), phase="evaluation", fatal=True))
         evaluated = []
         skipped = [policy.id for policy in pack.policies]
+        evaluation_failed = True
 
     prompt_hashes: dict[str, str] = {}
     semantic_runs: list[SemanticRunMetadata] = []
@@ -252,6 +255,9 @@ def scan_repository(
                 )
             )
 
+    if not evaluated and not evaluation_failed and semantic_provider is None:
+        issues.append(RunIssue(code="NO_POLICIES_CHECKED", message=_nothing_checked(pack), phase="evaluation"))
+
     suppressions = load_suppressions(suppression_path)
     findings, suppression_issues = apply_suppressions(findings, suppressions)
     issues.extend(suppression_issues)
@@ -308,6 +314,13 @@ def scan_repository(
         ),
     )
     return normalize_report(report)
+
+
+def _nothing_checked(pack: PolicyPack) -> str:
+    """Say why a scan checked no policy, so that its missing findings are not read as a pass."""
+    if not pack.policies:
+        return f"no policy was checked, because the policy pack {pack.id} is empty"
+    return f"none of the {len(pack.policies)} policies in the policy pack {pack.id} was checked; see policies_skipped"
 
 
 def preview_model_context(repository_root: Path, policy_pack: Path | None = None) -> SemanticContext:
