@@ -118,6 +118,10 @@ run = "uv run conformdag validate-policies --path policies/pack.yaml && uv run c
 description = "Run the opt-in provider-backed example scan"
 run = "uv run conformdag scan --path examples/sample-repository --policy-pack policies/pack.yaml --semantic --semantic-base-url $CONFORMDAG_SEMANTIC_BASE_URL --semantic-model $CONFORMDAG_SEMANTIC_MODEL --semantic-structured-output"
 
+[tasks."benchmark:performance"]
+description = "Time scans, fixes and dashboard queries on a generated repository"
+run = "uv run --all-extras python -m scripts.benchmark_consolidation"
+
 [tasks.benchmark]
 description = "Run the public benchmark"
 run = "uv run conformdag benchmark benchmarks/synthetic --policy-pack policies/pack.yaml"
