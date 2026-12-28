@@ -1168,6 +1168,8 @@ def _wait_for_backend_blocked_by(
     )
     deadline = time.monotonic() + _ROW_LOCK_OBSERVATION_TIMEOUT_SECONDS
     while True:
+        # PostgreSQL keeps the first pg_stat_activity snapshot for the whole transaction.
+        monitor.execute(text("SELECT pg_stat_clear_snapshot()"))
         row = monitor.execute(query, {"waiting_pid": waiting_pid}).one_or_none()
         if row is not None:
             state = str(row[0])
