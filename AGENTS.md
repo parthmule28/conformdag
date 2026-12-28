@@ -6,7 +6,7 @@ Policy checks for Apache Airflow: scanner, fix engine, pull-request agent and se
 
 ```bash
 mise run setup          # first, and after pyproject.toml changes
-mise run check          # before every commit: format-check → lint → typecheck → test → validate:packs → inventory (in parallel)
+mise run check          # before every commit: format-check → lint → typecheck → test → validate:packs → inventory → schema → architecture (in parallel)
 mise run schema:update  # after changing a model that is in schemas/; tests pin the file hashes
 (cd frontend && npm ci) # once, for the dashboard and API types
 mise run api-types      # after changing anything the API accepts or returns

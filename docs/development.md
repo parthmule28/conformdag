@@ -20,15 +20,15 @@ Run `mise run setup` rather than relying on `uv run`: a plain `uv run` does not 
 
 | Command | What it does |
 | --- | --- |
-| `mise run check` | The local gate: format check, lint, types, tests, pack validation, dependency inventory |
+| `mise run check` | The local gate: format check, lint, types, tests, pack validation, dependency inventory, schema drift, import layers |
 | `mise run test` | Tests, without the `runtime`, `postgres` and `stress` markers |
 | `mise run test:coverage` | The same tests with the 90% coverage gate |
 | `mise run test:postgres` | PostgreSQL suite |
 | `mise run test:stress` | Repeated races on PostgreSQL |
 | `mise run test:runtime` | Tests of the Docker runtime boundary; they fake Docker |
 | `mise run test:runtime-smoke` | With Docker: load the shipped DAGs and the `fix --apply` output in the Airflow image, then check the recorded setting values; needs `CONFORMDAG_RUNTIME_PROFILE=3.3.0` |
-| `mise run architecture` | Check which layer imports which; `mise run test` covers it too |
-| `mise run schema:update` | Regenerate `schemas/`; `mise run schema` only checks them |
+| `mise run architecture` | Check which layer imports which; part of `check` |
+| `mise run schema:update` | Regenerate `schemas/`; `mise run schema`, part of `check`, only checks them |
 | `mise run api-types` | Regenerate the OpenAPI snapshot and TypeScript types; `--check` only checks them |
 | `mise run ui-install` | Install the locked frontend development dependencies |
 | `mise run ui-test` | Run dashboard component tests |
@@ -43,7 +43,7 @@ Run `mise run setup` rather than relying on `uv run`: a plain `uv run` does not 
 Format with `mise exec -- uv run ruff format src tests scripts devtools`. `mise run format` formats the
 whole tree, Markdown code blocks included.
 
-CI runs `check`, and also coverage, schema and API type drift, the frontend tests and browser
+CI runs `check`, and also coverage, API type drift, the frontend tests and browser
 journeys, the benchmark, the runtime and PostgreSQL suites, dependency and secret audits, and a
 macOS run. A separate weekly workflow repeats the stress scenarios.
 
