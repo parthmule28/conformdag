@@ -1,12 +1,16 @@
 """Real-session tests for transport-independent platform services."""
 
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
 from conformdag.models import FindingStatus, RemediationAction, RemediationPayload, RemediationTarget, Severity
+from conformdag.platform.aggregates import build_overview
 from conformdag.platform.db import FindingRow, RepositoryRow, ScanRow, initialize_session_factory
 from conformdag.platform.domain import ScanStatus
 from conformdag.platform.services import ConflictError, InvalidOperationError, NotFoundError
@@ -154,6 +158,44 @@ def test_scan_queue_cancel_uses_atomic_transition_and_conflict_detail(tmp_path: 
         assert cancelled.status is ScanStatus.CANCELLED
         with pytest.raises(ConflictError, match="scan already cancelled"):
             cancel_scan(session, queued.scan_id)
+
+
+def test_scan_lists_leave_the_stored_reports_in_the_database(tmp_path: Path) -> None:
+    url = f"sqlite:///{tmp_path / 'db.sqlite'}"
+    now = datetime.now(UTC)
+    with initialize_session_factory(url)() as session:
+        session.add(RepositoryRow(id="repo", name="repo", path=str(tmp_path), baseline_scan_id="one"))
+        for scan_id in ("one", "two"):
+            session.add(
+                ScanRow(
+                    id=scan_id,
+                    repository_id="repo",
+                    status="succeeded",
+                    complete=True,
+                    finished_at=now,
+                    report_json={"gate_result": {"passed": True}, "findings": []},
+                )
+            )
+        session.commit()
+    loaded: list[str] = []
+
+    def deserialize(value: str) -> object:
+        loaded.append(value)
+        return json.loads(value)
+
+    engine = create_engine(url, json_deserializer=deserialize)
+    with Session(engine) as session:
+        assert [item.gate_passed for item in scan_history(session, "repo", limit=10, offset=0).items] == [True, True]
+        assert scan_status(session, "one").gate_passed is True
+        overview = build_overview(session, now, 7)
+        assert [scan.gate_passed for scan in overview.recent_scans] == [True, True]
+        assert repository_trends(session, repository_id="repo", now=now, days=7).points[0].completed_scan_count == 2
+        assert scan_findings(session, "two", filters=FindingFilters(), limit=10, offset=0).total == 0
+        assert loaded == []
+        row = session.get(ScanRow, "one")
+        assert row is not None and row.report_json is not None
+        assert len(loaded) == 1
+    engine.dispose()
 
 
 def test_scan_history_findings_filters_and_missing_report(tmp_path: Path) -> None:

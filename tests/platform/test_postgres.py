@@ -36,6 +36,7 @@ from sqlalchemy import Engine, inspect, select, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
+from stored_reports import check_every_stored_report
 
 from conformdag.baselines import Baseline
 from conformdag.models import (
@@ -2138,6 +2139,12 @@ def test_flush_failure_rollback_isolated_and_same_session_reusable(
         recovered = reader.get(RepositoryRow, recovered_repository_id)
         assert recovered is not None
         assert recovered.name == "C26 PG11 same-session recovery"
+
+
+@pytest.mark.postgres
+def test_scan_lists_know_every_form_of_a_stored_report(postgres_database: PostgresTestDatabase) -> None:
+    with postgres_database.session_factory() as session:
+        check_every_stored_report(session)
 
 
 @pytest.mark.postgres
