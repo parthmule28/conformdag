@@ -8,13 +8,17 @@ Airflow runtime image does not change.
 - [x] Rehearse the release without publishing: [release rehearsal](consolidation/release-rehearsal.md).
 - [x] Review the pinned Airflow 3.3.0 image for this release. It is the one of 1.0.0b1 and has known vulnerabilities, which
   the release notes name. It runs without network, read-only and without capabilities.
-- [ ] Allow the tag `v1.0.0-beta.2` in the `pypi` environment, with `type=tag`, before pushing it.
-- [ ] Push the tag, and check every job of the release run.
-- [ ] Install from PyPI: `uvx --from conformdag==1.0.0b2 conformdag version` returns `1.0.0b2`.
-- [ ] Check that `ghcr.io/parthmule28/conformdag:v1.0.0-beta.2` can be pulled without an account, and that `latest` did not
-  move.
-- [ ] Publish the GitHub release as a pre-release.
-- [ ] Yank 1.0.0b1 on PyPI: its `fix --apply` can write DAG files that Airflow cannot load.
+- [x] Allow the tag `v1.0.0-beta.2` in the `pypi` environment, with `type=tag`, before pushing it.
+- [x] Push the tag, and check every job of the release run (run 52329497503).
+- [x] Check the distributions before approving the upload: both install, and their attestations name the tag. SHA-256 of
+  the wheel `9bafd3fadf772f0dcde647a19a99e10844b4919d771ab125a58a78142099d801`, of the sdist
+  `2f2cf5d6722f9169f6d24e9d0a2560479d5edbd693d14d26c9ce1e00f5a7b604`. PyPI has the same files.
+- [x] Install from PyPI: `uvx --from conformdag==1.0.0b2 conformdag version` returns `1.0.0b2`.
+- [x] Check that `ghcr.io/parthmule28/conformdag:v1.0.0-beta.2` can be pulled without an account, and that `latest` did not
+  move. Digest `sha256:152b0bca512044592fc43aabc26a695cc05b7f4eca035dcb3d5c3d2bcd212ca1`.
+- [x] Publish the GitHub release as a pre-release.
+- [x] Yank 1.0.0b1 on PyPI: its `fix --apply` can write DAG files that Airflow cannot load. Its GitHub release is a
+  pre-release now and points to 1.0.0b2.
 
 ## 1.0.0b1 release checklist
 
