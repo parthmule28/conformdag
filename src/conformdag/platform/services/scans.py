@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal, cast
+from typing import Literal
 
 from sqlalchemy import ColumnElement, false, func, nullslast, select
 from sqlalchemy.orm import Session
@@ -13,6 +13,9 @@ from conformdag.models import FindingStatus, RemediationPayload, ScanReport, Sev
 from conformdag.platform.domain import ScanStatus, ScanTrigger
 from conformdag.platform.persistence.baselines import eligible_baseline
 from conformdag.platform.persistence.models import (
+    GATE_PASSED,
+    HAS_REPORT,
+    WITHOUT_REPORT,
     FindingRow,
     RepositoryRow,
     ScanRow,
@@ -124,10 +127,12 @@ def cancel_scan(session: Session, scan_id: str) -> ScanTransition:
 
 def scan_status(session: Session, scan_id: str) -> ScanStatusRecord:
     """Read one scan's persisted status and gate summary."""
-    scan = session.get(ScanRow, scan_id)
-    if scan is None:
+    row = session.execute(
+        select(ScanRow, GATE_PASSED).where(ScanRow.id == scan_id).options(WITHOUT_REPORT)
+    ).one_or_none()
+    if row is None:
         raise NotFoundError("scan not found")
-    gate = cast("dict[str, object]", scan.report_json.get("gate_result") or {}) if scan.report_json else {}
+    scan, gate_passed = row
     return ScanStatusRecord(
         scan_id=scan.id,
         repository_id=scan.repository_id,
@@ -137,23 +142,23 @@ def scan_status(session: Session, scan_id: str) -> ScanStatusRecord:
         complete=scan.complete,
         result_fingerprint=scan.result_fingerprint,
         error=scan.error,
-        gate_passed=cast("bool | None", gate.get("passed")),
+        gate_passed=gate_passed,
     )
 
 
 def scan_history(session: Session, repository_id: str, *, limit: int, offset: int) -> Page[ScanSummaryRecord]:
     """Read newest-first history, counting even scans beyond this page."""
     total = count_scans(session, repository_id)
-    rows = session.scalars(
-        select(ScanRow)
+    rows = session.execute(
+        select(ScanRow, GATE_PASSED, HAS_REPORT)
         .where(ScanRow.repository_id == repository_id)
+        .options(WITHOUT_REPORT)
         .order_by(ScanRow.created_at.desc(), ScanRow.id.desc())
         .limit(limit)
         .offset(offset)
     ).all()
     items: list[ScanSummaryRecord] = []
-    for row in rows:
-        gate = cast("dict[str, object]", row.report_json.get("gate_result") or {}) if row.report_json else {}
+    for row, gate_passed, has_report in rows:
         items.append(
             ScanSummaryRecord(
                 scan_id=row.id,
@@ -162,8 +167,8 @@ def scan_history(session: Session, repository_id: str, *, limit: int, offset: in
                 finished_at=row.finished_at,
                 result_fingerprint=row.result_fingerprint,
                 complete=row.complete,
-                gate_passed=cast("bool | None", gate.get("passed")),
-                artifact_available=row.report_json is not None,
+                gate_passed=gate_passed,
+                artifact_available=has_report,
             )
         )
     return Page(items, total)
@@ -205,7 +210,7 @@ def scan_findings(
     """Filter findings before counting, preserving baseline and deterministic ordering."""
     if filters.baseline_status is not None and filters.baseline_status not in {"existing", "new"}:
         raise InvalidOperationError("invalid baseline status")
-    scan = session.get(ScanRow, scan_id)
+    scan = session.get(ScanRow, scan_id, options=[WITHOUT_REPORT])
     if scan is None:
         raise NotFoundError("scan not found")
     repository = session.get(RepositoryRow, scan.repository_id)

@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from conformdag.platform.domain import ACTIVE_SCAN_STATUSES, ScanStatus
 from conformdag.platform.persistence.baselines import eligible_baseline
-from conformdag.platform.persistence.models import FindingRow, RepositoryRow, ScanRow
+from conformdag.platform.persistence.models import GATE_PASSED, WITHOUT_REPORT, FindingRow, RepositoryRow, ScanRow
 
 RECENT_SCAN_LIMIT = 10
 
@@ -154,6 +154,7 @@ def _latest_completed_scan_by_repository(session: Session) -> dict[str, ScanRow]
         select(ScanRow)
         .where(ScanRow.status == ScanStatus.SUCCEEDED.value, ScanRow.complete.is_(True))
         .order_by(ScanRow.created_at.desc(), ScanRow.id.desc())
+        .options(WITHOUT_REPORT)
     ).all()
     latest: dict[str, ScanRow] = {}
     for scan in scans:
@@ -202,7 +203,9 @@ def _trend_points(session: Session, repository_ids: set[str] | None, now: dateti
     ]
     if repository_ids is not None:
         conditions.append(ScanRow.repository_id.in_(repository_ids))
-    scans = session.scalars(select(ScanRow).where(*conditions).order_by(ScanRow.finished_at, ScanRow.id)).all()
+    scans = session.scalars(
+        select(ScanRow).where(*conditions).order_by(ScanRow.finished_at, ScanRow.id).options(WITHOUT_REPORT)
+    ).all()
     if not scans:
         return []
     scan_dates = {scan.id: _utc_date(cast("datetime", scan.finished_at)) for scan in scans}
@@ -242,8 +245,11 @@ def _trend_points(session: Session, repository_ids: set[str] | None, now: dateti
 
 def _recent_scans(session: Session, repository_names: dict[str, str]) -> list[OverviewScanData]:
     """Return the newest scan summaries of any status, newest first."""
-    rows = session.scalars(
-        select(ScanRow).order_by(ScanRow.created_at.desc(), ScanRow.id.desc()).limit(RECENT_SCAN_LIMIT)
+    rows = session.execute(
+        select(ScanRow, GATE_PASSED)
+        .order_by(ScanRow.created_at.desc(), ScanRow.id.desc())
+        .limit(RECENT_SCAN_LIMIT)
+        .options(WITHOUT_REPORT)
     ).all()
     return [
         OverviewScanData(
@@ -254,18 +260,10 @@ def _recent_scans(session: Session, repository_names: dict[str, str]) -> list[Ov
             created_at=row.created_at,
             finished_at=row.finished_at,
             complete=row.complete,
-            gate_passed=_gate_passed(row),
+            gate_passed=gate_passed,
         )
-        for row in rows
+        for row, gate_passed in rows
     ]
-
-
-def _gate_passed(scan: ScanRow) -> bool | None:
-    """Read the persisted gate verdict from the report artifact, if any."""
-    if scan.report_json is None:
-        return None
-    gate_result = cast("dict[str, object]", scan.report_json.get("gate_result") or {})
-    return cast("bool | None", gate_result.get("passed"))
 
 
 def _utc_date(value: datetime) -> date:

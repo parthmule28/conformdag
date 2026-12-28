@@ -10,6 +10,7 @@ from platform_api_support import factory
 from pydantic import ValidationError
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy import select
+from stored_reports import check_every_stored_report
 
 from conformdag.models import (
     ScanReport,
@@ -369,3 +370,8 @@ def _scan_repo(tmp_path: Path) -> Path:
             encoding="utf-8",
         )
     return root
+
+
+def test_scan_lists_know_every_form_of_a_stored_report(tmp_path: Path) -> None:
+    with factory(f"sqlite:///{tmp_path / 'platform.db'}")() as session:
+        check_every_stored_report(session)

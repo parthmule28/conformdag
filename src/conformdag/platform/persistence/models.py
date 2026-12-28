@@ -5,9 +5,9 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import JSON, ColumnElement, DateTime, ForeignKey, Index, String, Text, and_
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, defer, mapped_column
 
 JSONVariant = JSON().with_variant(JSONB(), "postgresql")
 
@@ -85,6 +85,13 @@ Index("ix_findings_repo_policy", FindingRow.repository_id, FindingRow.policy_id)
 Index("ix_scans_repo_created", ScanRow.repository_id, ScanRow.created_at)
 Index("ix_scans_status_created", ScanRow.status, ScanRow.created_at)
 Index("ix_scans_status_claimed", ScanRow.status, ScanRow.claimed_at)
+
+# A stored report can be several megabytes. Queries that show a scan without its report leave it in the
+# database with this option, and read the two facts below there.
+WITHOUT_REPORT = defer(ScanRow.report_json)
+GATE_PASSED: ColumnElement[bool | None] = ScanRow.report_json[("gate_result", "passed")].as_boolean()
+# A scan without a report has SQL NULL, a pruned one has the JSON value null.
+HAS_REPORT: ColumnElement[bool] = and_(ScanRow.report_json.is_not(None), ScanRow.report_json != JSON.NULL)
 
 
 class SuppressionRow(Base):
