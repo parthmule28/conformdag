@@ -1,5 +1,7 @@
 """Build one real Dockerized Airflow runtime profile and load our DAGs in it.
 
+``--image`` takes an image that is already in Docker instead of building one, as the release does.
+
 The first container loads the DAGs we ship. The second loads what ``fix --apply`` writes for the benchmark
 violations and the fix shapes. The benchmark recipe that calls the network on import is left out of both.
 The runtime entrypoint reports DAG ids and import errors only, so values such as the owner are not compared here.
@@ -8,6 +10,7 @@ The runtime entrypoint reports DAG ids and import errors only, so values such as
 
 from __future__ import annotations
 
+import argparse
 import ast
 import os
 import subprocess
@@ -122,6 +125,9 @@ def _load(runner: DockerRunner, profile: AirflowProfile, image: str, repository:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Load the project's DAGs in a real Airflow image.")
+    parser.add_argument("--image", help="use this local image instead of building one")
+    arguments = parser.parse_args()
     raw_profile = os.environ.get("CONFORMDAG_RUNTIME_PROFILE")
     if raw_profile not in {profile.value for profile in AirflowProfile}:
         print("CONFORMDAG_RUNTIME_PROFILE must be 3.3.0", file=sys.stderr)
@@ -130,16 +136,14 @@ def main() -> int:
     profile = AirflowProfile(raw_profile)
     root = Path.cwd().resolve()
     dockerfile = root / "runtime" / f"airflow-{profile.value}" / "Dockerfile"
-    image = f"conformdag-airflow-smoke:{profile.value}"
+    image = arguments.image or f"conformdag-airflow-smoke:{profile.value}"
     runner = DockerRunner()
     try:
         runner.require_daemon()
-        build = runner.run(
-            ["build", "-f", str(dockerfile), "-t", image, str(root)],
-            timeout_seconds=1800,
-        )
-        if build.returncode != 0:
-            raise RuntimePhaseError(build.stderr.strip() or "runtime image build failed")
+        if arguments.image is None:
+            build = runner.run(["build", "-f", str(dockerfile), "-t", image, str(root)], timeout_seconds=1800)
+            if build.returncode != 0:
+                raise RuntimePhaseError(build.stderr.strip() or "runtime image build failed")
 
         for label, write in (("shipped DAGs", _write_own_dags), ("fix --apply output", _write_fixed_dags)):
             with tempfile.TemporaryDirectory(prefix="conformdag-runtime-") as temporary:

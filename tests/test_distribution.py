@@ -3,6 +3,7 @@
 import os
 import re
 import runpy
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -17,6 +18,7 @@ from typing import Any, cast
 import pytest
 from ruamel.yaml import YAML
 
+from conformdag import __version__
 from conformdag.models import AirflowProfile
 from conformdag.packpull import PackPullError, pack_name_from_source, pull_pack
 from conformdag.runtime import runtime_profile
@@ -716,9 +718,83 @@ def test_release_workflow_gates_runtime_publish_on_review_validation() -> None:
     step = steps[validation[0]]
     assert step["env"]["CONFORMDAG_RELEASE_REF"] == "${{ github.ref_name }}"
     publish = next(
-        index for index, candidate in enumerate(steps) if "build-push-action" in str(candidate.get("uses", ""))
+        index for index, candidate in enumerate(steps) if "publish_image.sh" in str(candidate.get("run", ""))
     )
     assert validation[0] < publish
+
+
+@pytest.mark.parametrize(
+    ("scanned_in", "published_in"),
+    [("runtime-image-validation", "runtime-images"), ("platform-image-validation", "platform-image")],
+)
+def test_the_release_publishes_the_image_it_scanned(scanned_in: str, published_in: str) -> None:
+    workflow = YAML(typ="safe").load(Path(".github/workflows/release.yml").read_text(encoding="utf-8"))  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    scan_steps = workflow["jobs"][scanned_in]["steps"]
+    publish_job = workflow["jobs"][published_in]
+    actions = [str(step.get("uses", "")).split("@")[0] for step in scan_steps]
+    kept = scan_steps[-1]
+
+    assert scanned_in in publish_job["needs"]
+    assert actions.count("docker/build-push-action") == 1
+    assert actions.index("docker/build-push-action") < actions.index("aquasecurity/trivy-action")
+    # The archive is kept in the last step, and only when the tests and the scan passed.
+    assert kept["with"]["path"] == "image.tar"
+    assert "if" not in kept
+    assert not any("build-push-action" in str(step.get("uses", "")) for step in publish_job["steps"])
+    downloads = [step["with"]["name"] for step in publish_job["steps"] if "download-artifact" in str(step.get("uses"))]
+    assert downloads == [kept["with"]["name"]]
+
+
+_FAKE_SKOPEO = """#!/bin/sh
+if [ "$1" = copy ]; then echo "$5" >> "$CALLS"; exit 0; fi
+case "$3" in docker://*) printf '%s' "$REGISTRY_MANIFEST" ;; *) printf manifest ;; esac
+"""
+
+
+@pytest.mark.skipif(shutil.which("sha256sum") is None, reason="needs sha256sum")
+@pytest.mark.parametrize(
+    ("release", "option", "registry", "tags"),
+    [
+        pytest.param("v1.0.0-beta.2", ["--latest"], "manifest", ["v1.0.0-beta.2"], id="beta"),
+        pytest.param("v1.0.0-rc.1", ["--latest"], "manifest", ["v1.0.0-rc.1"], id="candidate"),
+        pytest.param("v1.0.0", ["--latest"], "manifest", ["v1.0.0", "latest"], id="full"),
+        pytest.param("v1.0.0", [], "manifest", ["v1.0.0"], id="full-without-latest"),
+        pytest.param("v1.0.0", ["--latest"], "other", ["v1.0.0"], id="digest-changed"),
+    ],
+)
+def test_only_a_full_release_moves_the_latest_image(
+    tmp_path: Path, release: str, option: list[str], registry: str, tags: list[str]
+) -> None:
+    skopeo = tmp_path / "skopeo"
+    skopeo.write_text(_FAKE_SKOPEO, encoding="utf-8")
+    skopeo.chmod(0o755)
+    calls = tmp_path / "calls"
+    environment = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "CALLS": str(calls),
+        "REGISTRY_MANIFEST": registry,
+    }
+
+    result = subprocess.run(
+        ["bash", "scripts/publish_image.sh", "image.tar", "registry.test/app", release, *option],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=environment,
+    )
+
+    assert calls.read_text(encoding="utf-8").splitlines() == [f"docker://registry.test/app:{tag}" for tag in tags]
+    assert (result.returncode == 0) is (registry == "manifest"), result.stderr
+
+
+def test_compose_runs_the_image_of_the_current_version() -> None:
+    compose = YAML(typ="safe").load(Path("deploy/docker-compose.yml").read_text(encoding="utf-8"))  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    names = {"a": "alpha", "b": "beta", "rc": "rc"}
+    tag = "v" + re.sub(r"(a|b|rc)(\d+)$", lambda part: f"-{names[part[1]]}.{part[2]}", __version__)
+
+    for name in ("api", "worker"):
+        assert compose["services"][name]["image"] == f"ghcr.io/parthmule28/conformdag:${{CONFORMDAG_IMAGE_TAG:-{tag}}}"
 
 
 def test_production_compose_requires_database_credentials() -> None:

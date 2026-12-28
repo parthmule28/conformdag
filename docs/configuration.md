@@ -85,6 +85,7 @@ variables and into `PG*` connection variables for the API and worker.
 | `CONFORMDAG_POSTGRES_PASSWORD` | Compose sets Postgres `POSTGRES_PASSWORD` and application `PGPASSWORD` | No Compose default | Required by `docker compose up` | Yes |
 | `CONFORMDAG_POSTGRES_DB` | Compose sets Postgres `POSTGRES_DB` and application `PGDATABASE` | No Compose default | Required by `docker compose up` | No |
 | `CONFORMDAG_WORKSPACE_DIR` | Compose host bind mount at `/workspace` for API and worker | No Compose default | Required by `docker compose up`; point it at the workspace directory | No |
+| `CONFORMDAG_IMAGE_TAG` | Compose image tag for the API and worker | The release that the Compose file belongs to | Optional | No |
 
 Compose also forwards the application settings `CONFORMDAG_PLATFORM_TOKEN` and
 `CONFORMDAG_PLATFORM_ALLOWED_HOSTS`, sets the platform DSN driver prefix, and points the API at

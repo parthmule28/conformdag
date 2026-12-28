@@ -38,6 +38,14 @@ repositories:
 docker compose -f deploy/docker-compose.yml up -d
 ```
 
+The Compose file runs the image of the release it belongs to. To run another release, set its tag:
+
+```bash
+export CONFORMDAG_IMAGE_TAG="v1.0.0-beta.1"
+```
+
+The tag `latest` moves only with a full release, never with a beta or a release candidate.
+
 The dashboard API is served on `http://127.0.0.1:8642/api/v1`. Bind it to a team
 interface only when the exposure model is understood: reads are open and mutations
 require the single-admin bearer token; there is no multi-user RBAC.

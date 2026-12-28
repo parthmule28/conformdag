@@ -11,15 +11,18 @@ permissions:
 jobs:
   validate:
     name: Validate release candidate
+    timeout-minutes: 60
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
         with:
           cache: true
       - run: mise run setup
       - name: Install locked frontend tooling
-        run: cd frontend && npm ci
+        run: mise run ui-install
       - name: Audit frontend dependencies (full and production)
         working-directory: frontend
         run: |
@@ -143,10 +146,13 @@ jobs:
 
   package:
     name: Build and attest Python distributions
+    timeout-minutes: 30
     needs: validate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
         with:
           cache: true
@@ -165,6 +171,7 @@ jobs:
 
   package-attestation:
     name: Attest Python distributions
+    timeout-minutes: 15
     needs: package
     runs-on: ubuntu-latest
     permissions:
@@ -185,6 +192,7 @@ jobs:
 
   runtime-image-validation:
     name: Validate Airflow ${{ matrix.profile }} image
+    timeout-minutes: 90
     needs: validate
     runs-on: ubuntu-latest
     strategy:
@@ -193,12 +201,30 @@ jobs:
         profile: ["3.3.0"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
         with:
           cache: true
       - run: mise run setup
-      - name: Build and execute the runtime profile
-        run: mise run test:runtime-smoke
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        with:
+          driver: docker-container
+      - name: Build the runtime image with SBOM and provenance
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: runtime/airflow-${{ matrix.profile }}/Dockerfile
+          outputs: type=oci,dest=image.tar
+          sbom: true
+          provenance: mode=max
+      - name: Load the image
+        run: skopeo copy oci-archive:image.tar "docker-daemon:conformdag-airflow-smoke:$CONFORMDAG_RUNTIME_PROFILE"
+        env:
+          CONFORMDAG_RUNTIME_PROFILE: ${{ matrix.profile }}
+      - name: Execute the runtime profile
+        run: mise run test:runtime-smoke -- --image "conformdag-airflow-smoke:$CONFORMDAG_RUNTIME_PROFILE"
         env:
           CONFORMDAG_RUNTIME_PROFILE: ${{ matrix.profile }}
       - name: Scan image before publication
@@ -219,9 +245,18 @@ jobs:
           name: runtime-vulnerability-results-${{ matrix.profile }}
           path: trivy-${{ matrix.profile }}.sarif
           if-no-files-found: warn
+      - name: Keep the tested and scanned image for publication
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: runtime-image-${{ matrix.profile }}
+          path: image.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
 
   runtime-images:
     name: Publish Airflow ${{ matrix.profile }} image
+    timeout-minutes: 45
     needs: [package, runtime-image-validation]
     runs-on: ubuntu-latest
     permissions:
@@ -230,11 +265,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - profile: "3.3.0"
-            dockerfile: runtime/airflow-3.3.0/Dockerfile
+        profile: ["3.3.0"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
         with:
           cache: true
@@ -248,36 +283,49 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download the scanned image
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: runtime-image-${{ matrix.profile }}
+      - name: Publish the scanned image
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}/airflow-${{ matrix.profile }}
+          CONFORMDAG_RELEASE_REF: ${{ github.ref_name }}
+        run: bash scripts/publish_image.sh image.tar "$IMAGE" "$CONFORMDAG_RELEASE_REF"
+
+  platform-image-validation:
+    name: Validate platform image
+    timeout-minutes: 45
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Download the Python distributions of this release
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: conformdag-python-distributions
+          path: release
+      - name: Put the released wheel where the Dockerfile expects it
+        run: |
+          sha256sum --check release/SHA256SUMS
+          mkdir dist
+          cp release/python/*.whl dist/
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
         with:
           driver: docker-container
-      - name: Publish image with SBOM and provenance
+      - name: Build the platform image with SBOM and provenance
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
-          file: ${{ matrix.dockerfile }}
-          push: true
-          tags: ghcr.io/${{ github.repository }}/airflow-${{ matrix.profile }}:${{ github.ref_name }}
+          file: deploy/Dockerfile
+          outputs: type=oci,dest=image.tar
           sbom: true
           provenance: mode=max
-
-  platform-image-validation:
-    name: Validate platform image
-    needs: validate
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
-        with:
-          cache: true
-      - name: Build the wheel with the dashboard SPA
-        run: |
-          mise run setup
-          mise run ui-build
-          mise run build
-      - name: Build the platform image
-        run: docker build -f deploy/Dockerfile -t conformdag-platform-smoke:local .
+      - name: Load the image
+        run: skopeo copy oci-archive:image.tar docker-daemon:conformdag-platform-smoke:local
       - name: Smoke the platform image
         run: |
           docker run --rm conformdag-platform-smoke:local version
@@ -303,9 +351,18 @@ jobs:
           name: platform-vulnerability-results
           path: trivy-platform.sarif
           if-no-files-found: warn
+      - name: Keep the tested and scanned image for publication
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: platform-image
+          path: image.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
 
   platform-image:
     name: Publish platform image
+    timeout-minutes: 30
     needs: [package, platform-image-validation]
     runs-on: ubuntu-latest
     permissions:
@@ -313,38 +370,27 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
         with:
-          cache: true
-      - name: Build the wheel with the dashboard static assets
-        run: |
-          mise run setup
-          mise run ui-build
-          mise run build
+          persist-credentials: false
       - name: Log in to GHCR
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Download the scanned image
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          driver: docker-container
-      - name: Publish image with SBOM and provenance
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: .
-          file: deploy/Dockerfile
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository }}:${{ github.ref_name }}
-            ghcr.io/${{ github.repository }}:latest
-          sbom: true
-          provenance: mode=max
+          name: platform-image
+      - name: Publish the scanned image
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}
+          CONFORMDAG_RELEASE_REF: ${{ github.ref_name }}
+        run: bash scripts/publish_image.sh image.tar "$IMAGE" "$CONFORMDAG_RELEASE_REF" --latest
 
   publish-python:
     name: Publish Python distributions
+    timeout-minutes: 15
     needs: [package-attestation, runtime-images, platform-image]
     runs-on: ubuntu-latest
     environment: pypi
