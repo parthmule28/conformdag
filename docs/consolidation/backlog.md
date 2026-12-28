@@ -1,6 +1,6 @@
 # ConformDAG Comprehensive Consolidation Backlog
 
-This is the program index for the 64 PR-sized slices described in the approved consolidation blueprint. Each row links to one ready-to-paste Build prompt. The current status of every slice is `planned`; implementation evidence belongs in `progress.md`.
+This is the program index for the 64 PR-sized slices described in the approved consolidation blueprint. Each row links to one Build prompt. The program is complete: [progress.md](progress.md) has the outcome of every slice, and the [final report](final-report.md) sums it up.
 
 ## Dependency notation
 
