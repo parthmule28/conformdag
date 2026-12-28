@@ -229,13 +229,16 @@ def test_release_gate_documentation_separates_corpus_from_autofix_population() -
     assert "over the 240-case synthetic corpus; a regression fails the build" not in release
 
 
-def test_dependency_inventory_is_enforced_by_the_default_gate_and_ci() -> None:
+def test_the_default_gate_has_the_cheap_checks_and_runs_in_ci() -> None:
     mise = (ROOT / "mise.toml").read_text(encoding="utf-8")
     agents = " ".join((ROOT / "AGENTS.md").read_text(encoding="utf-8").split())
     ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
 
-    assert 'depends = ["format-check", "lint", "typecheck", "test", "validate:packs", "inventory"]' in mise
-    assert "format-check → lint → typecheck → test → validate:packs → inventory" in agents
+    assert (
+        'depends = ["format-check", "lint", "typecheck", "test", "validate:packs", "inventory", "schema", "architecture"]'
+        in mise
+    )
+    assert "format-check → lint → typecheck → test → validate:packs → inventory → schema → architecture" in agents
 
     fast_job = ci.split("\n  fast:", maxsplit=1)[1].split("\n  frontend-e2e:", maxsplit=1)[0]
     assert "mise run check" in fast_job
