@@ -23,7 +23,7 @@ from ruamel.yaml import YAML
 
 from conformdag.benchmark import BenchmarkCase, BenchmarkManifest
 from conformdag.fixing import run_fix
-from conformdag.models import AirflowProfile, RuntimeManifest
+from conformdag.models import RuntimeManifest
 from conformdag.runtime import DockerRunner, RuntimePhaseError
 from devtools.demo import CONFORMING_DAG, VIOLATING_DAG
 
@@ -90,7 +90,7 @@ def _declared_dag_ids(path: Path) -> set[str]:
     return found
 
 
-def _load(runner: DockerRunner, profile: AirflowProfile, image: str, repository: Path, label: str) -> int:
+def _load(runner: DockerRunner, image: str, repository: Path, label: str) -> int:
     """Load ``repository/dags`` in one container and return the number of files."""
     files = sorted((repository / "dags").glob("*.py"))
     expected = {dag_id for path in files for dag_id in _declared_dag_ids(path)}
@@ -104,7 +104,6 @@ def _load(runner: DockerRunner, profile: AirflowProfile, image: str, repository:
         include=["dags/**/*.py"],
         exclude=["**/.git/**"],
         policy_ids=["AIR-DET-001"],
-        airflow_profile=profile,
         image=image,
         supported_profile=True,
         network_enabled=False,
@@ -128,15 +127,16 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Load the project's DAGs in a real Airflow image.")
     parser.add_argument("--image", help="use this local image instead of building one")
     arguments = parser.parse_args()
-    raw_profile = os.environ.get("CONFORMDAG_RUNTIME_PROFILE")
-    if raw_profile not in {profile.value for profile in AirflowProfile}:
-        print("CONFORMDAG_RUNTIME_PROFILE must be 3.3.0", file=sys.stderr)
-        return 2
-
-    profile = AirflowProfile(raw_profile)
     root = Path.cwd().resolve()
-    dockerfile = root / "runtime" / f"airflow-{profile.value}" / "Dockerfile"
-    image = arguments.image or f"conformdag-airflow-smoke:{profile.value}"
+    dockerfiles = {
+        path.parent.name.removeprefix("airflow-"): path for path in (root / "runtime").glob("airflow-*/Dockerfile")
+    }
+    profile = os.environ.get("CONFORMDAG_RUNTIME_PROFILE", "")
+    if profile not in dockerfiles:
+        print(f"CONFORMDAG_RUNTIME_PROFILE must be one of: {', '.join(sorted(dockerfiles))}", file=sys.stderr)
+        return 2
+    dockerfile = dockerfiles[profile]
+    image = arguments.image or f"conformdag-airflow-smoke:{profile}"
     runner = DockerRunner()
     try:
         runner.require_daemon()
@@ -150,10 +150,14 @@ def main() -> int:
                 repository = Path(temporary)
                 (repository / "dags").mkdir()
                 write(root, repository / "dags")
-                count = _load(runner, profile, image, repository, label)
-            print(f"{label}: {count} files load in Airflow {profile.value}")
+                count = _load(runner, image, repository, label)
+            print(f"{label}: {count} files load in Airflow {profile}")
         recording = subprocess.run(
-            [sys.executable, str(root / "scripts" / "airflow_values.py"), "--check"], check=False
+            [
+                *(sys.executable, str(root / "scripts" / "airflow_values.py")),
+                *("--check", "--airflow", profile, "--image", image),
+            ],
+            check=False,
         )
         if recording.returncode != 0:
             raise RuntimePhaseError("Airflow no longer sees the recorded setting values")
@@ -161,7 +165,7 @@ def main() -> int:
         print(f"runtime smoke test failed: {exc}", file=sys.stderr)
         return 1
 
-    print(f"Airflow {profile.value} runtime smoke test passed")
+    print(f"Airflow {profile} runtime smoke test passed")
     return 0
 
 

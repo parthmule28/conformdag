@@ -131,6 +131,9 @@ The Dockerfile explicitly upgrades `google-cloud-aiplatform`, `gitpython`, `lite
 from the Airflow base image after the image security scan (commit `9d8bdd6`; see
 `runtime/airflow-3.3.0/Dockerfile`). ConformDAG itself does not use these packages.
 
+The 3.4.1 image keeps every version of the official Airflow image and adds the updates of its Debian packages.
+It leaves out `pip` and the Java archive of Ray (`runtime/airflow-3.4.1/Dockerfile`). The table is about 3.3.0.
+
 | Package | Constraint | Role | License policy |
 |---|---|---|---|
 | `apache-airflow` | `==3.3.0` | Maintained runtime | Apache-2.0 |
