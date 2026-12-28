@@ -69,5 +69,5 @@ mise exec -- uv run pytest <file>::<test> -x --tb=short  # one test
 - `main` is protected: branch, open a PR, never force-push. Do not merge or approve your own PR.
 - Use Conventional Commits. Never commit credentials, private DAGs or provider responses. Which changes need a version bump: [CONTRIBUTING.md](CONTRIBUTING.md).
 - Pushing a `v*` tag publishes to PyPI and GHCR: only when asked. Checklist: [docs/release.md](docs/release.md).
-- Before tagging: set `reviewed_release` in `src/conformdag/runtime/profiles.py` to the tag, and add the tag to the `pypi` environment's deployment policy with `type: tag`. A GitHub deployment policy added before the tag exists is otherwise stored as a branch policy and blocks publishing.
+- Before tagging: set `reviewed_release` in `src/conformdag/runtime/profiles.py` to the tag (the release only checks this; [how to update the Airflow image](docs/release.md#airflow-runtime-image)), and add the tag to the `pypi` environment's deployment policy with `type: tag`. A GitHub deployment policy added before the tag exists is otherwise stored as a branch policy and blocks publishing.
 - Image tags are the full ref name (`v1.0.0-beta.1`, not `1.0.0`). A new GHCR package starts private: make it public after its first publish.

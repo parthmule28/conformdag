@@ -39,6 +39,7 @@ _INVENTORY_INPUTS = (
     ".github/workflows/stress.yml",
     ".github/workflows/action-selftest.yml",
     ".github/workflows/release.yml",
+    ".github/workflows/runtime-image.yml",
     "action.yml",
     "runtime/airflow-3.3.0/constraints.txt",
     "runtime/airflow-3.3.0/Dockerfile",
@@ -488,7 +489,7 @@ def test_required_ci_jobs_remain_pull_request_checks() -> None:
 
 
 def test_ci_workflow_jobs_have_timeouts_and_do_not_persist_checkout_credentials() -> None:
-    for workflow_name in ("ci.yml", "stress.yml", "action-selftest.yml", "release.yml"):
+    for workflow_name in ("ci.yml", "stress.yml", "action-selftest.yml", "release.yml", "runtime-image.yml"):
         workflow = cast(
             dict[str, object],
             YAML(typ="safe").load(  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]

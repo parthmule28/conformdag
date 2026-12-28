@@ -94,17 +94,31 @@ wheel, runs `init`, `scan` and `fix` with it, and initializes SQLite migrations.
 
 ### Container images
 
-The workflow builds each image once. It tests and scans that build, keeps it as a workflow
-artifact, and `scripts/publish_image.sh` pushes the same archive with its SBOM and provenance.
+Each image is built once. Its workflow tests and scans that build, keeps it as a workflow artifact, and `scripts/publish_image.sh` pushes the same archive with its SBOM and provenance.
 The script fails when the digest in the registry differs from the digest of the archive.
 
 - The platform image gets the release tag. A full release such as `v1.2.3` also moves `latest`.
   A pre-release does not.
-- The runtime image gets the release tag only.
 - With each version change, update the default image tag in `deploy/docker-compose.yml`.
   A test compares it with the package version.
 - The images are published as soon as their scan passes. Only the PyPI upload waits for an approval.
 - The archives are kept for 5 days. To repeat a failed publication later than that, run all jobs again.
+
+### Airflow runtime image
+
+A release does not build the Airflow runtime image. `scan --runtime` uses the published image whose
+digest is in `src/conformdag/runtime/profiles.py`, so an image built by a release could only serve a
+later one. To update the image:
+
+1. Change `runtime/airflow-3.3.0/` and merge.
+2. Run the workflow `Airflow runtime image` on `main`. It builds, tests and scans the image, and
+   publishes it with the tag `build-<run number>`. It stops when the scan finds a high or critical
+   vulnerability that has a fix.
+3. Put the published digest into `profiles.py`, with the release that will use it as `reviewed_release`.
+
+Before each release, set `reviewed_release` to the new tag, even when the image stays the same. The
+first job of the release compares them. Look at what a scan of the pinned image finds now, and name
+known vulnerabilities in the release notes.
 
 ### Platform migration 0004 deployment note
 

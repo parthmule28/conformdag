@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# publish_image.sh <OCI archive> <repository> <release tag> [--latest]
+# publish_image.sh <OCI archive> <repository> <tag> [--latest]
 # Push an image that is already built, with its SBOM and provenance, without changing its digest.
 # With --latest, a full release such as v1.2.3 moves the tag "latest" too. A pre-release never does.
 set -euo pipefail

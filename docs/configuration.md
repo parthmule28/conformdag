@@ -100,7 +100,7 @@ settings unless a row says that a task passes the value to a CLI flag.
 | Name | Where read or used | Default | Required when | Secret? |
 | --- | --- | --- | --- | --- |
 | `CONFORMDAG_IMAGE` | `mise run image-scan` passes it to Docker Scout | Unset | Required when running `mise run image-scan` | No |
-| `CONFORMDAG_RELEASE_REF` | Release workflow passes it to `scripts/verify_runtime_release.py` | Set by CI from the release ref | Required in the release verification job | No |
+| `CONFORMDAG_RELEASE_REF` | Release workflow passes it to `scripts/verify_runtime_release.py` | Set by CI from the release ref | Required in the first release job | No |
 | `CONFORMDAG_RUNTIME_PROFILE` | `scripts/runtime_smoke.py`; CI also sets it for runtime jobs | Unset | Required by `mise run test:runtime-smoke`; currently the supported value is `3.3.0` | No |
 | `CONFORMDAG_RUN_SEMANTIC_SMOKE` | GitHub Actions condition for the opt-in semantic smoke job | Unset, which leaves the job disabled | Set to `true` to run that job | No |
 | `CONFORMDAG_SEMANTIC_BASE_URL` | `mise run scan:semantic-example` passes it as `--semantic-base-url`; CI supplies it to the same task | Unset | Required when running that task | Can contain credentials |
