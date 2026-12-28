@@ -1,6 +1,7 @@
 # ConformDAG user guide
 
-This guide describes `main`. `1.0.0b1` on PyPI is older; differences are marked with "after `1.0.0b1`".
+This guide describes `1.0.0b2`. "After `1.0.0b1`" marks what is different from that release; [compatibility](compatibility.md) says
+what to do when you upgrade.
 
 ## Installation and setup
 
@@ -8,7 +9,7 @@ Run the pinned public beta without installing it globally:
 
 ```bash
 mise use python@3.12 uv@0.12.0
-mise exec -- uvx --from conformdag==1.0.0b1 conformdag version
+mise exec -- uvx --from conformdag==1.0.0b2 conformdag version
 ```
 
 Contributors working from a checkout use the locked development environment:
@@ -22,7 +23,7 @@ mise exec -- uv run conformdag version
 Initialize ConformDAG metadata in an Airflow repository:
 
 ```bash
-mise exec -- uvx --from conformdag==1.0.0b1 conformdag init
+mise exec -- uvx --from conformdag==1.0.0b2 conformdag init
 ```
 
 This creates `conformdag.yaml`, an empty policy pack in `policies/pack.yaml`, a standards document,
@@ -74,12 +75,12 @@ deployed with Docker Compose and persistent storage; see the
 ## Policy-pack review
 
 ```bash
-mise exec -- uvx --from conformdag==1.0.0b1 conformdag validate-policies --path policies/pack.yaml
-mise exec -- uvx --from conformdag==1.0.0b1 conformdag list-policies --path policies/pack.yaml
-mise exec -- uvx --from conformdag==1.0.0b1 conformdag policy show AIR-DET-001 --path policies/pack.yaml
-mise exec -- uvx --from conformdag==1.0.0b1 conformdag policy review AIR-DET-001 --path policies/pack.yaml
-mise exec -- uvx --from conformdag==1.0.0b1 conformdag policy explain AIR-DET-001 --path policies/pack.yaml
-mise exec -- uvx --from conformdag==1.0.0b1 conformdag policy reference all
+mise exec -- uvx --from conformdag==1.0.0b2 conformdag validate-policies --path policies/pack.yaml
+mise exec -- uvx --from conformdag==1.0.0b2 conformdag list-policies --path policies/pack.yaml
+mise exec -- uvx --from conformdag==1.0.0b2 conformdag policy show AIR-DET-001 --path policies/pack.yaml
+mise exec -- uvx --from conformdag==1.0.0b2 conformdag policy review AIR-DET-001 --path policies/pack.yaml
+mise exec -- uvx --from conformdag==1.0.0b2 conformdag policy explain AIR-DET-001 --path policies/pack.yaml
+mise exec -- uvx --from conformdag==1.0.0b2 conformdag policy reference all
 ```
 
 `show` is a concise human summary. `review` adds provenance, configuration,
@@ -93,9 +94,9 @@ It checks DAG safety (timeouts, retries, and module-scope I/O) without
 organization-specific owner or tag rules:
 
 ```bash
-mise exec -- uvx --from conformdag==1.0.0b1 conformdag validate-policies --path community
-mise exec -- uvx --from conformdag==1.0.0b1 conformdag list-policies --path community
-mise exec -- uvx --from conformdag==1.0.0b1 conformdag scan \
+mise exec -- uvx --from conformdag==1.0.0b2 conformdag validate-policies --path community
+mise exec -- uvx --from conformdag==1.0.0b2 conformdag list-policies --path community
+mise exec -- uvx --from conformdag==1.0.0b2 conformdag scan \
   --path /path/to/airflow-repo \
   --policy-pack community \
   --format terminal
@@ -147,21 +148,20 @@ A scan imports repository Python only in runtime analysis, and contacts a provid
 only in semantic review. Both are off unless the command asks for them:
 
 ```bash
-mise exec -- uvx --from conformdag==1.0.0b1 conformdag scan \
+mise exec -- uvx --from conformdag==1.0.0b2 conformdag scan \
   --path . --policy-pack policies/pack.yaml
 ```
 
 JSON is the canonical machine-readable output. Other projections are:
 
 ```bash
-mise exec -- uvx --from conformdag==1.0.0b1 conformdag scan --path . --format terminal
-mise exec -- uvx --from conformdag==1.0.0b1 conformdag scan --path . --format sarif --output report.sarif
-mise exec -- uvx --from conformdag==1.0.0b1 conformdag scan --path . --format html --output report.html
+mise exec -- uvx --from conformdag==1.0.0b2 conformdag scan --path . --format terminal
+mise exec -- uvx --from conformdag==1.0.0b2 conformdag scan --path . --format sarif --output report.sarif
+mise exec -- uvx --from conformdag==1.0.0b2 conformdag scan --path . --format html --output report.html
 ```
 
-The terminal command above uses `1.0.0b1`, which prints scan metadata but not individual
-findings. After `1.0.0b1`, terminal output lists up to 50 unsuppressed `ERROR`, `FAIL` and
-`NEEDS_REVIEW` findings, grouped by file. `[BLOCKING]` marks findings that would block a scan
+After `1.0.0b1`, terminal output lists up to 50 unsuppressed `ERROR`, `FAIL` and `NEEDS_REVIEW`
+findings, grouped by file. `[BLOCKING]` marks findings that would block a scan
 without a quality gate, and those findings take priority when the list is limited. A configured
 gate can change the overall scan outcome. If any findings are omitted, use `--format json` to
 see all of them. The final status counts include suppressed findings, whose details are not listed.
@@ -257,13 +257,13 @@ rule `no-new-findings`. The community pack has no gates.
 re-scanning an isolated patched copy, and writes nothing unless `--apply` is passed:
 
 ```bash
-mise exec -- uvx --from conformdag==1.0.0b1 conformdag fix --path .
+mise exec -- uvx --from conformdag==1.0.0b2 conformdag fix --path .
 ```
 
 Pass the `--policy-pack` that you scan with, for example `--policy-pack community`.
 
 **Do not use `--apply` with `1.0.0b1`.** It can write DAG files that Airflow cannot load. The
-[README](../README.md#quick-start) says what to check if you ran it. This section describes `main`.
+[README](../README.md#quick-start) says what to check if you ran it.
 
 Dry run prints a unified diff identical to what `--apply` would write, in each file's own
 encoding, so `git apply` of the verified diffs writes the same bytes. Proposed-only diffs
@@ -363,7 +363,7 @@ Inject the key into only the child process. With Infisical, for example:
 
 ```bash
 infisical run --env=dev --path=/ -- \
-  mise exec -- uvx --from conformdag==1.0.0b1 conformdag scan \
+  mise exec -- uvx --from conformdag==1.0.0b2 conformdag scan \
   --path . \
   --semantic \
   --semantic-base-url https://openrouter.ai/api/v1 \
@@ -389,7 +389,7 @@ constrained Docker container after validating a host manifest. Supported profile
 a non-root user, dropped capabilities, `no-new-privileges`, and bounded resources:
 
 ```bash
-mise exec -- uvx --from conformdag==1.0.0b1 conformdag scan --path . --runtime 3.3.0
+mise exec -- uvx --from conformdag==1.0.0b2 conformdag scan --path . --runtime 3.3.0
 ```
 
 The profile image is pulled and resolved to an immutable digest before execution. Airflow
@@ -421,7 +421,7 @@ mise run privacy
 Save deterministic benchmark evidence with:
 
 ```bash
-mise exec -- uvx --from conformdag==1.0.0b1 conformdag benchmark benchmarks/synthetic \
+mise exec -- uvx --from conformdag==1.0.0b2 conformdag benchmark benchmarks/synthetic \
   --policy-pack policies/pack.yaml \
   --output .conformdag/benchmark-report.json \
   --technical-report .conformdag/benchmark-report.md
@@ -463,8 +463,8 @@ The commit holds what `git add` would store for each fixed file, so line end set
 `.gitattributes` and filters apply. A fixed file with uncommitted edits is refused.
 
 ```bash
-mise exec -- uvx --from conformdag==1.0.0b1 conformdag agent run --path .
-mise exec -- uvx --from conformdag==1.0.0b1 conformdag agent run --path . --open-pr
+mise exec -- uvx --from conformdag==1.0.0b2 conformdag agent run --path .
+mise exec -- uvx --from conformdag==1.0.0b2 conformdag agent run --path . --open-pr
 ```
 
 Safety properties: every mechanical patch comes from the deterministic codemod

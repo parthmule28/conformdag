@@ -41,7 +41,7 @@ docker compose -f deploy/docker-compose.yml up -d
 The Compose file runs the image of the release it belongs to. To run another release, set its tag:
 
 ```bash
-export CONFORMDAG_IMAGE_TAG="v1.0.0-beta.1"
+export CONFORMDAG_IMAGE_TAG="v1.0.0-beta.2"
 ```
 
 The tag `latest` moves only with a full release, never with a beta or a release candidate.

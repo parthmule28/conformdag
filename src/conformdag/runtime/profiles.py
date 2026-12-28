@@ -36,7 +36,7 @@ RUNTIME_PROFILES: dict[AirflowProfile, RuntimeProfile] = {
             "apache-airflow-providers-http": "6.0.4",
             "apache-airflow-providers-google": "22.2.2",
         },
-        reviewed_release="v1.0.0-beta.1",
+        reviewed_release="v1.0.0-beta.2",
     ),
 }
 

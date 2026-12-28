@@ -65,13 +65,13 @@ Requires Python 3.12 (with [mise](https://mise.jdx.dev/) managing Python and uv)
 
 ```bash
 mise use python@3.12 uv@0.12.0
-uvx --from conformdag==1.0.0b1 conformdag version
+uvx --from conformdag==1.0.0b2 conformdag version
 ```
 
 Scan any Airflow repository with the bundled **community** pack — no setup:
 
 ```bash
-uvx --from conformdag==1.0.0b1 conformdag scan \
+uvx --from conformdag==1.0.0b2 conformdag scan \
   --path /path/to/airflow \
   --policy-pack community \
   --format terminal
@@ -79,10 +79,8 @@ uvx --from conformdag==1.0.0b1 conformdag scan \
 
 `--path` is the folder that holds `dags/`, not `dags/` itself.
 
-The command above uses `1.0.0b1`, which prints the scan summary but not individual findings.
-After `1.0.0b1`, terminal output lists up to 50 unsuppressed `ERROR`, `FAIL` and
-`NEEDS_REVIEW` findings by file, prioritizes blocking findings when limited, and ends with
-counts by status. Suppressed findings are counted but not listed. For a copy of
+The output lists up to 50 unsuppressed `ERROR`, `FAIL` and `NEEDS_REVIEW` findings by file,
+prioritizes blocking findings when limited, and ends with counts by status. Suppressed findings are counted but not listed. For a copy of
 `examples/sample-repository` with its task timeout set to two days, the output is:
 
 ```text
@@ -99,15 +97,14 @@ Status counts (all findings, including suppressed): ERROR=0 FAIL=1 NEEDS_REVIEW=
 Fix findings — a dry run prints the diff and changes nothing:
 
 ```bash
-uvx --from conformdag==1.0.0b1 conformdag fix --path /path/to/airflow --policy-pack community
+uvx --from conformdag==1.0.0b2 conformdag fix --path /path/to/airflow --policy-pack community
 ```
 
-> **Do not use `fix --apply` in `1.0.0b1`.** It can write DAG files that Airflow
-> cannot load, for example with the owner as an argument of `DAG()`, and it can
-> set a wrong timeout. `agent run` puts the same fixes into its pull requests.
-> The next beta will have the correction, which is on `main` already. If you ran
-> it, check that your DAGs load, and look at each changed `owner` and
-> `execution_timeout`.
+> **If you ran `fix --apply` or `agent run` with `1.0.0b1`,** check that your DAGs
+> load, and look at each changed `owner` and `execution_timeout`. That version can
+> write DAG files that Airflow cannot load, for example with the owner as an
+> argument of `DAG()`, and it can set a wrong timeout. `1.0.0b2` corrects both.
+> See [what changed](docs/compatibility.md) before you upgrade.
 
 ### Agentic pull requests
 
@@ -120,7 +117,7 @@ export CONFORMDAG_AGENT_MODEL="your-model"
 export CONFORMDAG_MODEL_API_KEY="..."
 export CONFORMDAG_GITHUB_TOKEN="..."
 export CONFORMDAG_GITHUB_REPO="owner/repo"
-uvx --from conformdag==1.0.0b1 conformdag agent run --path . --open-pr
+uvx --from conformdag==1.0.0b2 conformdag agent run --path . --open-pr
 ```
 
 Safety model: deterministic triage and generation, strict verifier verdicts
@@ -130,7 +127,7 @@ Details in the [user guide](docs/user-guide.md#agentic-fix-loop).
 ### CI enforcement
 
 ```yaml
-- uses: parthmule28/conformdag@v1.0.0-beta.1
+- uses: parthmule28/conformdag@v1.0.0-beta.2
   with:
     policy-pack: community   # a path, or a git URL pulled with pack pull
 ```
@@ -153,9 +150,9 @@ pack in git: stable policy IDs with provenance, versioned contracts, expiring
 exceptions, and a central policy repo consumed by DAG repositories.
 
 ```bash
-uvx --from conformdag==1.0.0b1 conformdag init
-uvx --from conformdag==1.0.0b1 conformdag validate-policies --path policies/pack.yaml
-uvx --from conformdag==1.0.0b1 conformdag pack pull <your-pack-git-url>
+uvx --from conformdag==1.0.0b2 conformdag init
+uvx --from conformdag==1.0.0b2 conformdag validate-policies --path policies/pack.yaml
+uvx --from conformdag==1.0.0b2 conformdag pack pull <your-pack-git-url>
 ```
 
 ## Honest limitations
