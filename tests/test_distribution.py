@@ -656,6 +656,18 @@ def test_runtime_dockerfile_excludes_overridden_airflow_constraints() -> None:
     ) in dockerfile
 
 
+def test_the_image_scan_accepts_only_the_public_test_keys_of_python_ldap() -> None:
+    config = cast("dict[str, Any]", YAML(typ="safe").load(Path("trivy-secret.yaml")))  # pyright: ignore[reportUnknownMemberType]
+
+    assert list(config) == ["allow-rules"]
+    (rule,) = config["allow-rules"]
+    assert set(rule) == {"id", "description", "path"}
+    keys = "/home/airflow/.local/lib/python3.12/site-packages/slapdtest/certs"
+    assert re.search(rule["path"], f"{keys}/server.key")
+    assert not re.search(rule["path"], f"{keys}/other.key")
+    assert not re.search(rule["path"], "/home/airflow/.ssh/client.key")
+
+
 def test_release_workflow_uses_reviewed_sha_pins() -> None:
     uses = [
         line.split("uses:", 1)[1].strip().split(" #", 1)[0]

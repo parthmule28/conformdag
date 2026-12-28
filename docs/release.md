@@ -130,11 +130,14 @@ A release does not build the Airflow runtime image. `scan --runtime` uses the pu
 digest is in `src/conformdag/runtime/profiles.py`, so an image built by a release could only serve a
 later one. To update the image:
 
-1. Change `runtime/airflow-3.3.0/` and merge.
+1. Change `runtime/airflow-3.4.1/` and merge.
 2. Run the workflow `Airflow runtime image` on `main`. It builds, tests and scans the image, and
    publishes it with the tag `build-<run number>`. It stops when the scan finds a high or critical
    vulnerability that has a fix.
 3. Put the published digest into `profiles.py`, with the release that will use it as `reviewed_release`.
+
+The workflow does not build Airflow 3.3.0 any more: that image does not pass the scan. CI still builds it
+to test it, and `profiles.py` names the last published one.
 
 Before each release, set `reviewed_release` to the new tag, even when the image stays the same. The
 first job of the release compares them. Look at what a scan of the pinned image finds now, and name

@@ -1,10 +1,11 @@
 """Record what Airflow sees in the setting shapes, or compare a new run with the recording.
 
-Usage: python scripts/airflow_values.py [--check] [--image IMAGE]
+Usage: python scripts/airflow_values.py [--check] [--airflow VERSION] [--image IMAGE]
 
 The shapes are DAG files under tests/fixtures/airflow_values/shapes. They end in ``.py.txt`` so that
 the Python tools leave them as written. This script runs itself inside the Airflow image to load them,
 with no network and a read-only file system. Without ``--check`` it rewrites recording.json.
+Every supported Airflow version has to see the same values, so all are compared with one recording.
 """
 
 from __future__ import annotations
@@ -25,14 +26,15 @@ ROOT: Final = Path(__file__).resolve().parent.parent
 FIXTURES: Final = ROOT / "tests" / "fixtures" / "airflow_values"
 SHAPES: Final = FIXTURES / "shapes"
 RECORDING: Final = FIXTURES / "recording.json"
-DOCKERFILE: Final = ROOT / "runtime" / "airflow-3.3.0" / "Dockerfile"
+RECORDED_VERSION: Final = "3.3.0"
 
 
-def base_image() -> str:
+def base_image(airflow_version: str = RECORDED_VERSION) -> str:
     """Return the pinned Airflow image that the runtime image is built from."""
-    match = re.search(r"^FROM (\S+)$", DOCKERFILE.read_text(encoding="utf-8"), re.MULTILINE)
+    dockerfile = ROOT / "runtime" / f"airflow-{airflow_version}" / "Dockerfile"
+    match = re.search(r"^FROM (\S+)$", dockerfile.read_text(encoding="utf-8"), re.MULTILINE)
     if match is None:
-        raise ValueError(f"no FROM line in {DOCKERFILE}")
+        raise ValueError(f"no FROM line in {dockerfile}")
     return match.group(1)
 
 
@@ -175,22 +177,26 @@ def _inside(directory: Path) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="compare with the recording instead of writing it")
-    parser.add_argument("--image", help="Airflow image to load the shapes in")
+    parser.add_argument("--airflow", default=RECORDED_VERSION, help="Airflow version the image has to have")
+    parser.add_argument("--image", help="Airflow image to load the shapes in, instead of the pinned base image")
     parser.add_argument("--inside", type=Path, help=argparse.SUPPRESS)
     arguments = parser.parse_args()
     if arguments.inside is not None:
         return _inside(arguments.inside)
 
-    seen = record(arguments.image or base_image())
+    seen = record(arguments.image or base_image(arguments.airflow))
+    if seen["airflow_version"] != arguments.airflow:
+        print(f"the image has Airflow {seen['airflow_version']}, not {arguments.airflow}", file=sys.stderr)
+        return 1
     if not arguments.check:
         RECORDING.write_text(json.dumps(seen, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(f"recorded {len(seen['shapes'])} shapes in {RECORDING.relative_to(ROOT)}")
         return 0
-    changed = differences(json.loads(RECORDING.read_text(encoding="utf-8")), seen)
+    changed = differences(json.loads(RECORDING.read_text(encoding="utf-8"))["shapes"], seen["shapes"])
     if changed:
         print(*changed, sep="\n", file=sys.stderr)
         return 1
-    print(f"Airflow sees the {len(seen['shapes'])} shapes as recorded")
+    print(f"Airflow {arguments.airflow} sees the {len(seen['shapes'])} shapes as recorded")
     return 0
 
 
