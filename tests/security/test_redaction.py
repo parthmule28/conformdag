@@ -4,7 +4,12 @@ import time
 
 import pytest
 
-from conformdag.security.redaction import credential_name_like, redact_credentials, redact_evidence
+from conformdag.security.redaction import (
+    CREDENTIAL_NAME_MARKERS,
+    credential_name_like,
+    redact_credentials,
+    redact_evidence,
+)
 
 
 @pytest.mark.parametrize(
@@ -224,3 +229,13 @@ def test_a_value_is_redacted_in_every_form_a_dag_file_gives_it(text: str) -> Non
     assert "[REDACTED]" in redacted
     assert redacted.count("\n") == text.count("\n") or "\\\n{" in text or "word\n" in text
     assert redact_credentials(redacted) == redacted
+
+
+@pytest.mark.parametrize("marker", CREDENTIAL_NAME_MARKERS)
+def test_every_marker_makes_a_credential_name(marker: str) -> None:
+    first, *rest = marker.split("_")
+    camel = first.capitalize() + "".join(part.capitalize() for part in rest)
+
+    for name in (marker, marker.upper(), f"my{camel}", f"db-{marker}-2", f"service.{marker}"):
+        assert credential_name_like(name), name
+    assert not credential_name_like(f"x{marker}")

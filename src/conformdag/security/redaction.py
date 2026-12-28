@@ -64,6 +64,8 @@ _URI_AUTHORITY_PATTERN = re.compile(CREDENTIAL_PATTERNS[2])
 _SIMPLE_CREDENTIAL_MARKERS: frozenset[str] = frozenset(
     marker for marker in CREDENTIAL_NAME_MARKERS if marker != "api_key"
 )
+# Every credential name contains the first word of a marker. Most words do not, and need no closer look.
+_MARKER_START_PATTERN = re.compile("|".join(marker.split("_")[0] for marker in CREDENTIAL_NAME_MARKERS), re.IGNORECASE)
 
 
 def _identifier_components(name: str) -> list[str]:
@@ -74,6 +76,8 @@ def _identifier_components(name: str) -> list[str]:
 
 def credential_name_like(name: str) -> bool:
     """Return whether an identifier contains a credential-holder component."""
+    if _MARKER_START_PATTERN.search(name) is None:
+        return False
     components = _identifier_components(name)
     if any(component in _SIMPLE_CREDENTIAL_MARKERS for component in components):
         return True
