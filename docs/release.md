@@ -92,6 +92,20 @@ configuration and migrations, and the license, and nothing from outside the pack
 rebuilds a wheel from the sdist and compares its file list, then imports the installed
 wheel, runs `init`, `scan` and `fix` with it, and initializes SQLite migrations.
 
+### Container images
+
+The workflow builds each image once. It tests and scans that build, keeps it as a workflow
+artifact, and `scripts/publish_image.sh` pushes the same archive with its SBOM and provenance.
+The script fails when the digest in the registry differs from the digest of the archive.
+
+- The platform image gets the release tag. A full release such as `v1.2.3` also moves `latest`.
+  A pre-release does not.
+- The runtime image gets the release tag only.
+- With each version change, update the default image tag in `deploy/docker-compose.yml`.
+  A test compares it with the package version.
+- The images are published as soon as their scan passes. Only the PyPI upload waits for an approval.
+- The archives are kept for 5 days. To repeat a failed publication later than that, run all jobs again.
+
 ### Platform migration 0004 deployment note
 
 Deployments upgrading a pre-0004 platform database must allow migration 0004

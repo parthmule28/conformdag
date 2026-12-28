@@ -485,7 +485,7 @@ def test_required_ci_jobs_remain_pull_request_checks() -> None:
 
 
 def test_ci_workflow_jobs_have_timeouts_and_do_not_persist_checkout_credentials() -> None:
-    for workflow_name in ("ci.yml", "stress.yml", "action-selftest.yml"):
+    for workflow_name in ("ci.yml", "stress.yml", "action-selftest.yml", "release.yml"):
         workflow = cast(
             dict[str, object],
             YAML(typ="safe").load(  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
