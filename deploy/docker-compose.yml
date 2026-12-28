@@ -1,6 +1,6 @@
 services:
   api:
-    image: ghcr.io/parthmule28/conformdag:${CONFORMDAG_IMAGE_TAG:-v1.0.0-beta.1}
+    image: ghcr.io/parthmule28/conformdag:${CONFORMDAG_IMAGE_TAG:-v1.0.0-beta.2}
     command: ["serve", "--host", "0.0.0.0", "--port", "8642"]
     read_only: true
     cap_drop: ["ALL"]
@@ -37,7 +37,7 @@ services:
     restart: unless-stopped
 
   worker:
-    image: ghcr.io/parthmule28/conformdag:${CONFORMDAG_IMAGE_TAG:-v1.0.0-beta.1}
+    image: ghcr.io/parthmule28/conformdag:${CONFORMDAG_IMAGE_TAG:-v1.0.0-beta.2}
     command: ["worker"]
     read_only: true
     cap_drop: ["ALL"]

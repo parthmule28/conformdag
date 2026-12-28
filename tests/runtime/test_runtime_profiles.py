@@ -43,7 +43,7 @@ def test_profile_owner_keeps_the_frozen_metadata() -> None:
         "ghcr.io/parthmule28/conformdag/airflow-3.3.0@"
         "sha256:7d61c78df9dda06265997793d8ee3a38e03245073c937d0e5fca1c2835ed350b"
     )
-    assert profile.reviewed_release == "v1.0.0-beta.1"
+    assert profile.reviewed_release == "v1.0.0-beta.2"
     assert profile.provider_versions == {
         "apache-airflow-providers-standard": "1.15.0",
         "apache-airflow-providers-postgres": "6.8.0",

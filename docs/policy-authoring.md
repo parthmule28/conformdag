@@ -6,11 +6,11 @@ stops the scan until someone reviews the policy.
 
 ## Commands
 
-`policy new` and `policy hash` are not in `1.0.0b1`. Run ConformDAG from a source checkout, in
-the root of the repository that holds your pack:
+`policy new` and `policy hash` need `1.0.0b2` or later. Work in the root of the repository that holds
+your pack:
 
 ```bash
-conformdag() { uv run --project /path/to/conformdag conformdag "$@"; }
+conformdag() { uvx --from conformdag==1.0.0b2 conformdag "$@"; }
 conformdag init
 ```
 

@@ -50,7 +50,7 @@ PINNED_PROVIDERS = {
     "apache-airflow-providers-http": "6.0.4",
     "apache-airflow-providers-google": "22.2.2",
 }
-REVIEWED_RELEASE = "v1.0.0-beta.1"
+REVIEWED_RELEASE = "v1.0.0-beta.2"
 CUSTOM_IMAGE = "registry.example/airflow@sha256:" + "a" * 64
 
 RUNTIME_WILDCARD = [

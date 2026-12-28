@@ -1,5 +1,21 @@
 # Beta release checklist
 
+## 1.0.0b2 release checklist
+
+1.0.0b2 replaces 1.0.0b1. The tag `v1.0.0-beta.2` on `main` publishes the Python package and the platform image. The
+Airflow runtime image does not change.
+
+- [x] Rehearse the release without publishing: [release rehearsal](consolidation/release-rehearsal.md).
+- [x] Review the pinned Airflow 3.3.0 image for this release. It is the one of 1.0.0b1 and has known vulnerabilities, which
+  the release notes name. It runs without network, read-only and without capabilities.
+- [ ] Allow the tag `v1.0.0-beta.2` in the `pypi` environment, with `type=tag`, before pushing it.
+- [ ] Push the tag, and check every job of the release run.
+- [ ] Install from PyPI: `uvx --from conformdag==1.0.0b2 conformdag version` returns `1.0.0b2`.
+- [ ] Check that `ghcr.io/parthmule28/conformdag:v1.0.0-beta.2` can be pulled without an account, and that `latest` did not
+  move.
+- [ ] Publish the GitHub release as a pre-release.
+- [ ] Yank 1.0.0b1 on PyPI: its `fix --apply` can write DAG files that Airflow cannot load.
+
 ## 1.0.0b1 release checklist
 
 The 1.0.0b1 soak release ships the v1 agentic platform (ADR 0003): fix engine,

@@ -16,7 +16,7 @@ def _read(relative_path: str) -> str:
 
 
 def test_package_version_is_defined() -> None:
-    assert __version__ == "1.0.0b1"
+    assert __version__ == "1.0.0b2"
 
 
 def test_mise_toml_defines_the_demo_task() -> None:
