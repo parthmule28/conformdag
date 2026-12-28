@@ -274,6 +274,15 @@ that cannot be checked, or exclude it with `scan.exclude` in `conformdag.yaml`. 
 GitHub Action stops after exit 3 and does not upload, as before. See
 [what a scan could not check](user-guide.md#what-a-scan-could-not-check).
 
+### Scans that check nothing
+
+After `1.0.0b2`, a scan that finds no Python file is incomplete: `scan`, `fix` and `agent run` exit
+with `3`, and a scan in the platform fails. Up to `1.0.0b2` it counted as a pass. If a repository has
+its DAGs elsewhere, set `scan.include` in `conformdag.yaml`. A CI job for a repository without DAGs
+has to skip the scan or accept exit code `3`.
+
+A scan that checks no policy still exits with `0`, and now reports `NO_POLICIES_CHECKED`.
+
 ### Incomplete fix and agent runs
 
 After `1.0.0b1`, `fix` and `agent run` exit with `3` when the scan is incomplete. Verified patches

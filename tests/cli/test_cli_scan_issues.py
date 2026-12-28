@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 
@@ -191,7 +192,7 @@ def test_control_characters_from_the_repository_are_printed_escaped(
 
 
 @pytest.mark.parametrize("scanned", [".", "dags"])
-def test_a_scan_that_finds_no_file_says_where_it_looked(tmp_path: Path, scanned: str) -> None:
+def test_a_scan_that_finds_no_file_is_incomplete_and_says_where_it_looked(tmp_path: Path, scanned: str) -> None:
     (tmp_path / "dags").mkdir()
     (tmp_path / "dags" / "a.py").write_text("value = 1\n", encoding="utf-8")
 
@@ -199,6 +200,64 @@ def test_a_scan_that_finds_no_file_says_where_it_looked(tmp_path: Path, scanned:
         app, ["scan", "--path", str(tmp_path / scanned), "--policy-pack", "community", "--format", "terminal"]
     )
 
-    assert result.exit_code == 0
+    assert result.exit_code == (3 if scanned == "dags" else 0)
     assert ("[NO_SOURCE_FILES]" in result.stdout) is (scanned == "dags")
     assert ("below the scanned path: dags/**/*.py" in result.stdout) is (scanned == "dags")
+
+
+def test_a_scan_whose_only_file_was_left_out_is_incomplete(tmp_path: Path) -> None:
+    (tmp_path / "dags").mkdir()
+    (tmp_path / "elsewhere.py").write_text("value = 1\n", encoding="utf-8")
+    (tmp_path / "dags" / "a.py").symlink_to(tmp_path / "elsewhere.py")
+
+    result = CliRunner().invoke(app, ["scan", "--path", str(tmp_path), "--policy-pack", "community"])
+
+    issues = json.loads(result.stdout)["issues"]
+    assert result.exit_code == 3
+    assert {issue["code"]: issue["fatal"] for issue in issues}["NO_SOURCE_FILES"] is True
+    assert [issue["code"] for issue in issues if not issue["fatal"]], "the skipped link is reported too"
+
+
+@pytest.mark.parametrize("command", ["fix", "agent"])
+def test_fix_and_agent_do_not_pass_without_a_file(tmp_path: Path, command: str) -> None:
+    arguments = ["agent", "run", "--no-verifier"] if command == "agent" else ["fix", "--policy-pack", "community"]
+    if command == "agent":
+        assert CliRunner().invoke(app, ["init", "--path", str(tmp_path)]).exit_code == 0
+
+    result = CliRunner().invoke(app, [*arguments, "--path", str(tmp_path)])
+
+    assert result.exit_code == 3, result.output
+
+
+def test_a_scan_with_the_empty_pack_of_a_new_project_warns_and_passes(tmp_path: Path) -> None:
+    assert CliRunner().invoke(app, ["init", "--path", str(tmp_path)]).exit_code == 0
+    (tmp_path / "dags").mkdir(exist_ok=True)
+    (tmp_path / "dags" / "a.py").write_text("value = 1\n", encoding="utf-8")
+
+    empty = CliRunner().invoke(app, ["scan", "--path", str(tmp_path), "--format", "terminal"])
+    community = CliRunner().invoke(app, ["scan", "--path", str(tmp_path), "--policy-pack", "community"])
+
+    assert empty.exit_code == 0
+    assert "[NO_POLICIES_CHECKED] no policy was checked, because the policy pack" in empty.stdout
+    assert "NO_POLICIES_CHECKED" not in community.stdout
+
+
+def test_a_pack_whose_policies_are_all_left_out_warns(tmp_path: Path) -> None:
+    pack = Path("policies/pack.yaml").read_text(encoding="utf-8").replace("status: ACTIVE", "status: DRAFT")
+    (tmp_path / "policies").mkdir()
+    (tmp_path / "policies" / "pack.yaml").write_text(pack, encoding="utf-8")
+    shutil.copytree("standards", tmp_path / "standards")
+    (tmp_path / "dags").mkdir()
+    (tmp_path / "dags" / "a.py").write_text("value = 1\n", encoding="utf-8")
+
+    result = CliRunner().invoke(
+        app, ["scan", "--path", str(tmp_path), "--policy-pack", str(tmp_path / "policies" / "pack.yaml")]
+    )
+
+    report = json.loads(result.stdout)
+    assert result.exit_code == 0
+    assert report["policies_evaluated"] == []
+    assert [issue["message"] for issue in report["issues"] if issue["code"] == "NO_POLICIES_CHECKED"] == [
+        f"none of the {len(report['policies_skipped'])} policies in the policy pack {report['run']['policy_pack_id']} "
+        "was checked; see policies_skipped"
+    ]
