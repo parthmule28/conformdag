@@ -149,6 +149,22 @@ def _app(root: Path, monkeypatch: pytest.MonkeyPatch, *allowed_hosts: str) -> Fa
     return create_app(initialize_session_factory(dsn), settings)
 
 
+def test_dashboard_deep_links_fall_back_without_masking_missing_assets_or_api(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = as_httpx(TestClient(_app(tmp_path, monkeypatch, "testserver")))
+
+    deep_link = client.get("/repos/repo-1")
+    missing_asset = client.get("/assets/missing.js")
+    unknown_api = client.get("/api/v1/not-a-route")
+
+    assert deep_link.status_code == 200
+    assert deep_link.text == "dashboard page"
+    assert missing_asset.status_code == 404
+    assert unknown_api.status_code == 404
+    assert unknown_api.json()["detail"].startswith("unknown API path")
+
+
 @pytest.fixture(name="port")
 def port_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[int]:
     with _serving(_app(tmp_path, monkeypatch, _LISTED)) as port:
