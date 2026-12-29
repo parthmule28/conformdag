@@ -768,7 +768,10 @@ def test_the_image_that_was_scanned_is_published(workflow_name: str, scanned_in:
     assert downloads == [kept["with"]["name"]]
 
 
-_FAKE_SKOPEO = """#!/bin/sh
+# Runs instead of Docker. The options of ``docker run`` end at the pinned image; skopeo's own arguments follow.
+_FAKE_DOCKER = """#!/bin/sh
+until echo "$1" | grep -Eq '^quay.io/skopeo/stable:v[0-9.]+@sha256:[0-9a-f]{64}$'; do shift || exit 9; done
+shift
 if [ "$1" = copy ]; then echo "$5" >> "$CALLS"; exit 0; fi
 case "$3" in docker://*) printf '%s' "$REGISTRY_MANIFEST" ;; *) printf manifest ;; esac
 """
@@ -788,9 +791,9 @@ case "$3" in docker://*) printf '%s' "$REGISTRY_MANIFEST" ;; *) printf manifest 
 def test_only_a_full_release_moves_the_latest_image(
     tmp_path: Path, release: str, option: list[str], registry: str, tags: list[str]
 ) -> None:
-    skopeo = tmp_path / "skopeo"
-    skopeo.write_text(_FAKE_SKOPEO, encoding="utf-8")
-    skopeo.chmod(0o755)
+    docker = tmp_path / "docker"
+    docker.write_text(_FAKE_DOCKER, encoding="utf-8")
+    docker.chmod(0o755)
     calls = tmp_path / "calls"
     environment = {
         **os.environ,
