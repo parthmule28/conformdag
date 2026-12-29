@@ -114,7 +114,9 @@ wheel, runs `init`, `scan` and `fix` with it, and initializes SQLite migrations.
 
 ### Container images
 
-Each image is built once. Its workflow tests and scans that build, keeps it as a workflow artifact, and `scripts/publish_image.sh` pushes the same archive with its SBOM and provenance.
+Each image is built once. Its workflow tests and scans that build, keeps it as a workflow artifact,
+and `scripts/publish_image.sh` pushes the same archive with its SBOM and provenance. The script runs
+a pinned `skopeo` image, because the version on GitHub's runner cannot copy every image unchanged.
 The script fails when the digest in the registry differs from the digest of the archive.
 
 - The platform image gets the release tag. A full release such as `v1.2.3` also moves `latest`.
